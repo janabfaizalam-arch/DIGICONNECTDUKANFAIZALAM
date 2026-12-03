@@ -11,6 +11,16 @@ export type ProviderSendInput = {
   templateName: string;
   destination: string;
   templateParams: string[];
+  /**
+   * The language the template was approved in.
+   *
+   * Without it the client resolves the language from the template registry,
+   * which only knows the handful of templates the app sends by name. A
+   * broadcast can use any approved template, including one in Hindi, and Meta
+   * treats `en` and `hi` as different templates — so a missing language here
+   * means the send is rejected for a template that plainly exists.
+   */
+  templateLanguage?: string | null;
   source: string;
   media?: { url: string; filename?: string };
   correlationId?: string;
@@ -61,6 +71,7 @@ export function createWhatsAppAdapter(): CommunicationProviderAdapter {
         templateName: input.templateName,
         destination: dest.destination,
         templateParams: input.templateParams,
+        language: input.templateLanguage?.trim() || undefined,
         source: input.source,
         media: input.media
           ? { url: input.media.url, filename: input.media.filename || "document.pdf" }
