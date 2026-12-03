@@ -136,6 +136,88 @@ export function isTrackablePath(path: string): boolean {
 }
 
 /**
+ * The panels our own people work in.
+ *
+ * Before this existed, the admin panel was 40% of every "visit" — the owner
+ * and staff refreshing their own dashboard were the site's biggest audience.
+ * A tab that opens one of these is ours, and nothing it does is a visitor.
+ */
+const STAFF_PATH = /^\/(admin|admin-login|dc-partner|ap|agent|agent-login|digi-partner\/login)(\/|$)/;
+
+export function isStaffPath(path: string): boolean {
+  return STAFF_PATH.test(path);
+}
+
+/**
+ * Pages behind a sign-in: a customer's own dashboard, the panels, the auth
+ * hand-offs. The person is real, but "which page did they open" is not the
+ * question the visitor panel asks about them.
+ */
+// The customer sign-in and sign-up pages stay public: they are where a
+// visitor becomes a customer, which is worth seeing.
+const PRIVATE_PATH =
+  /^\/(customer(?!\/(login|signup|forgot-password|reset-password)(\/|$))|dashboard|notifications|auth|unauthorized|invoice)(\/|$)/;
+
+export function isPrivatePath(path: string): boolean {
+  return isStaffPath(path) || PRIVATE_PATH.test(path);
+}
+
+/**
+ * Where an in-app browser says it is, when there is no referrer.
+ *
+ * Facebook and Instagram open links inside their own browser and send no
+ * referrer, so without this every Facebook click was counted as "Direct".
+ */
+export function sourceFromUserAgent(userAgent: string | null | undefined): VisitSource | null {
+  const ua = String(userAgent ?? "");
+  if (/Instagram/i.test(ua)) return "instagram";
+  if (/FBAN|FBAV|FB_IAB|FBIOS|\[FB/i.test(ua)) return "facebook";
+  if (/WhatsApp/i.test(ua)) return "whatsapp";
+  if (/LinkedInApp/i.test(ua)) return "linkedin";
+  if (/Telegram/i.test(ua)) return "telegram";
+  return null;
+}
+
+/** Ad click ids in the landing URL name the network even when nothing else does. */
+export function sourceFromClickId(clickId: string | null | undefined): VisitSource | null {
+  const id = String(clickId ?? "").toLowerCase();
+  if (id === "fbclid") return "facebook";
+  if (id === "gclid" || id === "gbraid" || id === "wbraid") return "google";
+  return null;
+}
+
+/** A random device id from the browser: 8–64 letters, digits and dashes, or nothing. */
+export function cleanVisitorId(value: unknown): string | null {
+  const id = typeof value === "string" ? value.trim() : "";
+  return /^[A-Za-z0-9-]{8,64}$/.test(id) ? id : null;
+}
+
+/**
+ * The stored id for a browser that carries its own random id.
+ *
+ * Hashed with a server secret, so the table never holds the value the
+ * browser has — and it stays the same across days, which is what lets the
+ * panel tell "40 people this week" from "40 person-days" and a new visitor
+ * from one who came back.
+ */
+export function deviceVisitorHash(input: { visitorId: string; salt: string }): string {
+  return createHash("sha256").update(["device", input.salt, input.visitorId].join("|")).digest("hex").slice(0, 32);
+}
+
+/** India time, because a shop in UP closes its day at IST midnight, not UTC. */
+export const IST_OFFSET_MS = 330 * 60 * 1000;
+
+/** The IST calendar day of an instant, as YYYY-MM-DD. */
+export function istDay(when: Date = new Date()): string {
+  return new Date(when.getTime() + IST_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+/** The IST hour (0–23) of an instant. */
+export function istHour(when: Date): number {
+  return new Date(when.getTime() + IST_OFFSET_MS).getUTCHours();
+}
+
+/**
  * A visitor id that expires at midnight.
  *
  * Built from things we never keep — the IP and the user agent — plus the day

@@ -2,14 +2,19 @@ import { NextResponse } from "next/server";
 
 import {
   classifySource,
+  cleanVisitorId,
   dailyVisitorHash,
+  deviceVisitorHash,
   deviceFromUserAgent,
   isBotUserAgent,
+  isPrivatePath,
   isSelfReferral,
   isTrackablePath,
+  istDay,
   normalisePath,
   referrerHost,
-  utcDay,
+  sourceFromClickId,
+  sourceFromUserAgent,
 } from "@/lib/analytics/visit";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { getSiteUrl } from "@/lib/site-url";
@@ -51,13 +56,16 @@ export async function POST(request: Request) {
       title?: string;
       referrer?: string;
       sessionId?: string;
+      visitorId?: string;
+      clickId?: string;
       campaign?: string;
       utmSource?: string;
       isEntry?: boolean;
     } | null;
 
     const path = normalisePath(body?.path);
-    if (!path || !isTrackablePath(path)) return noContent;
+    // Panels and signed-in pages are not visits (see isPrivatePath).
+    if (!path || !isTrackablePath(path) || isPrivatePath(path)) return noContent;
 
     const supabase = getSupabaseAdmin();
     if (!supabase) return noContent;
@@ -67,7 +75,8 @@ export async function POST(request: Request) {
     // Moving between our own pages is not an arrival from anywhere.
     const external = referrer && !isSelfReferral(referrer, siteHost);
 
-    const day = utcDay();
+    // The shop's day, in India time.
+    const day = istDay();
     const salt =
       process.env.ANALYTICS_SALT?.trim() ||
       process.env.CRON_SECRET?.trim() ||
@@ -75,14 +84,30 @@ export async function POST(request: Request) {
       // already has the table and the visitor's IP.
       "digiconnect-visits";
 
+    const visitorId = cleanVisitorId(body?.visitorId);
+    const isEntry = Boolean(body?.isEntry);
+
+    /*
+      Where they came from, best signal first: an explicit utm tag, then the
+      referring site, then an ad click id, then the in-app browser itself
+      (Facebook and Instagram send no referrer). Only the arrival carries a
+      source; later pages of the same visit are internal moves.
+    */
+    let source = classifySource(external ? referrer : null, body?.utmSource);
+    if (source === "direct" && isEntry) {
+      source = sourceFromClickId(body?.clickId) ?? sourceFromUserAgent(userAgent) ?? "direct";
+    }
+
     const { error } = await supabase.from("site_visits").insert({
       visit_day: day,
-      visitor_hash: dailyVisitorHash({ ip, userAgent, day, salt }),
+      visitor_hash: visitorId
+        ? deviceVisitorHash({ visitorId, salt })
+        : dailyVisitorHash({ ip, userAgent, day, salt }),
       session_id: String(body?.sessionId ?? "").slice(0, 64) || "unknown",
       path,
       page_title: String(body?.title ?? "").slice(0, 200) || null,
       referrer_host: external ? referrerHost(referrer) : null,
-      source: external ? classifySource(referrer, body?.utmSource) : classifySource(null, body?.utmSource),
+      source,
       campaign: String(body?.campaign ?? "").slice(0, 120) || null,
       device: deviceFromUserAgent(userAgent),
       /*
@@ -95,7 +120,7 @@ export async function POST(request: Request) {
       city: header(request, "x-vercel-ip-city"),
       region: header(request, "x-vercel-ip-country-region"),
       country: header(request, "x-vercel-ip-country"),
-      is_entry: Boolean(body?.isEntry),
+      is_entry: isEntry,
     });
 
     if (error) console.error("[track] insert_failed", error.message);

@@ -7,11 +7,18 @@ import {
   deviceFromUserAgent,
   isBotUserAgent,
   isSelfReferral,
+  cleanVisitorId,
+  deviceVisitorHash,
+  isPrivatePath,
+  isStaffPath,
   isTrackablePath,
+  istDay,
   normalisePath,
   referrerHost,
+  sourceFromClickId,
+  sourceFromUserAgent,
 } from "@/lib/analytics/visit";
-import { summariseVisits, type VisitRow } from "@/lib/analytics/summarise";
+import { pageLabel, summariseVisits, type VisitRow } from "@/lib/analytics/summarise";
 
 /* ─────────────────────────────────────────────────────────────────────────
    Nothing personal is kept
@@ -44,10 +51,30 @@ describe("a visit says what, never who", () => {
     expect(monday).not.toContain("1.2.3.4");
   });
 
-  it("sets no cookie and reads nothing that outlives the tab", () => {
+  it("sets no cookie, and the device id it keeps is random and hashed before storage", () => {
     expect(tracker).not.toContain("document.cookie");
-    expect(tracker).not.toContain("localStorage");
     expect(tracker).toContain("sessionStorage");
+    expect(route).toContain("deviceVisitorHash");
+    const a = deviceVisitorHash({ visitorId: "v-1234567890", salt: "s" });
+    expect(a).toHaveLength(32);
+    expect(a).not.toContain("1234567890");
+    expect(a).toBe(deviceVisitorHash({ visitorId: "v-1234567890", salt: "s" }));
+    expect(cleanVisitorId("<script>")).toBeNull();
+    expect(cleanVisitorId("2f1c9a8e-1111-4b2c-9d3e-abcdefabcdef")).toBe("2f1c9a8e-1111-4b2c-9d3e-abcdefabcdef");
+  });
+
+  it("never records the staff or partner panels", () => {
+    expect(isStaffPath("/admin/analytics")).toBe(true);
+    expect(isStaffPath("/dc-partner")).toBe(true);
+    expect(isStaffPath("/admin-login")).toBe(true);
+    expect(isStaffPath("/become-dc-partner")).toBe(false);
+    expect(isPrivatePath("/customer/orders")).toBe(true);
+    expect(isPrivatePath("/customer")).toBe(true);
+    expect(isPrivatePath("/customer/login")).toBe(false);
+    expect(isPrivatePath("/customer/signup")).toBe(false);
+    expect(isPrivatePath("/services/pan-card")).toBe(false);
+    expect(route).toContain("isPrivatePath(path)");
+    expect(tracker).toContain("isStaffPath(pathname)");
   });
 
   it("drops the query string, which is where the tokens are", () => {
@@ -111,6 +138,19 @@ describe("what counts as a visit", () => {
     expect(classifySource(null, "whatsapp")).toBe("whatsapp");
   });
 
+  it("names Facebook and Instagram clicks, which send no referrer", () => {
+    expect(sourceFromUserAgent("Mozilla/5.0 (iPhone) [FBAN/FBIOS;FBAV/450.0]")).toBe("facebook");
+    expect(sourceFromUserAgent("Mozilla/5.0 (Linux; Android 14) Instagram 320.0.0")).toBe("instagram");
+    expect(sourceFromUserAgent("Mozilla/5.0 (Linux; Android 14) Chrome/120 Mobile")).toBeNull();
+    expect(sourceFromClickId("fbclid")).toBe("facebook");
+    expect(sourceFromClickId("gclid")).toBe("google");
+  });
+
+  it("closes the day at India midnight, not UTC", () => {
+    expect(istDay(new Date("2026-12-02T19:00:00Z"))).toBe("2026-12-03");
+    expect(istDay(new Date("2026-12-02T18:00:00Z"))).toBe("2026-12-02");
+  });
+
   it("does not call a second page a new arrival", () => {
     expect(isSelfReferral("https://www.rnos.in/services", "rnos.in")).toBe(true);
     expect(isSelfReferral("https://rnos.in/", "www.rnos.in")).toBe(true);
@@ -123,11 +163,14 @@ describe("what counts as a visit", () => {
    Counting
    ───────────────────────────────────────────────────────────────────────── */
 
-const NOW = new Date("2026-09-03T12:00:00Z");
+// 12:00 IST on 3 Sep 2026.
+const NOW = new Date("2026-09-03T06:30:00Z");
 
+let seq = 0;
 function row(overrides: Partial<VisitRow> = {}): VisitRow {
+  seq += 1;
   return {
-    occurred_at: "2026-09-03T11:00:00Z",
+    occurred_at: new Date(NOW.getTime() - 60 * 60 * 1000 + seq * 10_000).toISOString(),
     visit_day: "2026-09-03",
     visitor_hash: "v1",
     session_id: "s1",
@@ -136,94 +179,129 @@ function row(overrides: Partial<VisitRow> = {}): VisitRow {
     source: "direct",
     city: "Orai",
     region: "UP",
+    country: "IN",
     device: "phone",
     is_entry: true,
     ...overrides,
   };
 }
 
-describe("summarising a day's traffic", () => {
+describe("summarising traffic", () => {
   it("counts a person once however many pages they open", () => {
     const summary = summariseVisits(
+      [row({ path: "/" }), row({ path: "/services" }), row({ path: "/services/pan-card" })],
+      NOW,
+    );
+    expect(summary.current.views).toBe(3);
+    expect(summary.current.visitors).toBe(1);
+    expect(summary.current.visits).toBe(1);
+    expect(summary.current.pagesPerVisit).toBe(3);
+    expect(summary.current.bounceRate).toBe(0);
+  });
+
+  it("drops a whole tab that opened the admin panel", () => {
+    const summary = summariseVisits(
       [
-        row({ path: "/" }),
-        row({ path: "/services", is_entry: false }),
-        row({ path: "/services/pan-card", is_entry: false }),
+        row({ session_id: "staff", visitor_hash: "owner", path: "/admin" }),
+        row({ session_id: "staff", visitor_hash: "owner", path: "/" }),
+        row({ session_id: "cust", visitor_hash: "c", path: "/" }),
       ],
       NOW,
     );
-
-    expect(summary.today.views).toBe(3);
-    expect(summary.today.visitors).toBe(1);
-    expect(summary.pagesPerVisit).toBe(3);
+    expect(summary.current.visitors).toBe(1);
+    expect(summary.current.views).toBe(1);
   });
 
-  it("counts two people as two", () => {
-    const summary = summariseVisits(
-      [row({ visitor_hash: "a", session_id: "sa" }), row({ visitor_hash: "b", session_id: "sb" })],
-      NOW,
-    );
-    expect(summary.today.visitors).toBe(2);
-  });
-
-  it("counts the source once per visit, not once per page", () => {
-    // Otherwise a person who reads eight pages makes WhatsApp look like eight
-    // arrivals, and the one who bounced looks like nobody.
+  it("treats a double-fire and a reload as one visit", () => {
+    const at = NOW.getTime() - 10 * 60 * 1000;
     const summary = summariseVisits(
       [
-        row({ source: "whatsapp", is_entry: true }),
-        row({ source: "whatsapp", is_entry: false, path: "/a" }),
-        row({ source: "whatsapp", is_entry: false, path: "/b" }),
-        row({ visitor_hash: "b", session_id: "sb", source: "google", is_entry: true }),
+        row({ occurred_at: new Date(at).toISOString(), path: "/", is_entry: true }),
+        row({ occurred_at: new Date(at + 6000).toISOString(), path: "/", is_entry: true }),
+        row({ occurred_at: new Date(at + 60_000).toISOString(), path: "/", is_entry: true }),
       ],
       NOW,
     );
+    expect(summary.current.views).toBe(2);
+    expect(summary.current.visits).toBe(1);
+  });
 
-    // One arrival each. Equal counts settle alphabetically so the panel does
-    // not reshuffle itself between two identical loads.
-    expect(summary.sources).toEqual([
-      { key: "google", label: "Google", count: 1 },
-      { key: "whatsapp", label: "WhatsApp", count: 1 },
+  it("starts a new visit after half an hour of nothing", () => {
+    const summary = summariseVisits(
+      [
+        row({ occurred_at: "2026-09-03T03:00:00Z" }),
+        row({ occurred_at: "2026-09-03T05:00:00Z", path: "/services" }),
+      ],
+      NOW,
+    );
+    expect(summary.current.visits).toBe(2);
+    expect(summary.audience).toEqual({ newVisitors: 0, returning: 1 });
+  });
+
+  it("takes the source from the first page of the visit", () => {
+    const summary = summariseVisits(
+      [
+        row({ source: "whatsapp" }),
+        row({ source: "direct", path: "/a" }),
+        row({ visitor_hash: "b", session_id: "sb", source: "google" }),
+      ],
+      NOW,
+    );
+    expect(summary.sources.map((s) => [s.key, s.count])).toEqual([
+      ["google", 1],
+      ["whatsapp", 1],
     ]);
   });
 
-  it("keeps the days nobody came", () => {
-    const summary = summariseVisits([row()], NOW);
-    expect(summary.days).toHaveLength(14);
-    expect(summary.days[13]).toMatchObject({ day: "2026-09-03", visitors: 1 });
-    expect(summary.days[0]).toMatchObject({ day: "2026-08-21", visitors: 0, views: 0 });
+  it("puts a visit at 1am IST into today, not yesterday", () => {
+    // 19:40 UTC on 2 Sep is 01:10 IST on 3 Sep.
+    const summary = summariseVisits([row({ occurred_at: "2026-09-02T19:40:00Z", visit_day: "2026-09-02" })], NOW);
+    expect(summary.current.visitors).toBe(1);
+    expect(summary.trend.unit).toBe("hour");
+    expect(summary.trend.points[1].visitors).toBe(1);
+    expect(summary.hours[1]).toBe(1);
   });
 
-  it("counts only the last half hour as 'now'", () => {
+  it("compares today with yesterday up to the same time", () => {
     const summary = summariseVisits(
       [
-        row({ occurred_at: "2026-09-03T11:50:00Z", visitor_hash: "recent" }),
-        row({ occurred_at: "2026-09-03T09:00:00Z", visitor_hash: "earlier" }),
+        row({ occurred_at: "2026-09-02T04:00:00Z", visitor_hash: "y1", session_id: "y1" }),
+        row({ occurred_at: "2026-09-02T10:00:00Z", visitor_hash: "y2", session_id: "y2" }),
       ],
       NOW,
     );
-    expect(summary.now).toBe(1);
+    expect(summary.previous.visitors).toBe(1);
   });
 
-  it("ranks pages and towns by how often they appear", () => {
+  it("keeps every day of a range, including the empty ones", () => {
+    const summary = summariseVisits([row()], NOW, "7d");
+    expect(summary.trend.points).toHaveLength(7);
+    expect(summary.trend.points[6]).toMatchObject({ key: "2026-09-03", visitors: 1 });
+    expect(summary.trend.points[0]).toMatchObject({ key: "2026-08-28", visitors: 0 });
+  });
+
+  it("counts only the last five minutes as live", () => {
     const summary = summariseVisits(
       [
-        row({ path: "/services", city: "Orai", region: "UP" }),
-        row({ path: "/services", city: "Orai", region: "UP", visitor_hash: "b", session_id: "sb" }),
-        row({ path: "/", city: "Kanpur", region: "UP", visitor_hash: "c", session_id: "sc" }),
+        row({ occurred_at: new Date(NOW.getTime() - 2 * 60_000).toISOString(), visitor_hash: "recent", session_id: "r" }),
+        row({ occurred_at: new Date(NOW.getTime() - 20 * 60_000).toISOString(), visitor_hash: "earlier", session_id: "e" }),
       ],
       NOW,
     );
+    expect(summary.live.now).toBe(1);
+    expect(summary.live.lastHalfHour).toBe(2);
+  });
 
-    expect(summary.pages[0]).toMatchObject({ key: "/services", count: 2 });
-    expect(summary.cities[0]).toMatchObject({ key: "Orai, UP", count: 2 });
+  it("names pages in words", () => {
+    expect(pageLabel("/")).toBe("Home");
+    expect(pageLabel("/services/gst-registration")).toBe("GST Registration");
   });
 
   it("says nothing rather than something wrong when there is no data", () => {
     const summary = summariseVisits([], NOW);
-    expect(summary.today).toEqual({ views: 0, visitors: 0 });
-    expect(summary.pagesPerVisit).toBe(0);
-    expect(summary.days).toHaveLength(14);
+    expect(summary.current.views).toBe(0);
+    expect(summary.current.bounceRate).toBeNull();
     expect(summary.sources).toEqual([]);
+    expect(summary.recent).toEqual([]);
   });
 });

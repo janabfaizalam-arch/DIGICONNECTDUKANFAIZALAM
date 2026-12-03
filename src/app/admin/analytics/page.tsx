@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 
 import { AdminPageHeader } from "@/components/admin/admin-shell";
 import { SiteAnalytics } from "@/components/admin/site-analytics";
-import { summariseVisits, type VisitRow } from "@/lib/analytics/summarise";
+import { LOOKBACK_DAYS, parseRange, summariseVisits, type VisitRow } from "@/lib/analytics/summarise";
 import { getCurrentUser, getCurrentUserRole, isAdminRole } from "@/lib/auth";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 
@@ -11,15 +11,23 @@ export const dynamic = "force-dynamic";
 /**
  * The site's own visitor numbers, read from our own table.
  *
- * Thirty days of rows come back in one query and are counted here rather than
- * in SQL: at this shop's traffic that is one round trip and a few milliseconds,
- * and it keeps the counting in plain functions that are tested. The cap below
- * is the line where that stops being true — past it, this wants a daily
- * rollup table rather than a bigger fetch.
+ * Two months of rows are read (a range plus the stretch it is compared with)
+ * and counted in tested plain functions. The database hands back at most a
+ * thousand rows per request — the old page asked for 50,000 in one go, got
+ * the newest thousand, and silently showed a fraction of the month — so the
+ * rows come in pages of a thousand, fetched side by side.
  */
-const ROW_CAP = 50_000;
+const PAGE = 1000;
+const MAX_ROWS = 120_000;
+const COLUMNS =
+  "occurred_at, visit_day, visitor_hash, session_id, path, page_title, source, city, region, country, device, is_entry";
 
-export default async function AdminAnalyticsPage() {
+export default async function AdminAnalyticsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ range?: string }>;
+}) {
+  const range = parseRange((await searchParams).range);
   const user = await getCurrentUser();
   const role = await getCurrentUserRole(user);
 
@@ -41,14 +49,26 @@ export default async function AdminAnalyticsPage() {
     );
   }
 
-  const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+  const since = new Date(Date.now() - LOOKBACK_DAYS * 24 * 60 * 60 * 1000).toISOString();
 
-  const { data, error } = await supabase
+  const { count, error: countError } = await supabase
     .from("site_visits")
-    .select("occurred_at, visit_day, visitor_hash, session_id, path, page_title, source, city, region, device, is_entry")
-    .gte("occurred_at", since)
-    .order("occurred_at", { ascending: false })
-    .limit(ROW_CAP);
+    .select("id", { count: "exact", head: true })
+    .gte("occurred_at", since);
+
+  const total = Math.min(count ?? 0, MAX_ROWS);
+  const pages = await Promise.all(
+    Array.from({ length: Math.ceil(total / PAGE) }, (_, index) =>
+      supabase
+        .from("site_visits")
+        .select(COLUMNS)
+        .gte("occurred_at", since)
+        .order("id", { ascending: false })
+        .range(index * PAGE, index * PAGE + PAGE - 1),
+    ),
+  );
+  const error = countError ?? pages.find((page) => page.error)?.error ?? null;
+  const data = pages.flatMap((page) => (page.data ?? []) as VisitRow[]);
 
   if (error) {
     const missingTable = /relation .*site_visits.* does not exist|schema cache/i.test(error.message);
@@ -72,15 +92,16 @@ export default async function AdminAnalyticsPage() {
     );
   }
 
-  const summary = summariseVisits((data ?? []) as VisitRow[]);
+  const now = new Date();
+  const summary = summariseVisits(data, now, range);
 
   return (
     <div className="space-y-5">
       <AdminPageHeader
         title="Website visitors"
-        description="Who opened the site, where they came from, and what they looked at. Counted by us, on our own database — no Google, no third party, no cookies, and no IP address stored."
+        description="Who opened the site, where they came from, and what they looked at. Our own counting — staff and partner panels excluded, India time."
       />
-      <SiteAnalytics summary={summary} />
+      <SiteAnalytics summary={summary} generatedAt={now.toISOString()} />
     </div>
   );
 }
