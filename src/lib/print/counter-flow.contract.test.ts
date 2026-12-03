@@ -248,3 +248,34 @@ describe("a counter that cannot print does not get to charge", () => {
     expect(panel).toMatch(/paid \{waitingJobs === 1 \? "job" : "jobs"\} waiting to print/);
   });
 });
+
+describe("the ID card flow", () => {
+  const capture = readCode("src/components/print/card-capture.tsx");
+
+  it("opens the camera straight from the ID card choice", () => {
+    expect(flow).toContain("onClick={chooseIdCard}");
+    expect(flow).toMatch(/if \(!sides\[0\]\) setCamera\(0\)/);
+  });
+
+  it("asks for the back right after the front, and lets it be skipped", () => {
+    expect(flow).toContain("if (side === 0 && !sides[1]) setCamera(1)");
+    expect(flow).toContain("onSkip={camera === 1 ? () => setCamera(null) : undefined}");
+  });
+
+  it("offers the gallery and a no-camera fallback", () => {
+    expect(capture).toContain('accept="image/*"');
+    expect(capture).toContain('capture="environment"');
+    expect(capture).toContain('setState("unavailable")');
+  });
+
+  it("crops automatically, falls back to the on-screen guide, and allows manual corners", () => {
+    expect(capture).toContain("detectCardQuad(canvas, canvas.width, canvas.height)");
+    expect(capture).toContain("found ?? guideQuad");
+    expect(capture).toContain("onPointerDown(index)");
+  });
+
+  it("prints the sides at true ID-1 size with cut lines", () => {
+    expect(flow).toContain('idCardPlan(PAPER_SIZES.A4, "stacked"');
+    expect(flow).toContain("cutMarks: true");
+  });
+});
