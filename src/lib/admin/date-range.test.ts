@@ -65,8 +65,14 @@ describe("admin nav IA", () => {
   });
 
   it("groups the customer workspace in the order the day runs", () => {
+    // WhatsApp sits second, directly under Overview, because it is where the
+    // day actually starts for this business: the chats, the templates and the
+    // health of the one channel customers reach them on. It used to be four
+    // rows scattered down the Messages group, which is how a dead login flow
+    // went unnoticed for two weeks.
     expect(getAdminWorkspace("customer").groups.map((group) => group.id)).toEqual([
       "overview",
+      "whatsapp",
       "customers",
       "leads",
       "work",

@@ -288,14 +288,30 @@ export type MetaIdentityReport = {
   waba: { ok: true; identity: MetaWabaIdentity } | { ok: false; configuredId: string | null; error: string };
 };
 
-async function graphGetJson(
+/**
+ * One Graph call with the bearer token, the JSON parsed and Meta's own error
+ * message surfaced.
+ *
+ * Exported because template management needs POST and DELETE against the same
+ * account, and a second copy of the auth-and-error handling is how one of them
+ * ends up leaking a raw token into a log line.
+ */
+export async function metaGraphRequest(
   config: MetaConfig,
   path: string,
-  options: { fetchImpl?: typeof fetch; timeoutMs?: number },
+  init: { method: string; body?: string } = { method: "GET" },
+  options: { fetchImpl?: typeof fetch; timeoutMs?: number } = {},
 ): Promise<{ ok: true; body: Record<string, unknown> } | { ok: false; error: string }> {
   const result = await graphFetch(
     `${config.apiBase}/${config.graphVersion}/${path}`,
-    { method: "GET", headers: { Authorization: `Bearer ${config.accessToken}` } },
+    {
+      method: init.method,
+      headers: {
+        Authorization: `Bearer ${config.accessToken}`,
+        ...(init.body ? { "Content-Type": "application/json" } : {}),
+      },
+      ...(init.body ? { body: init.body } : {}),
+    },
     options,
   );
   if ("error" in result) return { ok: false, error: `Meta request ${result.error}.` };
@@ -306,6 +322,12 @@ async function graphGetJson(
   }
   return { ok: true, body };
 }
+
+const graphGetJson = (
+  config: MetaConfig,
+  path: string,
+  options: { fetchImpl?: typeof fetch; timeoutMs?: number },
+) => metaGraphRequest(config, path, { method: "GET" }, options);
 
 /** Graph returns ids as strings, but a number would still be a valid id. */
 const graphString = (value: unknown): string | null => {
