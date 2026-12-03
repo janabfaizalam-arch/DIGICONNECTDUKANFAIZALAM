@@ -70,7 +70,7 @@ const collected: { source: string; data: string; purpose: string; required: stri
     source: "Automatically, when you use the site",
     data: "IP address and device/browser details (in server logs and for security and rate limiting), pages visited, approximate city/region from our hosting provider",
     purpose: "Operate and secure the site, prevent abuse, count visits",
-    required: "Necessary to run the site; our own visit counter stores no IP address",
+    required: "Necessary to run the site; our own visit counter stores no IP address, only a random browser id it hashes first (cleared when you clear site data or decline analytics)",
   },
   {
     source: "Cookies and similar technologies",
