@@ -450,6 +450,12 @@ const CUSTOMER_GROUPS: AdminNavGroup[] = [
         icon: Sheet,
       },
       {
+        href: "/admin/whatsapp",
+        label: "WhatsApp Health",
+        description: "Which account sends your messages, and which templates Meta has approved",
+        icon: Stethoscope,
+      },
+      {
         href: "/admin/diagnostics/otp",
         label: "OTP Delivery",
         description: "Why a signup OTP did or did not reach WhatsApp",
