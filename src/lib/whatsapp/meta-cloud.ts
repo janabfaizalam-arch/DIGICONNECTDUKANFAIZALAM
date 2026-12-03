@@ -257,6 +257,118 @@ export async function fetchMetaTemplates(
   return { ok: true, templates: body.data };
 }
 
+/* ── Which account and number this app is actually pointed at ──────────── */
+
+export type MetaPhoneIdentity = {
+  id: string;
+  displayPhoneNumber: string | null;
+  verifiedName: string | null;
+  qualityRating: string | null;
+};
+
+export type MetaWabaIdentity = {
+  id: string;
+  name: string | null;
+  reviewStatus: string | null;
+  /** Whether the configured sending number is listed under this account. */
+  ownsConfiguredPhone: boolean;
+};
+
+/**
+ * The two halves are reported separately on purpose.
+ *
+ * Sending uses the phone number ID; only the template check uses the WABA ID.
+ * So a wrong `META_WHATSAPP_WABA_ID` breaks nothing a customer would notice —
+ * messages keep going out — while quietly making template approval
+ * unverifiable. Reporting them apart is what makes that visible instead of
+ * showing one red box that implies WhatsApp is down.
+ */
+export type MetaIdentityReport = {
+  phone: { ok: true; identity: MetaPhoneIdentity } | { ok: false; error: string };
+  waba: { ok: true; identity: MetaWabaIdentity } | { ok: false; configuredId: string | null; error: string };
+};
+
+async function graphGetJson(
+  config: MetaConfig,
+  path: string,
+  options: { fetchImpl?: typeof fetch; timeoutMs?: number },
+): Promise<{ ok: true; body: Record<string, unknown> } | { ok: false; error: string }> {
+  const result = await graphFetch(
+    `${config.apiBase}/${config.graphVersion}/${path}`,
+    { method: "GET", headers: { Authorization: `Bearer ${config.accessToken}` } },
+    options,
+  );
+  if ("error" in result) return { ok: false, error: `Meta request ${result.error}.` };
+  const body = (result.body && typeof result.body === "object" ? result.body : {}) as Record<string, unknown> &
+    MetaErrorBody;
+  if (result.status >= 300) {
+    return { ok: false, error: (body.error?.message || `Meta HTTP ${result.status}`).slice(0, 300) };
+  }
+  return { ok: true, body };
+}
+
+/** Graph returns ids as strings, but a number would still be a valid id. */
+const graphString = (value: unknown): string | null => {
+  const text = String(value ?? "").trim();
+  return text ? text : null;
+};
+
+/** GET the phone number and the business account behind the configured IDs. */
+export async function fetchMetaIdentity(
+  config: MetaConfig,
+  options: { fetchImpl?: typeof fetch; timeoutMs?: number } = {},
+): Promise<MetaIdentityReport> {
+  const phoneResult = await graphGetJson(
+    config,
+    `${config.phoneNumberId}?fields=id,display_phone_number,verified_name,quality_rating`,
+    options,
+  );
+
+  const phone: MetaIdentityReport["phone"] = phoneResult.ok
+    ? {
+        ok: true,
+        identity: {
+          id: graphString(phoneResult.body.id) ?? config.phoneNumberId,
+          displayPhoneNumber: graphString(phoneResult.body.display_phone_number),
+          verifiedName: graphString(phoneResult.body.verified_name),
+          qualityRating: graphString(phoneResult.body.quality_rating),
+        },
+      }
+    : { ok: false, error: phoneResult.error };
+
+  if (!config.wabaId) {
+    return {
+      phone,
+      waba: { ok: false, configuredId: null, error: "META_WHATSAPP_WABA_ID is not set." },
+    };
+  }
+
+  const wabaResult = await graphGetJson(config, `${config.wabaId}?fields=id,name,account_review_status`, options);
+  if (!wabaResult.ok) {
+    return { phone, waba: { ok: false, configuredId: config.wabaId, error: wabaResult.error } };
+  }
+
+  // Membership is a separate read; a failure here must not discard the account
+  // details already in hand, so it falls back to "cannot tell".
+  const numbersResult = await graphGetJson(config, `${config.wabaId}/phone_numbers?fields=id`, options);
+  const listed = numbersResult.ok && Array.isArray(numbersResult.body.data)
+    ? (numbersResult.body.data as Array<{ id?: unknown }>).some((row) => graphString(row.id) === config.phoneNumberId)
+    : false;
+
+  return {
+    phone,
+    waba: {
+      ok: true,
+      identity: {
+        id: graphString(wabaResult.body.id) ?? config.wabaId,
+        name: graphString(wabaResult.body.name),
+        reviewStatus: graphString(wabaResult.body.account_review_status),
+        ownsConfiguredPhone: listed,
+      },
+    },
+  };
+}
+
 /* ── Webhook ───────────────────────────────────────────────────────────── */
 
 /**
