@@ -183,6 +183,7 @@ export async function GET(request: Request) {
         pages,
         paper_size,
         color_mode,
+        service_type,
         price,
         created_at,
         claimed_by_agent,

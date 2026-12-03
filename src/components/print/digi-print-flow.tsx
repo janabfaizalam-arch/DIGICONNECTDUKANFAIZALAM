@@ -2,11 +2,11 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Script from "next/script";
-import { AlertTriangle, Check, FileText, IdCard, Loader2, Minus, Plus, Upload, X } from "lucide-react";
+import { AlertTriangle, Camera, Check, FileText, IdCard, Loader2, Minus, Plus, Upload, X } from "lucide-react";
 
 import { composeSheet, loadImage, sheetToFile, type LoadedImage } from "@/lib/print/compose-sheet";
-import { scanCard } from "@/lib/print/card-scan";
 import { toPrintableImage } from "@/lib/print/printable-image";
+import { CardCamera, CardEditor, type CardResult, type CardSource } from "@/components/print/card-capture";
 import { PAPER_SIZES, idCardPlan } from "@/lib/print/sheet-layout";
 import { settingsFor, smartPrintService, type PartnerDefaults, type SmartPrintSettings } from "@/lib/print/smart-print";
 import { quote } from "@/lib/print/smart-pricing";
@@ -71,7 +71,10 @@ export function DigiPrintFlow({ station }: { station: DigiPrintStation }) {
 
   // ID card: front and (optional) back, squared up in the browser.
   const [sides, setSides] = useState<[LoadedImage | null, LoadedImage | null]>([null, null]);
-  const [sideBusy, setSideBusy] = useState<number | null>(null);
+  // What each side was made from, so it can be re-edited without a new photo.
+  const [cards, setCards] = useState<[CardResult | null, CardResult | null]>([null, null]);
+  const [camera, setCamera] = useState<0 | 1 | null>(null);
+  const [editing, setEditing] = useState<{ side: 0 | 1; source: CardSource; turns: number; enhance: boolean } | null>(null);
 
   const [payReady, setPayReady] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -153,31 +156,46 @@ export function DigiPrintFlow({ station }: { station: DigiPrintStation }) {
     }
   };
 
-  const pickSide = async (index: 0 | 1, file: File | undefined) => {
-    if (!file) return;
+  /*
+    The ID card flow: camera → automatic crop → (optional) manual fix → done.
+    Front first; the back is asked for straight after, and can be skipped.
+  */
+  const SIDE_LABELS = ["Card ka aage wala hissa (Front)", "Card ka peeche wala hissa (Back)"] as const;
+
+  const chooseIdCard = () => {
+    setService("id_copy");
     setError(null);
-    setSideBusy(index);
-    try {
-      const image = await loadImage(await toPrintableImage(file));
-      // Square the card up when it is clearly a card; otherwise use the photo as taken.
-      const scanned = (() => {
-        try {
-          return scanCard(image.element);
-        } catch {
-          return null;
-        }
-      })();
-      const ready = scanned ? await loadImage(scanned.canvas.toDataURL("image/png")) : image;
-      setSides((current) => {
-        const next: [LoadedImage | null, LoadedImage | null] = [...current];
-        next[index] = ready;
-        return next;
-      });
-    } catch {
-      setError("Photo khul nahi rahi. Dusri photo lijiye.");
-    } finally {
-      setSideBusy(null);
-    }
+    // Opened from this tap, so the browser lets the camera start at once.
+    if (!sides[0]) setCamera(0);
+  };
+
+  const finishSide = async (side: 0 | 1, result: CardResult) => {
+    const image = await loadImage(result.canvas.toDataURL("image/jpeg", 0.95));
+    setSides((current) => {
+      const next: [LoadedImage | null, LoadedImage | null] = [...current];
+      next[side] = image;
+      return next;
+    });
+    setCards((current) => {
+      const next: [CardResult | null, CardResult | null] = [...current];
+      next[side] = result;
+      return next;
+    });
+    setEditing(null);
+    if (side === 0 && !sides[1]) setCamera(1);
+  };
+
+  const clearSide = (side: 0 | 1) => {
+    setSides((current) => {
+      const next: [LoadedImage | null, LoadedImage | null] = [...current];
+      next[side] = null;
+      return next;
+    });
+    setCards((current) => {
+      const next: [CardResult | null, CardResult | null] = [...current];
+      next[side] = null;
+      return next;
+    });
   };
 
   /* ── Paying ─────────────────────────────────────────────────────────── */
@@ -196,7 +214,8 @@ export function DigiPrintFlow({ station }: { station: DigiPrintStation }) {
         setBusy("Card sheet taiyar ho rahi hai…");
         const images = sides.filter(Boolean) as LoadedImage[];
         const plan = idCardPlan(PAPER_SIZES.A4, "stacked", 1, images.length === 2 ? 2 : 1);
-        const canvas = composeSheet({ plan, images, dpi: 300 });
+        // Faint cut lines round each side: the shop's scissors follow them.
+        const canvas = composeSheet({ plan, images, dpi: 300, cutMarks: true });
         setBusy("Bheja ja raha hai…");
         file = await upload(await sheetToFile(canvas, "id-copy.png"));
       } else {
@@ -303,6 +322,34 @@ export function DigiPrintFlow({ station }: { station: DigiPrintStation }) {
 
   return (
     <main className="min-h-[100dvh] bg-[#f6f7f9] pb-36 text-slate-900">
+      {camera !== null ? (
+        <CardCamera
+          sideLabel={SIDE_LABELS[camera]}
+          onClose={() => setCamera(null)}
+          onSkip={camera === 1 ? () => setCamera(null) : undefined}
+          onCaptured={(source) => {
+            const side = camera;
+            setCamera(null);
+            setEditing({ side, source, turns: 0, enhance: true });
+          }}
+        />
+      ) : null}
+      {editing ? (
+        <CardEditor
+          key={`${editing.side}-${editing.source.canvas.width}`}
+          sideLabel={SIDE_LABELS[editing.side]}
+          source={editing.source}
+          initialTurns={editing.turns}
+          initialEnhance={editing.enhance}
+          onClose={() => setEditing(null)}
+          onRetake={() => {
+            const side = editing.side;
+            setEditing(null);
+            setCamera(side);
+          }}
+          onDone={(result) => void finishSide(editing.side, result)}
+        />
+      ) : null}
       <Script src="https://checkout.razorpay.com/v1/checkout.js" onLoad={() => setPayReady(true)} onReady={() => setPayReady(true)} />
 
       <header className="border-b border-slate-200 bg-white">
@@ -329,7 +376,7 @@ export function DigiPrintFlow({ station }: { station: DigiPrintStation }) {
           <Label>Kya print karna hai</Label>
           <div className="mt-2 grid grid-cols-2 gap-2">
             <ServiceButton active={service === "document"} onClick={() => setService("document")} icon={FileText} title="Document / Photo" sub="PDF, JPG, PNG" />
-            <ServiceButton active={service === "id_copy"} onClick={() => setService("id_copy")} icon={IdCard} title="Aadhaar / ID" sub="Front + back, ek page" />
+            <ServiceButton active={service === "id_copy"} onClick={chooseIdCard} icon={IdCard} title="Aadhaar / ID" sub="Camera khulega · asli size" />
           </div>
         </Card>
 
@@ -368,19 +415,19 @@ export function DigiPrintFlow({ station }: { station: DigiPrintStation }) {
                     key={label}
                     label={label}
                     image={sides[index as 0 | 1]}
-                    busy={sideBusy === index}
-                    onPick={(file) => void pickSide(index as 0 | 1, file)}
-                    onClear={() =>
-                      setSides((current) => {
-                        const next: [LoadedImage | null, LoadedImage | null] = [...current];
-                        next[index] = null;
-                        return next;
-                      })
-                    }
+                    onCamera={() => setCamera(index as 0 | 1)}
+                    onEdit={() => {
+                      const card = cards[index as 0 | 1];
+                      if (card) setEditing({ side: index as 0 | 1, source: card.source, turns: card.turns, enhance: card.enhance });
+                    }}
+                    onClear={() => clearSide(index as 0 | 1)}
                   />
                 ))}
               </div>
-              <p className="mt-2 text-[12px] text-slate-500">Card ko kisi saaf surface par rakh kar photo lijiye — kinare apne aap kat jayenge.</p>
+              <p className="mt-2 text-[12px] text-slate-500">
+                Card apne aap kat kar seedha ho jata hai. A4 par asli size (85.6 × 54 mm) me — front upar, back neeche.
+                Photo par tap karke kone theek kar sakte hain.
+              </p>
             </>
           )}
         </Card>
@@ -630,55 +677,50 @@ function FilePicker({
 function SideTile({
   label,
   image,
-  busy,
-  onPick,
+  onCamera,
+  onEdit,
   onClear,
 }: {
   label: string;
   image: LoadedImage | null;
-  busy: boolean;
-  onPick: (file: File | undefined) => void;
+  onCamera: () => void;
+  onEdit: () => void;
   onClear: () => void;
 }) {
   return (
     <div className="relative">
-      <label
+      <button
+        type="button"
+        onClick={image ? onEdit : onCamera}
         className={cn(
-          "flex aspect-[1.585] cursor-pointer flex-col items-center justify-center overflow-hidden rounded-xl border text-[12.5px] transition",
-          image ? "border-slate-200" : "border-dashed border-slate-300 text-slate-500 hover:border-slate-400",
+          "flex aspect-[1.585] w-full flex-col items-center justify-center overflow-hidden rounded-xl border text-[12.5px] transition",
+          image ? "border-slate-200 bg-white" : "border-dashed border-slate-300 text-slate-500 hover:border-slate-400",
         )}
       >
-        <input
-          type="file"
-          accept="image/*"
-          capture="environment"
-          className="sr-only"
-          onChange={(event) => {
-            onPick(event.target.files?.[0]);
-            event.target.value = "";
-          }}
-        />
-        {busy ? (
-          <Loader2 className="h-5 w-5 animate-spin" />
-        ) : image ? (
+        {image ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={image.element.src} alt={label} className="h-full w-full object-cover" />
+          <img src={image.element.src} alt={label} className="h-full w-full object-contain" />
         ) : (
           <>
-            <Plus className="h-5 w-5" />
+            <Camera className="h-5 w-5" />
             <span className="mt-1">{label}</span>
           </>
         )}
-      </label>
+      </button>
       {image ? (
-        <button
-          type="button"
-          onClick={onClear}
-          aria-label={`${label} hataiye`}
-          className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-white/90 text-slate-700 shadow"
-        >
-          <X className="h-3.5 w-3.5" />
-        </button>
+        <>
+          <span className="pointer-events-none absolute bottom-1.5 left-1.5 rounded-md bg-black/60 px-1.5 py-0.5 text-[10.5px] font-medium text-white">
+            Tap: theek karo
+          </span>
+          <button
+            type="button"
+            onClick={onClear}
+            aria-label={`${label} hataiye`}
+            className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-white/90 text-slate-700 shadow"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </>
       ) : null}
     </div>
   );

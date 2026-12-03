@@ -337,8 +337,16 @@ export function homography(from: Quad, to: Quad): number[] | null {
     h[0] * (h[4] * h[8] - h[5] * h[7]) -
     h[1] * (h[3] * h[8] - h[5] * h[6]) +
     h[2] * (h[3] * h[7] - h[4] * h[6]);
-  const scale = Math.max(...h.map(Math.abs));
-  if (!Number.isFinite(determinant) || Math.abs(determinant) < scale ** 3 * 1e-8) return null;
+  /*
+    Compared with the product of the column lengths (Hadamard's bound), not
+    with the largest entry cubed. The translation column of a real photo is
+    in the hundreds or thousands of pixels, and against max³ a perfectly good
+    map of a card sitting off-centre read as "degenerate" — so the automatic
+    crop silently gave up on most real photographs.
+  */
+  const column = (i: number) => Math.hypot(h[i], h[i + 3], h[i + 6]);
+  const bound = column(0) * column(1) * column(2);
+  if (!Number.isFinite(determinant) || !bound || Math.abs(determinant) < bound * 1e-9) return null;
 
   return h;
 }
@@ -393,6 +401,97 @@ function pixelsFrom(source: CanvasImageSource, width: number, height: number): P
 export type ScannedCard = { canvas: HTMLCanvasElement; width: number; height: number };
 
 /**
+ * The card's four corners in the source's own pixel coordinates, or null.
+ *
+ * Runs on a small copy (fast on any phone) and scales the answer back up.
+ */
+export function detectCardQuad(source: CanvasImageSource, naturalWidth: number, naturalHeight: number): Quad | null {
+  if (!naturalWidth || !naturalHeight) return null;
+  const scale = SEARCH_SIZE / Math.max(naturalWidth, naturalHeight);
+  const small = pixelsFrom(
+    source,
+    Math.max(24, Math.round(naturalWidth * Math.min(1, scale))),
+    Math.max(24, Math.round(naturalHeight * Math.min(1, scale))),
+  );
+  if (!small) return null;
+  const found = findCardQuad(small);
+  return found ? scaleQuad(found, naturalWidth / small.width) : null;
+}
+
+/**
+ * Where each output corner comes from, so the card always comes out lying
+ * flat and landscape — the way an ID-1 card is printed.
+ *
+ * A card photographed with its long edge running down the picture is turned a
+ * quarter clockwise. If that leaves it upside down the customer rotates it in
+ * the editor; guessing which way is "up" from pixels alone is not reliable.
+ */
+export function landscapeCorners(quad: Quad, width: number, height: number): { from: Quad; to: Quad } {
+  const top = distance(quad[0], quad[1]);
+  const bottom = distance(quad[3], quad[2]);
+  const left = distance(quad[0], quad[3]);
+  const right = distance(quad[1], quad[2]);
+  const to: Quad = [
+    { x: 0, y: 0 },
+    { x: width, y: 0 },
+    { x: width, y: height },
+    { x: 0, y: height },
+  ];
+  if ((top + bottom) / 2 >= (left + right) / 2) return { from: quad, to };
+  // Portrait in the photo: bottom-left becomes the top-left of the card.
+  return { from: [quad[3], quad[0], quad[1], quad[2]], to };
+}
+
+/**
+ * Lay the quad flat onto a card-shaped canvas at the true ID-1 proportion.
+ *
+ * `quarterTurns` rotates the finished card clockwise (0–3), for a card that
+ * came out sideways or upside down.
+ */
+export function warpToCard(
+  source: CanvasImageSource,
+  naturalWidth: number,
+  naturalHeight: number,
+  quad: Quad,
+  options: { aspect?: number; longEdge?: number; quarterTurns?: number } = {},
+): HTMLCanvasElement | null {
+  const aspect = options.aspect ?? 85.6 / 53.98;
+  const width = options.longEdge ?? 1400;
+  const height = Math.round(width / aspect);
+  const { from, to } = landscapeCorners(quad, width, height);
+  const inverse = homography(to, from);
+  if (!inverse) return null;
+
+  const sourcePixels = pixelsFrom(source, naturalWidth, naturalHeight);
+  if (!sourcePixels) return null;
+
+  const flat = document.createElement("canvas");
+  flat.width = width;
+  flat.height = height;
+  const context = flat.getContext("2d");
+  if (!context) return null;
+  const target = context.createImageData(width, height);
+  sample(sourcePixels, inverse, target, width, height);
+  context.putImageData(target, 0, 0);
+
+  const turns = (((options.quarterTurns ?? 0) % 4) + 4) % 4;
+  if (!turns) return flat;
+
+  // Turned a quarter, the card is portrait for a moment; turned twice it is
+  // upside-down landscape. Either way the output keeps the card's shape.
+  const turned = document.createElement("canvas");
+  const sideways = turns % 2 === 1;
+  turned.width = sideways ? height : width;
+  turned.height = sideways ? width : height;
+  const tc = turned.getContext("2d");
+  if (!tc) return flat;
+  tc.translate(turned.width / 2, turned.height / 2);
+  tc.rotate((turns * Math.PI) / 2);
+  tc.drawImage(flat, -width / 2, -height / 2);
+  return turned;
+}
+
+/**
  * Cut the card out of the photograph and lay it flat on white.
  *
  * Returns null when the picture is not clearly a card on a background, and the
@@ -405,66 +504,10 @@ export function scanCard(
 ): ScannedCard | null {
   const naturalWidth = source.naturalWidth || source.width;
   const naturalHeight = source.naturalHeight || source.height;
-  if (!naturalWidth || !naturalHeight) return null;
-
-  const scale = SEARCH_SIZE / Math.max(naturalWidth, naturalHeight);
-  const small = pixelsFrom(
-    source,
-    Math.max(24, Math.round(naturalWidth * Math.min(1, scale))),
-    Math.max(24, Math.round(naturalHeight * Math.min(1, scale))),
-  );
-  if (!small) return null;
-
-  const found = findCardQuad(small);
-  if (!found) return null;
-
-  const back = naturalWidth / small.width;
-  const quad = scaleQuad(found, back);
-
-  // The output is the card's true proportion, not the quad's: a photograph
-  // taken at an angle has a trapezoid for a card, and printing the trapezoid
-  // is exactly the distortion this is here to undo.
-  const aspect = options.aspect ?? 85.6 / 53.98;
-  const top = distance(quad[0], quad[1]);
-  const bottom = distance(quad[3], quad[2]);
-  const sideways = (top + bottom) / 2 >= distance(quad[0], quad[3]);
-  const longEdge = options.longEdge ?? 1400;
-  const width = sideways ? longEdge : Math.round(longEdge / aspect);
-  const height = sideways ? Math.round(longEdge / aspect) : longEdge;
-
-  const corners: Quad = sideways
-    ? [
-        { x: 0, y: 0 },
-        { x: width, y: 0 },
-        { x: width, y: height },
-        { x: 0, y: height },
-      ]
-    : // Held portrait: the card's long edge runs down the picture, so the
-      // corner the search called "top left" is the destination's bottom left.
-      [
-        { x: 0, y: height },
-        { x: 0, y: 0 },
-        { x: width, y: 0 },
-        { x: width, y: height },
-      ];
-
-  const inverse = homography(corners, quad);
-  if (!inverse) return null;
-
-  const sourcePixels = pixelsFrom(source, naturalWidth, naturalHeight);
-  if (!sourcePixels) return null;
-
-  const out = document.createElement("canvas");
-  out.width = width;
-  out.height = height;
-  const context = out.getContext("2d");
-  if (!context) return null;
-
-  const target = context.createImageData(width, height);
-  sample(sourcePixels, inverse, target, width, height);
-  context.putImageData(target, 0, 0);
-
-  return { canvas: out, width, height };
+  const quad = detectCardQuad(source, naturalWidth, naturalHeight);
+  if (!quad) return null;
+  const canvas = warpToCard(source, naturalWidth, naturalHeight, quad, options);
+  return canvas ? { canvas, width: canvas.width, height: canvas.height } : null;
 }
 
 /** Inverse mapping with bilinear sampling: every output pixel asks the
