@@ -46,6 +46,16 @@ export function TrackingScripts({ gaMeasurementId, metaPixelId }: TrackingScript
     }
   }, [analyticsAllowed, consent, gaMeasurementId]);
 
+  // Declining analytics also forgets the visit counter's random browser id.
+  useEffect(() => {
+    if (!analyticsDeclined) return;
+    try {
+      window.localStorage.removeItem("dc_vid");
+    } catch {
+      // Storage blocked: there is nothing stored to forget.
+    }
+  }, [analyticsDeclined]);
+
   useEffect(() => {
     if (consent === undefined) return;
     const fbq = (window as unknown as { fbq?: (...args: unknown[]) => void }).fbq;
