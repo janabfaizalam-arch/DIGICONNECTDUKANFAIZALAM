@@ -47,6 +47,7 @@ import {
   LifeBuoy,
   ListChecks,
   MessageSquare,
+  Megaphone,
   MessagesSquare,
   Newspaper,
   Percent,
@@ -175,6 +176,12 @@ const CUSTOMER_GROUPS: AdminNavGroup[] = [
         label: "Templates",
         description: "Create and remove the approved messages you are allowed to send",
         icon: FileText,
+      },
+      {
+        href: "/admin/whatsapp/broadcast",
+        label: "Broadcast",
+        description: "Send one approved template to a list, with opt-outs removed first",
+        icon: Megaphone,
       },
       {
         href: "/admin/communications",
