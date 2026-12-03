@@ -158,6 +158,39 @@ const CUSTOMER_GROUPS: AdminNavGroup[] = [
     ],
   },
   {
+    id: "whatsapp",
+    label: "WhatsApp",
+    blurb: "Every WhatsApp conversation, template and send, in one place.",
+    icon: MessagesSquare,
+    items: [
+      {
+        href: "/admin/whatsapp-inbox",
+        label: "Inbox",
+        description: "Customer WhatsApp chats, live inbound messages and your replies",
+        icon: MessagesSquare,
+        emphasis: true,
+      },
+      {
+        href: "/admin/whatsapp/templates",
+        label: "Templates",
+        description: "Create and remove the approved messages you are allowed to send",
+        icon: FileText,
+      },
+      {
+        href: "/admin/communications",
+        label: "Outbox",
+        description: "Messages sent to customers and their delivery state",
+        icon: MessageSquare,
+      },
+      {
+        href: "/admin/whatsapp",
+        label: "Health",
+        description: "Which account sends your messages, and whether every flow is working",
+        icon: Stethoscope,
+      },
+    ],
+  },
+  {
     id: "customers",
     label: "Customers",
     blurb: "Everyone who has walked in or signed up.",
@@ -419,19 +452,6 @@ const CUSTOMER_GROUPS: AdminNavGroup[] = [
     icon: MessageSquare,
     items: [
       {
-        href: "/admin/whatsapp-inbox",
-        label: "WhatsApp Inbox",
-        description: "Customer WhatsApp chats, live inbound messages and replies",
-        icon: MessagesSquare,
-        emphasis: true,
-      },
-      {
-        href: "/admin/communications",
-        label: "WhatsApp Outbox",
-        description: "Messages sent to customers and their delivery state",
-        icon: MessageSquare,
-      },
-      {
         href: "/admin/renewals",
         label: "Renewal Reminders",
         description: "Insurance and other renewals the customer is reminded about on WhatsApp",
@@ -448,12 +468,6 @@ const CUSTOMER_GROUPS: AdminNavGroup[] = [
         label: "Sheet Sync Log",
         description: "What was mirrored to Google Sheets, and what failed",
         icon: Sheet,
-      },
-      {
-        href: "/admin/whatsapp",
-        label: "WhatsApp Health",
-        description: "Which account sends your messages, and which templates Meta has approved",
-        icon: Stethoscope,
       },
       {
         href: "/admin/diagnostics/otp",
