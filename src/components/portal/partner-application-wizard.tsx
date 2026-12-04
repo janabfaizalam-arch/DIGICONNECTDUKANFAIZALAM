@@ -262,6 +262,7 @@ export function PartnerApplicationWizard({
             description: s.shortDescription,
             category: s.category,
             customer_fee: s.amount,
+            public_price: null,
             agent_payout: Math.max(Math.round(s.amount * 0.2), 25),
             payout_type: "fixed",
             payout_percentage: 0,

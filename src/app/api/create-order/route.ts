@@ -6,7 +6,7 @@ import { checkCoupon } from "@/lib/coupons-store";
 import { getRazorpayClient, getRazorpayKeyId, getRazorpayKeySecret } from "@/lib/razorpay";
 import { createWalletIfMissing, redeemWalletForApplication as redeemRewardWalletDirect, processRewardsOnPaymentVerified } from "@/lib/rewards-wallet";
 import { calculateWalletRedeemBreakdown } from "@/lib/reward-rules";
-import { getAgentServiceBySlug, type AgentService } from "@/lib/agent-services";
+import { getAgentServiceBySlug, type AgentService, customerPricedService } from "@/lib/agent-services";
 import { getAgencyPartnerByUserId } from "@/lib/ap-data";
 
 import { resolveCustomerIdForUser } from "@/lib/customer-identity";
@@ -284,8 +284,11 @@ async function createOrder(request: Request, ctx: OrderContext) {
         */
         const resolved = await Promise.all(serviceSlugs.map((slug) => getAgentServiceBySlug(slug)));
 
-        for (const [index, service] of resolved.entries()) {
+        for (const [index, found] of resolved.entries()) {
           const slug = serviceSlugs[index];
+          // A partner pays the partner rate (customer_fee); a customer pays
+          // the customer price, and only for services offered to customers.
+          const service = isPartnerFlow ? found : customerPricedService(found);
           if (!service) {
             console.error(`[CREATE-ORDER] Service "${slug}" not found in agent_services.`);
             return jsonError("Service pricing is not configured in Admin Panel.", 400);

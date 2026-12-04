@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { getAgentServiceBySlug } from "@/lib/agent-services";
+import { getAgentServiceBySlug, customerPricedService } from "@/lib/agent-services";
 import { FeaturedServicesClient } from "@/components/featured-services-client";
 
 export const metadata: Metadata = {
@@ -53,7 +53,7 @@ export default async function FeaturedServicesPage() {
   const servicesDataResolved = await Promise.all(
     slugs.map(async (slug) => {
       try {
-        const dbService = await getAgentServiceBySlug(slug);
+        const dbService = customerPricedService(await getAgentServiceBySlug(slug));
         if (dbService) return dbService;
       } catch (err) {
         console.warn(`Failed to fetch agent service ${slug}:`, err);
