@@ -22,6 +22,7 @@ import {
 
 import { AdminTrendChart, type TrendSeries } from "@/components/admin/admin-trend-chart";
 import type { AdminDashboardPayload, DashboardMetric, DashboardWidgetItem } from "@/lib/admin/dashboard-data";
+import { STATUS_TONE_CLASS } from "@/lib/admin/status-tone";
 import { cn } from "@/lib/utils";
 
 /**
@@ -297,12 +298,14 @@ export function AdminDashboardView({ payload }: { payload: AdminDashboardPayload
             title="Latest applications"
             empty="No applications in this period."
             items={payload.widgets.recentApplications.slice(0, 5)}
+            failed={payload.widgetStatus.recentApplications === "failed"}
             href="/admin/applications"
           />
           <Feed
             title="Newest customers"
             empty="No new customers in this period."
             items={payload.widgets.recentCustomers.slice(0, 5)}
+            failed={payload.widgetStatus.recentCustomers === "failed"}
             href="/admin/customers"
           />
         </motion.section>
@@ -398,8 +401,12 @@ function MetricCard({
             ) : (
               <TrendingDown className="h-3.5 w-3.5" aria-hidden="true" />
             )}
+            {/*
+              `delta.label` is the same percentage already formatted ("+260%"),
+              so rendering it beside this read "260% +260%". The arrow above
+              carries the direction; the number is said once.
+            */}
             {Math.abs(delta.percent ?? 0)}%
-            <span className="font-medium text-[var(--dc-body)]">{delta.label}</span>
           </p>
         ) : (
           <p className="mt-1.5 text-[11px] font-medium text-[var(--dc-body)]">{delta.label}</p>
@@ -480,11 +487,19 @@ function Feed({
   items,
   empty,
   href,
+  failed = false,
 }: {
   title: string;
   items: DashboardWidgetItem[];
   empty: string;
   href: string;
+  /**
+   * The query behind this card did not return. Without this the card shows
+   * `empty` instead, which reads as "there is nothing" — the dashboard spent
+   * months reporting 237 applications as "No applications in this period"
+   * because a rejected query and an empty table looked identical here.
+   */
+  failed?: boolean;
 }) {
   return (
     <div className="lg-card p-4 sm:p-5">
@@ -499,7 +514,14 @@ function Feed({
         </Link>
       </div>
 
-      {items.length ? (
+      {failed ? (
+        <div className={cn("rounded-lg px-3 py-4 text-center", STATUS_TONE_CLASS.danger)}>
+          <p className="text-[12.5px] font-bold">This list could not be loaded.</p>
+          <p className="mt-0.5 text-[11.5px] font-medium opacity-90">
+            It does not mean there is nothing here. Refresh to try again.
+          </p>
+        </div>
+      ) : items.length ? (
         <ul className="space-y-1">
           {items.map((item) => (
             <li key={item.id}>

@@ -1,4 +1,8 @@
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
+import {
+  customerMobileFromApplication,
+  customerNameFromApplication,
+} from "@/lib/admin/application-identity";
 
 export type AdminDashboardRecentApplication = {
   id: string;
@@ -135,18 +139,6 @@ function normalize(value: unknown) {
   return String(value ?? "").trim().toLowerCase();
 }
 
-function customerNameFromApplication(row: Record<string, unknown>) {
-  const details = typeof row.customer_details === "object" && row.customer_details ? row.customer_details as Record<string, unknown> : {};
-  const form = typeof row.form_data === "object" && row.form_data ? row.form_data as Record<string, unknown> : {};
-  return String(details.name ?? form.name ?? row.customer_name ?? "Not available").trim() || "Not available";
-}
-
-function customerMobileFromApplication(row: Record<string, unknown>) {
-  const details = typeof row.customer_details === "object" && row.customer_details ? row.customer_details as Record<string, unknown> : {};
-  const form = typeof row.form_data === "object" && row.form_data ? row.form_data as Record<string, unknown> : {};
-  const digits = String(details.mobile ?? row.customer_mobile ?? form.mobile ?? "").replace(/\D/g, "");
-  return digits.length > 10 ? digits.slice(-10) : digits;
-}
 
 export async function getAdminDashboardStats(): Promise<AdminDashboardStats> {
   const supabase = getSupabaseAdmin();
@@ -216,13 +208,13 @@ export async function getAdminDashboardStats(): Promise<AdminDashboardStats> {
     supabase.from("commissions").select("amount, status").limit(10000),
     supabase.from("application_documents").select("application_id").limit(10000),
     supabase.from("applications")
-      .select("id, service_name, customer_name, customer_mobile, customer_details, form_data, status, payment_status, created_at")
+      .select("id, service_name, customer_mobile, customer_details, form_data, status, payment_status, created_at")
       .order("created_at", { ascending: false })
       .limit(8),
     supabase.from("applications").select("id").limit(10000),
     supabase.from("applications").select("id, status, service_name, amount, created_at").gte("created_at", sevenDaysAgoIso),
     supabase.from("payments").select("amount, status, created_at").in("status", ["verified", "paid"]).gte("created_at", sevenDaysAgoIso),
-    supabase.from("customers").select("id, full_name, mobile, email, created_at").order("created_at", { ascending: false }).limit(6),
+    supabase.from("customers").select("id, name, mobile, email, created_at").order("created_at", { ascending: false }).limit(6),
     supabase.from("insurance_quotations").select("id, customer_name, vehicle_number, total_amount, status, valid_till, created_at").order("created_at", { ascending: false }).limit(6),
   ]);
 
@@ -322,9 +314,9 @@ export async function getAdminDashboardStats(): Promise<AdminDashboardStats> {
     href: `/admin/applications/${application.id}`,
   }));
 
-  const latestCust = ((latestCustomersResult.data ?? []) as Array<{ id: string; full_name: string; mobile: string; email: string; created_at: string }>).map((c) => ({
+  const latestCust = ((latestCustomersResult.data ?? []) as Array<{ id: string; name: string; mobile: string; email: string; created_at: string }>).map((c) => ({
     id: c.id,
-    name: c.full_name || "Customer",
+    name: c.name || "Customer",
     mobile: c.mobile || "",
     email: c.email || "",
     walletBalance: "₹0", // detailed aggregate wallet balances will load lazily
