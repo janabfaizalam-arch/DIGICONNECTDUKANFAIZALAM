@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser, getCurrentUserRole, isAdminRole } from "@/lib/auth";
 import { getClientIp } from "@/lib/auth/request-meta";
 import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
+import { fixedParam, type ParamSource } from "@/lib/whatsapp/broadcast-core";
 import { runBroadcast } from "@/lib/whatsapp/broadcast-send";
 
 export const dynamic = "force-dynamic";
@@ -17,6 +18,23 @@ export const runtime = "nodejs";
  * cannot be recalled, so a stuck button must not be able to send it five
  * times.
  */
+/**
+ * One placeholder's source, as the composer posts it.
+ *
+ * A plain string is still accepted and means "this value for everybody", so a
+ * bookmarked screen or an older client keeps working; `{ column }` is the
+ * per-recipient form.
+ */
+function readParamSource(raw: unknown): ParamSource {
+  if (typeof raw === "string") return fixedParam(raw);
+
+  const value = (raw ?? {}) as Record<string, unknown>;
+  if (value.mode === "column") {
+    return { mode: "column", column: Number(value.column) };
+  }
+  return fixedParam(String(value.value ?? ""));
+}
+
 export async function POST(request: Request) {
   const user = await getCurrentUser();
   if (!user || !isAdminRole(await getCurrentUserRole(user))) {
@@ -40,7 +58,7 @@ export async function POST(request: Request) {
   const result = await runBroadcast({
     templateName: String(body.templateName ?? ""),
     language: String(body.language ?? ""),
-    params: Array.isArray(body.params) ? body.params.map((value) => String(value ?? "")) : [],
+    params: Array.isArray(body.params) ? body.params.map(readParamSource) : [],
     recipientsRaw: String(body.recipientsRaw ?? ""),
     dryRun,
     createdBy: user.id,

@@ -11,6 +11,7 @@ import {
   kindForCategory,
   planBroadcast,
   type BroadcastPlan,
+  type ParamSource,
 } from "@/lib/whatsapp/broadcast-core";
 import { loadMetaConfig } from "@/lib/whatsapp/meta-cloud";
 import { listAllTemplates } from "@/lib/whatsapp/template-admin";
@@ -32,6 +33,10 @@ import { extractPlaceholders } from "@/lib/whatsapp/template-draft";
  *     rejects the whole send otherwise;
  *   - anyone opted out of this kind of message is dropped from the list and
  *     reported, not silently included.
+ *
+ * Each recipient's values are resolved from their own row, so one send can
+ * greet every person by their own name. A row that cannot fill a placeholder
+ * is reported and left unsent rather than delivered half-filled.
  */
 
 export const BROADCAST_RECIPIENT_CAP = 500;
@@ -39,7 +44,8 @@ export const BROADCAST_RECIPIENT_CAP = 500;
 export type BroadcastRequest = {
   templateName: string;
   language: string;
-  params: string[];
+  /** One entry per template placeholder: a fixed value, or a list column. */
+  params: ParamSource[];
   recipientsRaw: string;
   /** Preview only: nothing is queued. */
   dryRun?: boolean;
@@ -84,12 +90,21 @@ export async function runBroadcast(request: BroadcastRequest): Promise<Broadcast
   }
 
   const expected = extractPlaceholders(template.body ?? "").length;
-  const params = (request.params ?? []).map((value) => String(value ?? "").trim());
-  if (params.filter(Boolean).length !== expected) {
+  const params = request.params ?? [];
+  if (params.length !== expected) {
     return {
       ok: false,
-      error: `"${templateName}" takes ${expected} ${expected === 1 ? "value" : "values"}; ${params.filter(Boolean).length} given.`,
+      error: `"${templateName}" takes ${expected} ${expected === 1 ? "value" : "values"}; ${params.length} given.`,
     };
+  }
+
+  for (const [index, source] of params.entries()) {
+    if (source.mode === "fixed" && !String(source.value ?? "").trim()) {
+      return { ok: false, error: `No value for {{${index + 1}}}.` };
+    }
+    if (source.mode === "column" && !(Number.isInteger(source.column) && source.column >= 1)) {
+      return { ok: false, error: `{{${index + 1}}} points at no column in the list.` };
+    }
   }
 
   const kind = kindForCategory(template.category);
@@ -112,6 +127,7 @@ export async function runBroadcast(request: BroadcastRequest): Promise<Broadcast
   const plan = planBroadcast({
     raw: request.recipientsRaw ?? "",
     optedOut: (consents ?? []).map((row) => String(row.phone_number ?? "")),
+    params,
   });
 
   if (plan.recipients.length > BROADCAST_RECIPIENT_CAP) {
@@ -126,7 +142,17 @@ export async function runBroadcast(request: BroadcastRequest): Promise<Broadcast
   }
 
   if (plan.recipients.length === 0) {
-    return { ok: false, error: "No one left to send to once opt-outs and bad numbers are removed." };
+    const reasons = [
+      plan.invalid.length ? `${plan.invalid.length} not a mobile number` : null,
+      plan.skippedOptedOut.length ? `${plan.skippedOptedOut.length} opted out` : null,
+      plan.skippedIncomplete.length ? `${plan.skippedIncomplete.length} missing a value` : null,
+    ].filter(Boolean);
+    return {
+      ok: false,
+      error: reasons.length
+        ? `No one left to send to — ${reasons.join(", ")}.`
+        : "No one left to send to.",
+    };
   }
 
   const broadcastId = randomUUID();
@@ -134,14 +160,18 @@ export async function runBroadcast(request: BroadcastRequest): Promise<Broadcast
   let suppressed = 0;
   let failed = 0;
 
-  for (const phoneLocal of plan.recipients) {
+  for (const message of plan.messages) {
+    const phoneLocal = message.local;
     const result = await enqueueCommunication({
       purpose: BROADCAST_PURPOSE[kind],
       recipientMobile: phoneLocal,
       eventKeyParts: broadcastEventKeyParts(broadcastId, phoneLocal),
       templateName,
       templateLanguage: language,
-      templateParams: params,
+      // This recipient's own values, not the list's — the whole point of the
+      // column mapping. It was one shared array here, so a personalised
+      // template greeted all 3,800 people by the first one's name.
+      templateParams: message.params,
       correlationId: broadcastId,
       createdBy: request.createdBy ?? null,
       consentBasis: kind === "marketing" ? "broadcast_marketing_not_opted_out" : "broadcast_utility",
@@ -161,6 +191,7 @@ export async function runBroadcast(request: BroadcastRequest): Promise<Broadcast
     suppressed,
     failed,
     optedOut: plan.skippedOptedOut.length,
+    incomplete: plan.skippedIncomplete.length,
   });
 
   return {
