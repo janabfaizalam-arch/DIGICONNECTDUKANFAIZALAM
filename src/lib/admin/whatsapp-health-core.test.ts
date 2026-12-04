@@ -133,6 +133,10 @@ describe("the verdict at the top of the screen", () => {
     phoneBelongsToWaba: true,
     missingTemplates: [],
     deadPurposes: [],
+    subscribedAppCount: 1,
+    outboundSent: 25,
+    outboundWithStatus: 25,
+    inboundReceived: 4,
   };
 
   it("is green only when nothing is wrong", () => {
@@ -183,5 +187,77 @@ describe("the verdict at the top of the screen", () => {
       missingTemplates: ["login_otp (en)"],
     });
     expect(verdict.headline).toContain("not configured");
+  });
+});
+
+describe("the webhook, which is what actually broke", () => {
+  const base = {
+    configured: true,
+    wabaReadable: true,
+    configuredWabaId: "1495905612482057",
+    phoneBelongsToWaba: true,
+    missingTemplates: [],
+    deadPurposes: [],
+    subscribedAppCount: 1,
+    outboundSent: 25,
+    outboundWithStatus: 25,
+    inboundReceived: 4,
+  };
+
+  it("leads with an unsubscribed account, above every other fault", () => {
+    // This is what was wrong for weeks. Meta generates no webhook at all for
+    // an account with no subscribed app, so a missing template below it is
+    // beside the point: nothing could arrive either way.
+    const verdict = assessWhatsAppHealth({
+      ...base,
+      subscribedAppCount: 0,
+      missingTemplates: ["login_otp (en)"],
+      deadPurposes: ["partner_login"],
+    });
+
+    expect(verdict.tone).toBe("danger");
+    expect(verdict.headline).toContain("No app is subscribed");
+  });
+
+  it("says plainly that the lost messages cannot be recovered", () => {
+    // Somebody reading this will ask where the old messages went. Meta never
+    // queued them, so there is nothing to replay, and saying so here is
+    // kinder than letting them hunt for a replay button.
+    const verdict = assessWhatsAppHealth({ ...base, subscribedAppCount: 0 });
+    expect(verdict.nextSteps.join(" ")).toContain("cannot be recovered");
+  });
+
+  it("still ranks missing credentials above it", () => {
+    const verdict = assessWhatsAppHealth({ ...base, configured: false, subscribedAppCount: 0 });
+    expect(verdict.headline).toContain("not configured");
+  });
+
+  it("catches a webhook that is subscribed but not landing", () => {
+    // The exact fingerprint of this outage: Meta's own records said the
+    // messages were delivered, while every row here stopped at "sent".
+    const verdict = assessWhatsAppHealth({
+      ...base,
+      outboundSent: 25,
+      outboundWithStatus: 0,
+      inboundReceived: 0,
+    });
+
+    expect(verdict.tone).toBe("danger");
+    expect(verdict.headline).toContain("nothing comes back");
+    expect(verdict.explanation).toContain("25 messages");
+  });
+
+  it("does not cry wolf over one or two sends with no status yet", () => {
+    // A status takes a moment to come back, and a brand new number has barely
+    // sent anything. Calling that an outage would make the screen noise.
+    const verdict = assessWhatsAppHealth({ ...base, outboundSent: 2, outboundWithStatus: 0 });
+    expect(verdict.tone).toBe("success");
+  });
+
+  it("stays quiet when the subscription simply could not be read", () => {
+    // Unreadable is not the same as empty; claiming an outage from a failed
+    // read would send somebody chasing a webhook that works.
+    const verdict = assessWhatsAppHealth({ ...base, subscribedAppCount: null });
+    expect(verdict.tone).toBe("success");
   });
 });

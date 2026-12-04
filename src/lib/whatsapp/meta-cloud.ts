@@ -286,6 +286,19 @@ export type MetaWabaIdentity = {
 export type MetaIdentityReport = {
   phone: { ok: true; identity: MetaPhoneIdentity } | { ok: false; error: string };
   waba: { ok: true; identity: MetaWabaIdentity } | { ok: false; configuredId: string | null; error: string };
+  /**
+   * The apps subscribed to this account's webhooks.
+   *
+   * This is the single most important line on the health screen, and it was
+   * missing from it. With an empty list Meta generates no webhook calls at
+   * all: no inbound message, no delivery status, nothing — however correct the
+   * callback URL, the verify token and the app secret are. Sending keeps
+   * working, so the only symptom is silence.
+   *
+   * It cost this business every customer message for the first weeks the
+   * number was live, with no sign of it anywhere.
+   */
+  subscribedApps: { ok: true; names: string[] } | { ok: false; error: string };
 };
 
 /**
@@ -362,12 +375,30 @@ export async function fetchMetaIdentity(
     return {
       phone,
       waba: { ok: false, configuredId: null, error: "META_WHATSAPP_WABA_ID is not set." },
+      subscribedApps: { ok: false, error: "META_WHATSAPP_WABA_ID is not set, so the subscription cannot be read." },
     };
   }
 
+  const subscribedResult = await graphGetJson(config, `${config.wabaId}/subscribed_apps`, options);
+  const subscribedApps: MetaIdentityReport["subscribedApps"] = subscribedResult.ok
+    ? {
+        ok: true,
+        names: (Array.isArray(subscribedResult.body.data) ? subscribedResult.body.data : [])
+          .map((row) => {
+            const record = (row ?? {}) as { whatsapp_business_api_data?: { name?: unknown; id?: unknown } };
+            return (
+              graphString(record.whatsapp_business_api_data?.name) ??
+              graphString(record.whatsapp_business_api_data?.id) ??
+              ""
+            );
+          })
+          .filter(Boolean),
+      }
+    : { ok: false, error: subscribedResult.error };
+
   const wabaResult = await graphGetJson(config, `${config.wabaId}?fields=id,name,account_review_status`, options);
   if (!wabaResult.ok) {
-    return { phone, waba: { ok: false, configuredId: config.wabaId, error: wabaResult.error } };
+    return { phone, waba: { ok: false, configuredId: config.wabaId, error: wabaResult.error }, subscribedApps };
   }
 
   // Membership is a separate read; a failure here must not discard the account
@@ -379,6 +410,7 @@ export async function fetchMetaIdentity(
 
   return {
     phone,
+    subscribedApps,
     waba: {
       ok: true,
       identity: {

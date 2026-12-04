@@ -203,6 +203,49 @@ export default async function AdminWhatsAppPage() {
         </Card>
       </div>
 
+      {/* ── The webhook ────────────────────────────────────────────────── */}
+
+      <Card className="rounded-2xl border border-slate-200 p-5 shadow-sm">
+        <h2 className="text-[11px] font-bold uppercase tracking-[0.12em] text-slate-500">
+          The webhook — whether anything can reach you
+        </h2>
+
+        <dl className="mt-4 grid gap-x-6 gap-y-3 sm:grid-cols-2">
+          <Row
+            label="Apps subscribed to this account"
+            value={
+              identity?.subscribedApps.ok ? (
+                identity.subscribedApps.names.length ? (
+                  <span className="font-sans">{identity.subscribedApps.names.join(", ")}</span>
+                ) : (
+                  <Pill tone="danger">None — nothing will arrive</Pill>
+                )
+              ) : (
+                <span className="font-sans text-slate-500">Could not be read</span>
+              )
+            }
+          />
+          <Row label="Customer messages received" value={health.traffic.inboundReceived} />
+          <Row label="Messages sent" value={health.traffic.outboundSent} />
+          <Row
+            label="Delivery statuses received back"
+            value={
+              health.traffic.outboundSent > 0 && health.traffic.outboundWithStatus === 0 ? (
+                <Pill tone="danger">0 — nothing coming back</Pill>
+              ) : (
+                health.traffic.outboundWithStatus
+              )
+            }
+          />
+        </dl>
+
+        <p className="mt-4 rounded-xl bg-slate-50 p-3 text-xs leading-relaxed text-slate-600">
+          Inbound messages and delivery statuses travel on the same webhook. If an app is subscribed and messages are
+          going out but nothing comes back, the webhook is not reaching this server — and a message Meta could not
+          deliver is not kept: it is never queued for retry, so it cannot be recovered later.
+        </p>
+      </Card>
+
       {/* ── Per purpose ────────────────────────────────────────────────── */}
 
       <Card className="overflow-hidden rounded-2xl border border-slate-200 shadow-sm">
