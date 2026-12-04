@@ -45,14 +45,6 @@ export type DashboardWidgetItem = {
   tone?: "default" | "warning" | "danger" | "success";
 };
 
-export type DashboardInsight = {
-  id: string;
-  title: string;
-  detail: string;
-  href?: string;
-  kind: "deterministic" | "config";
-};
-
 export type AdminDashboardPayload = {
   range: AdminDateRange;
   metrics: DashboardMetric[];
@@ -97,7 +89,6 @@ export type AdminDashboardPayload = {
     automationPending: number;
     summariesStatus: string;
   };
-  insights: DashboardInsight[];
   widgets: {
     recentApplications: DashboardWidgetItem[];
     needingAttention: DashboardWidgetItem[];
@@ -314,7 +305,6 @@ export async function getAdminDashboardPayload(range: AdminDateRange): Promise<A
         automationPending: 0,
         summariesStatus: "unavailable",
       },
-      insights: [],
       widgets: {
         recentApplications: [],
         needingAttention: [],
@@ -817,51 +807,6 @@ export async function getAdminDashboardPayload(range: AdminDateRange): Promise<A
       ? "unavailable"
       : String((dailySummaryResult.data as { delivery_status?: string } | null)?.delivery_status ?? "none");
 
-  const insights: DashboardInsight[] = [];
-  if (unassignedApplications > 0) {
-    insights.push({
-      id: "insight-unassigned",
-      title: "Assignment backlog",
-      detail: `${unassignedApplications.toLocaleString("en-IN")} applications lack an assignee.`,
-      href: "/admin/applications?agent=unassigned",
-      kind: "deterministic",
-    });
-  }
-  if (overdueFollowUps > 0) {
-    insights.push({
-      id: "insight-followups",
-      title: "Follow-ups overdue",
-      detail: `${overdueFollowUps.toLocaleString("en-IN")} scheduled lead follow-ups are past due.`,
-      href: "/admin/leads",
-      kind: "deterministic",
-    });
-  }
-  if (periodPayments.failedCount > 0) {
-    insights.push({
-      id: "insight-payments",
-      title: "Failed payments in range",
-      detail: `${periodPayments.failedCount.toLocaleString("en-IN")} failed payments need reconciliation review.`,
-      href: "/admin/payment-reconciliation",
-      kind: "deterministic",
-    });
-  }
-  if (topServices[0]) {
-    insights.push({
-      id: "insight-service",
-      title: "Top service this period",
-      detail: `${topServices[0].service} leads with ${topServices[0].count.toLocaleString("en-IN")} applications.`,
-      href: "/admin/applications",
-      kind: "deterministic",
-    });
-  }
-  insights.push({
-    id: "insight-ai",
-    title: "Generative AI insights",
-    detail: "Disabled / configuration required — only deterministic counts are shown until AI is enabled.",
-    href: "/admin/automation",
-    kind: "config",
-  });
-
   return {
     range,
     metrics,
@@ -905,7 +850,6 @@ export async function getAdminDashboardPayload(range: AdminDateRange): Promise<A
       automationPending,
       summariesStatus: summaryStatus,
     },
-    insights,
     widgets: {
       recentApplications,
       needingAttention,
