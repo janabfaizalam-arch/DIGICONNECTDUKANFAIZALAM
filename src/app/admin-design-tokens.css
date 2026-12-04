@@ -67,15 +67,41 @@
   --ds-text-muted: #5b6b85; /* labels, captions, meta */
   --ds-text-inverted: #ffffff; /* on primary/accent fills */
 
-  /* Primary action. */
+  /*
+    BLUE IS THE INTERACTIVE COLOUR. Decided 4 December 2026.
+
+    Both blue and orange were claiming "this is actionable" — orange on icons
+    and chips, blue on buttons, navy on the logout block — so neither read as
+    primary and the eye had no ranking to follow. That is the mechanism behind
+    a panel that feels loud and confusing rather than merely mis-coloured.
+
+    So: anything a person can click, focus or act on is blue. Orange is BRAND
+    ONLY — the wordmark and brand moments, never a control. Status colour comes
+    from the four semantic roles below, never hand-picked, and never from the
+    brand pair.
+  */
   --ds-primary: var(--ds-brand-primary);
   --ds-primary-hover: var(--ds-brand-deep-blue);
   --ds-primary-soft: #eaf4ff; /* tinted background for primary emphasis */
   --ds-primary-border: #b9d8fb;
   --ds-on-primary: #ffffff;
 
-  /* Accent — secondary emphasis, never a second primary button. */
-  --ds-accent: var(--ds-brand-accent);
+  /*
+    Accent — brand only. Never a second primary button, and never the colour
+    that says "click me": that is always --ds-primary. Kept as a token so the
+    brand has one source, not so screens have a second interactive colour.
+  */
+  /*
+    Darker than the brand orange on purpose. #F25A00 on --ds-accent-soft
+    measures 3.04:1 in a browser — below the 4.5:1 WCAG AA needs for normal
+    text, so any orange label on a tinted orange chip was failing. This is
+    #B84200: 4.97:1 on the soft tint, 5.50:1 on white.
+
+    The brand primitive is untouched — --ds-brand-accent is still exactly
+    #F25A00 for a logo or a brand fill, where contrast is not a text concern.
+    That split is what layer 1 and layer 2 are for.
+  */
+  --ds-accent: #b84200;
   --ds-accent-soft: #fff1e6;
   --ds-accent-border: #ffd4b5;
   --ds-on-accent: #ffffff;
@@ -208,6 +234,12 @@
   --ds-primary-hover: #6ba7f4;
   --ds-primary-soft: #16263f;
   --ds-primary-border: #27456b;
+  /*
+    Not white. White on this lighter blue measures 3.08:1 — below AA for
+    normal text, so a filled primary button's label would fail in dark mode.
+    The same ink --ds-text-inverted already uses here gives 5.88:1.
+  */
+  --ds-on-primary: #0a1628;
 
   --ds-accent: #ff7a33;
   --ds-accent-soft: #2a1a10;
