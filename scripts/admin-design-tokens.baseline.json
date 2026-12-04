@@ -315,10 +315,6 @@
     "palette": 1,
     "hex": 0
   },
-  "src/components/admin/admin-global-search.tsx": {
-    "palette": 17,
-    "hex": 0
-  },
   "src/components/admin/admin-insurance-quotations-manager.tsx": {
     "palette": 56,
     "hex": 0
