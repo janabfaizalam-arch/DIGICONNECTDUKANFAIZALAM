@@ -9,7 +9,7 @@ import { createInvoiceForApplication } from "@/lib/crm";
 import { getRazorpayClient, getRazorpayKeySecret } from "@/lib/razorpay";
 import { calculateWalletRedeemBreakdown } from "@/lib/reward-rules";
 import { createWalletIfMissing } from "@/lib/rewards-wallet";
-import { getAgentServiceBySlug } from "@/lib/agent-services";
+import { getAgentServiceBySlug, customerPricedService } from "@/lib/agent-services";
 
 import { resolveCustomerIdForUser } from "@/lib/customer-identity";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
@@ -399,9 +399,10 @@ export async function POST(request: Request) {
     }
     const resolvedServices = [];
     for (const slug of serviceSlugs) {
-      const svc = await getAgentServiceBySlug(slug);
+      // Customer price, never the DC Partner rate in customer_fee.
+      const svc = customerPricedService(await getAgentServiceBySlug(slug));
       if (!svc) {
-        return jsonError("Service pricing is not configured in Admin Panel.", 400);
+        return jsonError("This service is not available online right now. Please contact us.", 400);
       }
       if (svc.customer_fee === null || svc.customer_fee === undefined) {
         return jsonError("Service pricing is not configured in Admin Panel.", 400);

@@ -624,8 +624,8 @@ const PARTNER_GROUPS: AdminNavGroup[] = [
         // "Agent Services" on a page headed "Agent Controls" — three names for
         // one thing, none of them the word somebody searches for.
         href: "/admin/agent-services",
-        label: "Partner Services",
-        description: "Create the services partners sell, with their pricing and copy",
+        label: "Services & Prices",
+        description: "Add services; set customer and DC Partner prices",
         icon: IdCard,
         emphasis: true,
       },

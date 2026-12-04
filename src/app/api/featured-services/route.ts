@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getAgentServiceBySlug } from "@/lib/agent-services";
+import { getAgentServiceBySlug, customerPricedService } from "@/lib/agent-services";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +21,7 @@ export async function GET() {
     const servicesDataResolved = await Promise.all(
       slugs.map(async (slug) => {
         try {
-          const dbService = await getAgentServiceBySlug(slug);
+          const dbService = customerPricedService(await getAgentServiceBySlug(slug));
           if (dbService) return dbService;
         } catch (err) {
           console.warn(`Failed to fetch agent service ${slug}:`, err);

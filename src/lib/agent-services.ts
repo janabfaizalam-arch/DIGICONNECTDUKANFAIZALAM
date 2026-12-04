@@ -12,7 +12,10 @@ export type AgentService = {
   title: string;
   description: string | null;
   category: string | null;
+  /** DC Partner price — what a partner pays. Never shown to customers. */
   customer_fee: number;
+  /** Customer (website) price. Null = not offered to customers online. */
+  public_price: number | null;
   agent_payout: number;
   payout_type: AgentPayoutType;
   payout_percentage: number;
@@ -90,6 +93,27 @@ function normalizeVisibility(value: unknown): AgentServiceVisibility {
   return value === "selected_agents" || value === "selected_groups" ? value : "all";
 }
 
+function positivePrice(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const next = Number(value);
+  return Number.isFinite(next) && next > 0 ? next : null;
+}
+
+/**
+ * The service as a customer buys it: active, with a customer price, and with
+ * `customer_fee` replaced by that price so every downstream sum is right.
+ *
+ * `customer_fee` on the row is the DC Partner rate. Customer-facing code must
+ * go through this — reading `customer_fee` directly is how customers were
+ * shown, and charged, the partner rate.
+ */
+export function customerPricedService<T extends Pick<AgentService, "customer_fee" | "public_price" | "is_active">>(
+  service: T | null | undefined,
+): T | null {
+  if (!service || !service.is_active || !service.public_price) return null;
+  return { ...service, customer_fee: service.public_price };
+}
+
 export function payoutForAgentService(service: Pick<AgentService, "customer_fee" | "agent_payout" | "payout_type" | "payout_percentage">) {
   if (service.payout_type === "percentage") {
     return Math.round((Number(service.customer_fee ?? 0) * Number(service.payout_percentage ?? 0)) / 100);
@@ -107,6 +131,7 @@ export function normalizeAgentService(row: Record<string, unknown>): AgentServic
     description: (row.description as string | null | undefined) ?? null,
     category: (row.category as string | null | undefined) ?? null,
     customer_fee: numberValue(row.customer_fee ?? row.amount),
+    public_price: positivePrice(row.public_price),
     agent_payout: numberValue(row.agent_payout ?? row.commission_amount),
     payout_type: normalizePayoutType(row.payout_type),
     payout_percentage: numberValue(row.payout_percentage ?? row.commission_rate),

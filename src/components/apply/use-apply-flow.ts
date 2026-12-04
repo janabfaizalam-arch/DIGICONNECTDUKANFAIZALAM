@@ -14,7 +14,7 @@ import { CreditCard, type LucideIcon } from "lucide-react";
 
 import { useToast } from "@/components/providers/toast-provider";
 import { createClient } from "@/lib/supabase/browser";
-import { normalizeAgentService, type AgentService } from "@/lib/agent-services";
+import { customerPricedService, normalizeAgentService, type AgentService } from "@/lib/agent-services";
 import {
   collectApplyAnswers,
   validateApplyFields,
@@ -224,10 +224,17 @@ export function useApplyFlow({
           .from("agent_services")
           .select("*")
           .eq("is_active", true)
+          // Only services offered to customers, at the customer price —
+          // customer_fee on the row is the DC Partner rate.
+          .not("public_price", "is", null)
           .order("sort_order", { ascending: true })
           .order("title",      { ascending: true });
         if (!error && data && data.length > 0) {
-          setDbServices(data.map((r: any) => normalizeAgentService(r)));
+          setDbServices(
+            data
+              .map((r: any) => customerPricedService(normalizeAgentService(r)))
+              .filter((service): service is AgentService => Boolean(service)),
+          );
         } else {
           throw new Error(error ? error.message : "Empty services from database");
         }
