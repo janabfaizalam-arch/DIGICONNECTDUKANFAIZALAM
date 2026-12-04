@@ -218,6 +218,44 @@ describe("which account and number we are pointed at", () => {
     expect(report.waba.ok === false && report.waba.error).toContain("does not exist");
   });
 
+  it("reports which apps are subscribed to the account's webhooks", async () => {
+    // The line that was missing from the health screen while every customer
+    // message was being dropped.
+    const loaded = loadMetaConfig(ENV);
+    if (!loaded.ok) throw new Error("config");
+
+    const report = await fetchMetaIdentity(loaded.config, {
+      fetchImpl: graph({
+        "/1303931342795977?fields": { id: "1303931342795977" },
+        "/1422131553084116?fields": { id: "1422131553084116", name: "DigiConnect Dukan" },
+        "/subscribed_apps": {
+          data: [{ whatsapp_business_api_data: { id: "1411595183718067", name: "DigiConnect Auto Post" } }],
+        },
+        "/phone_numbers": { data: [{ id: "1303931342795977" }] },
+      }),
+    });
+
+    expect(report.subscribedApps).toEqual({ ok: true, names: ["DigiConnect Auto Post"] });
+  });
+
+  it("reports an empty subscription as empty, not as a failure", async () => {
+    // `{"data": []}` is a successful read of a broken setup. Reporting it as
+    // an error would hide the one fact that matters.
+    const loaded = loadMetaConfig(ENV);
+    if (!loaded.ok) throw new Error("config");
+
+    const report = await fetchMetaIdentity(loaded.config, {
+      fetchImpl: graph({
+        "/1303931342795977?fields": { id: "1303931342795977" },
+        "/1422131553084116?fields": { id: "1422131553084116" },
+        "/subscribed_apps": { data: [] },
+        "/phone_numbers": { data: [{ id: "1303931342795977" }] },
+      }),
+    });
+
+    expect(report.subscribedApps).toEqual({ ok: true, names: [] });
+  });
+
   it("says the number belongs elsewhere when the account does not list it", async () => {
     const loaded = loadMetaConfig(ENV);
     if (!loaded.ok) throw new Error("config");

@@ -50,6 +50,8 @@ export type WhatsAppHealth = {
   purposes: OtpPurposeStat[];
   outbound: OutboundStat[];
   verdict: WhatsAppVerdict;
+  /** Webhook traffic in the window — the proof that it is or is not landing. */
+  traffic: { inboundReceived: number; outboundSent: number; outboundWithStatus: number };
   windowDays: number;
   loadErrors: string[];
 };
@@ -107,6 +109,9 @@ export async function loadWhatsAppHealth(): Promise<WhatsAppHealth> {
 
   let purposes = summariseOtpPurposes([], templateMap);
   let outbound: OutboundStat[] = [];
+  let inboundReceived = 0;
+  let outboundSent = 0;
+  let outboundWithStatus = 0;
 
   if (!supabase) {
     loadErrors.push("Supabase service role is not configured, so OTP and send history cannot be read.");
@@ -120,8 +125,7 @@ export async function loadWhatsAppHealth(): Promise<WhatsAppHealth> {
         .limit(OTP_ROW_CAP),
       supabase
         .from("whatsapp_messages")
-        .select("template_name, status, created_at")
-        .eq("direction", "outbound")
+        .select("template_name, status, message_status, direction, created_at")
         .gte("created_at", since)
         .order("created_at", { ascending: false })
         .limit(OUTBOUND_ROW_CAP),
@@ -143,13 +147,27 @@ export async function loadWhatsAppHealth(): Promise<WhatsAppHealth> {
     if (sendResult.error) {
       loadErrors.push(`Send history could not be read: ${sendResult.error.message}`);
     } else {
+      const rows = sendResult.data ?? [];
+      const outboundRows = rows.filter((row) => String(row.direction ?? "") === "outbound");
+
       outbound = summariseOutbound(
-        (sendResult.data ?? []).map((row) => ({
+        outboundRows.map((row) => ({
           templateName: (row.template_name as string | null) ?? null,
           status: (row.status as string | null) ?? null,
           createdAt: (row.created_at as string | null) ?? null,
         })),
       );
+
+      inboundReceived = rows.length - outboundRows.length;
+      outboundSent = outboundRows.length;
+      /*
+        A status only comes back over the webhook. Everything else — queued,
+        sent — is this server's own record of having handed the message to
+        Meta, so it says nothing about whether the webhook works.
+      */
+      outboundWithStatus = outboundRows.filter((row) =>
+        ["delivered", "read", "failed"].includes(String(row.message_status ?? "").toLowerCase()),
+      ).length;
     }
   }
 
@@ -168,6 +186,10 @@ export async function loadWhatsAppHealth(): Promise<WhatsAppHealth> {
     deadPurposes: purposes
       .filter((row) => row.requests > 0 && row.verified === 0 && row.templateStatus !== "MISSING")
       .map((row) => row.purpose),
+    subscribedAppCount: identity?.subscribedApps.ok ? identity.subscribedApps.names.length : null,
+    outboundSent,
+    outboundWithStatus,
+    inboundReceived,
   });
 
   return {
@@ -178,6 +200,7 @@ export async function loadWhatsAppHealth(): Promise<WhatsAppHealth> {
     purposes,
     outbound,
     verdict,
+    traffic: { inboundReceived, outboundSent, outboundWithStatus },
     windowDays: WINDOW_DAYS,
     loadErrors,
   };

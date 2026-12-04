@@ -183,6 +183,13 @@ export function assessWhatsAppHealth(input: {
   phoneBelongsToWaba: boolean | null;
   missingTemplates: string[];
   deadPurposes: string[];
+  /** Apps subscribed to the account's webhooks; null when it could not be read. */
+  subscribedAppCount: number | null;
+  /** Outbound messages recorded in the window, and how many ever got a status back. */
+  outboundSent: number;
+  outboundWithStatus: number;
+  /** Inbound messages recorded in the window. */
+  inboundReceived: number;
 }): WhatsAppVerdict {
   if (!input.configured) {
     return {
@@ -191,6 +198,27 @@ export function assessWhatsAppHealth(input: {
       explanation:
         "META_WHATSAPP_PHONE_NUMBER_ID and META_WHATSAPP_ACCESS_TOKEN are not both set, so nothing can be sent at all.",
       nextSteps: ["Set both variables in the hosting environment, then reload this screen."],
+    };
+  }
+
+  /*
+    Nothing else matters while this is zero. Meta generates no webhook at all
+    for an account with no subscribed app — no inbound message, no delivery
+    status — however correct the callback URL, verify token and app secret
+    are. Sending still works, so the only symptom is silence, which is how it
+    went unnoticed here for weeks.
+  */
+  if (input.subscribedAppCount === 0) {
+    return {
+      tone: "danger",
+      headline: "No app is subscribed — nothing can ever arrive",
+      explanation:
+        "Meta only sends webhooks for an account an app is subscribed to. With none, every customer message and every delivery status is dropped before it reaches this server, and messages you send still go out — so the only sign is an empty inbox.",
+      nextSteps: [
+        "In the Meta App Dashboard, open WhatsApp → Configuration and subscribe the app to this WhatsApp Business Account.",
+        "Tick the `messages` field: it carries both inbound messages and delivery statuses.",
+        "Messages sent while nothing was subscribed cannot be recovered — Meta never queued them.",
+      ],
     };
   }
 
@@ -223,6 +251,26 @@ export function assessWhatsAppHealth(input: {
     };
   }
 
+  /*
+    Subscribed, sending, and still nothing coming back. Meta records these as
+    delivered — the business's own records stop at "the API accepted it" — so
+    the gap between the two is the symptom of a webhook that is subscribed but
+    not reaching this server.
+  */
+  if (input.outboundSent >= 5 && input.outboundWithStatus === 0) {
+    return {
+      tone: "danger",
+      headline: "Messages go out, but nothing comes back",
+      explanation: `${input.outboundSent} messages were sent in this window and not one delivery status was received${
+        input.inboundReceived === 0 ? ", and no customer message has arrived either" : ""
+      }. Statuses and inbound messages travel on the same webhook, so this means it is not reaching this server.`,
+      nextSteps: [
+        "Check the callback URL and that the `messages` field is subscribed in the Meta App Dashboard.",
+        "Confirm the app is Live rather than in Development mode, which limits which numbers Meta forwards.",
+      ],
+    };
+  }
+
   if (!input.wabaReadable) {
     return {
       tone: "warning",
@@ -249,7 +297,7 @@ export function assessWhatsAppHealth(input: {
     tone: "success",
     headline: "WhatsApp is healthy",
     explanation:
-      "Credentials are set, the account and number match, every template the app sends with is approved, and no flow has attempts going unverified.",
+      "Credentials are set, an app is subscribed to the account's webhooks, the account and number match, every template the app sends with is approved, and no flow has attempts going unverified.",
     nextSteps: [],
   };
 }
