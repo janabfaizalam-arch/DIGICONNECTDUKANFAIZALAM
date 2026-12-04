@@ -1,0 +1,67 @@
+# The checks that were never running.
+#
+# This repository had no workflows at all. Its 3,069 tests, its typecheck and
+# its lint only ever ran when somebody remembered to run them locally; the one
+# check on a pull request was the Vercel build. That is how `applications`
+# queries selecting a column which does not exist shipped and sat on the admin
+# dashboard, reporting 237 applications as "No applications in this period".
+#
+# Vercel still builds. This runs the things Vercel does not.
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# A new push supersedes the one before it on the same branch; no point paying
+# for a run whose result nobody will read.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: typecheck · tokens · tests · lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # pnpm, not npm. Both lockfiles exist in this repo and package-lock.json
+      # is out of sync with package.json — `npm ci` fails on it. pnpm-lock.yaml
+      # is the one that resolves, and the one Vercel uses.
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # Milliseconds, so it goes first: a reviewer learns about raw colour
+      # before waiting on anything slow. Vercel runs this too, via prebuild —
+      # here it just fails faster and says so in its own step.
+      - name: Admin design tokens (ratchet)
+        run: node scripts/check-admin-design-tokens.mjs
+
+      - name: Typecheck
+        run: npx tsc --noEmit
+
+      - name: Tests
+        run: npx vitest run
+
+      # Reports, does not block. There are pre-existing warnings; failing on
+      # them would make this workflow red from its first run and train everyone
+      # to ignore it. `next lint` exits 0 on warnings, non-zero on errors, so
+      # a real error still stops the job.
+      - name: Lint
+        run: npx next lint
