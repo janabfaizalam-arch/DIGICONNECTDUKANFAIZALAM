@@ -25,7 +25,12 @@ describe("admin date ranges (IST / FY)", () => {
 
   it("handles previous-period zero safely", () => {
     expect(formatDelta(10, 0)).toEqual({ absolute: 10, percent: null, label: "New" });
-    expect(formatDelta(0, 0).label).toBe("0%");
+    // Was "0%", which claimed a measurement where none exists. Both the
+    // 0-from-0 case and an unchanged non-zero figure now say so plainly.
+    expect(formatDelta(0, 0).label).toBe("No change");
+    expect(formatDelta(189, 189).label).toBe("No change");
+    expect(formatDelta(189, 189).percent).toBe(0);
+    expect(formatDelta(0, 0).percent).toBeNull();
     expect(formatDelta(12, 10).label).toBe("+20%");
   });
 });
