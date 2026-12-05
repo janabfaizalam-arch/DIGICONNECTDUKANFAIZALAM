@@ -523,10 +523,6 @@
     "palette": 36,
     "hex": 5
   },
-  "src/components/admin/whatsapp/broadcast-composer.tsx": {
-    "palette": 14,
-    "hex": 0
-  },
   "src/components/admin/whatsapp/template-manager.tsx": {
     "palette": 26,
     "hex": 0

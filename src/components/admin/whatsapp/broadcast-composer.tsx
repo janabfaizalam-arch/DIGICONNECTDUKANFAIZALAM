@@ -205,9 +205,9 @@ export function BroadcastComposer({ templates }: { templates: ApprovedTemplate[]
 
   if (!templates.length) {
     return (
-      <Card className="rounded-2xl border border-slate-200 p-5 shadow-sm">
-        <p className="text-sm font-semibold text-slate-800">No approved template to send.</p>
-        <p className="mt-2 text-sm leading-relaxed text-slate-600">
+      <Card className="rounded-2xl border border-ds-border p-5 shadow-sm">
+        <p className="text-sm font-semibold text-ds-text-primary">No approved template to send.</p>
+        <p className="mt-2 text-sm leading-relaxed text-ds-text-secondary">
           A broadcast can only be an approved template — WhatsApp does not allow free text to somebody who has not
           written in first. Create one under Templates and come back once Meta approves it.
         </p>
@@ -217,7 +217,7 @@ export function BroadcastComposer({ templates }: { templates: ApprovedTemplate[]
 
   return (
     <div className="space-y-4">
-      <Card className="rounded-2xl border border-slate-200 p-5 shadow-sm">
+      <Card className="rounded-2xl border border-ds-border p-5 shadow-sm">
         <div className="grid gap-4 sm:grid-cols-2">
           <AdminField label="Template" htmlFor="bc-template" required help="Only approved templates can be sent.">
             <AdminSelect
@@ -256,7 +256,7 @@ export function BroadcastComposer({ templates }: { templates: ApprovedTemplate[]
             {placeholders.map((_, index) => {
               const source = sourceFor(index);
               return (
-                <div key={index} className="rounded-xl border border-slate-200 p-3">
+                <div key={index} className="rounded-xl border border-ds-border p-3">
                   <div className="grid gap-3 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]">
                     <AdminField label={`{{${index + 1}}} comes from`} htmlFor={`bc-mode-${index}`}>
                       <AdminSelect
@@ -291,9 +291,9 @@ export function BroadcastComposer({ templates }: { templates: ApprovedTemplate[]
                       </AdminField>
                     ) : (
                       <div className="flex items-end">
-                        <p className="text-xs leading-relaxed text-slate-600">
+                        <p className="text-xs leading-relaxed text-ds-text-secondary">
                           Taken from each row — first person&apos;s is{" "}
-                          <span className="font-semibold text-slate-900">
+                          <span className="font-semibold text-ds-text-primary">
                             {parsed.rows[0]?.columns[source.column - 1]?.trim() || "— nothing in that column"}
                           </span>
                           .
@@ -308,15 +308,15 @@ export function BroadcastComposer({ templates }: { templates: ApprovedTemplate[]
         )}
 
         {template?.body && (
-          <div className="mt-4 rounded-xl bg-slate-50 p-3">
-            <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-slate-500">
+          <div className="mt-4 rounded-xl bg-ds-surface-sunken p-3">
+            <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-ds-text-muted">
               {usesColumns && parsed.rows[0]
                 ? `What ${parsed.rows[0].local} will read`
                 : "What each person will read"}
             </p>
-            <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-slate-800">{preview}</p>
+            <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-ds-text-primary">{preview}</p>
             {usesColumns && (
-              <p className="mt-2 text-xs text-slate-500">
+              <p className="mt-2 text-xs text-ds-text-muted">
                 Everyone else gets their own row&apos;s values in the same places.
               </p>
             )}
@@ -341,7 +341,7 @@ export function BroadcastComposer({ templates }: { templates: ApprovedTemplate[]
               }}
             />
           </AdminField>
-          <p className="mt-1.5 text-xs text-slate-500">
+          <p className="mt-1.5 text-xs text-ds-text-muted">
             {localCount} valid {localCount === 1 ? "number" : "numbers"} so far
             {parsed.columnCount > 0
               ? ` · ${parsed.columnCount} ${parsed.columnCount === 1 ? "column" : "columns"} of per-person values`
@@ -363,7 +363,7 @@ export function BroadcastComposer({ templates }: { templates: ApprovedTemplate[]
             Check who this reaches
           </AdminButton>
           {!canCheck && (
-            <p className="text-xs font-semibold text-slate-500">
+            <p className="text-xs font-semibold text-ds-text-muted">
               Pick a template, set every value and paste at least one number.
             </p>
           )}
@@ -380,8 +380,8 @@ export function BroadcastComposer({ templates }: { templates: ApprovedTemplate[]
       )}
 
       {plan && (
-        <Card className="rounded-2xl border border-slate-200 p-5 shadow-sm">
-          <h3 className="text-sm font-bold text-slate-900">Before you send</h3>
+        <Card className="rounded-2xl border border-ds-border p-5 shadow-sm">
+          <h3 className="text-sm font-bold text-ds-text-primary">Before you send</h3>
 
           <div className="mt-4 grid gap-3 sm:grid-cols-5">
             {[
@@ -399,7 +399,7 @@ export function BroadcastComposer({ templates }: { templates: ApprovedTemplate[]
           </div>
 
           {plan.skippedIncomplete.length > 0 && (
-            <p className="mt-4 text-xs leading-relaxed text-slate-600">
+            <p className="mt-4 text-xs leading-relaxed text-ds-text-secondary">
               Not sent to, because their row has nothing for{" "}
               {plan.skippedIncomplete[0].missing.map((n) => `{{${n}}}`).join(", ")} — a blank would reach them as a
               message with a gap in it:{" "}
@@ -415,14 +415,14 @@ export function BroadcastComposer({ templates }: { templates: ApprovedTemplate[]
           )}
 
           {plan.invalid.length > 0 && (
-            <p className="mt-4 text-xs leading-relaxed text-slate-600">
+            <p className="mt-4 text-xs leading-relaxed text-ds-text-secondary">
               Not sent to, because these are not mobile numbers:{" "}
               <span className="font-mono">{plan.invalid.slice(0, 20).join(", ")}</span>
               {plan.invalid.length > 20 ? ` and ${plan.invalid.length - 20} more` : ""}.
             </p>
           )}
 
-          <p className="mt-4 rounded-xl bg-slate-50 p-3 text-xs leading-relaxed text-slate-600">
+          <p className="mt-4 rounded-xl bg-ds-surface-sunken p-3 text-xs leading-relaxed text-ds-text-secondary">
             Meta charges for each message delivered, and a broadcast cannot be recalled once it is queued.
           </p>
 
