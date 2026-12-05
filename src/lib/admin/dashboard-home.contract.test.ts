@@ -33,11 +33,30 @@ describe("nothing is computed for nobody", () => {
     expect(view).toContain("payload.charts.revenueTrend");
   });
 
-  it("shows messaging and automation health", () => {
-    expect(view).toContain("health.openOpsAlerts");
-    expect(view).toContain("health.queuedMessages");
-    expect(view).toContain("health.configRequiredMessages");
-    expect(view).toContain("health.automationPending");
+  it("counts messages in exactly one place", () => {
+    /*
+      This used to assert the opposite — that the System card showed
+      `health.queuedMessages` and `health.configRequiredMessages`. It did, and
+      so did the queue at the top of the same page, both linking to
+      /admin/communications. The same fact twice is what makes a dashboard
+      feel noisy, and it was the owner's own complaint: "1 hi data kai jagah
+      dikh raha hai."
+
+      Messages now live in the queue, where they are actionable. The System
+      card keeps only what nothing else shows.
+    */
+    const queue = view.slice(view.indexOf("const queue = ["), view.indexOf("const metrics ="));
+    expect(queue).toContain("ar.failedOrConfigMessages");
+
+    const health = view.slice(view.indexOf("function SystemHealth"));
+    expect(health).not.toContain("queuedMessages");
+    expect(health).not.toContain("configRequiredMessages");
+  });
+
+  it("keeps the two health counts nothing else carries", () => {
+    const health = view.slice(view.indexOf("function SystemHealth"));
+    expect(health).toContain("health.openOpsAlerts");
+    expect(health).toContain("health.automationPending");
   });
 
   it("shows partner approvals waiting, which had no screen at all", () => {
@@ -68,9 +87,35 @@ describe("what earns a row", () => {
     expect(health).toContain("filter((row) => row.count > 0)");
   });
 
-  it("says one calm line instead of four zeroes when nothing is wrong", () => {
-    expect(view).toContain("Messaging and automation are running clean");
+  it("renders no System card at all when nothing is wrong", () => {
+    /*
+      Stronger than what this used to pin. It asked for one calm line in place
+      of four zeroes; a card that says "everything is fine" is still a card to
+      read and dismiss on a screen opened twenty times a day. Now it is simply
+      absent, and the page is shorter for it.
+    */
+    const health = view.slice(view.indexOf("function SystemHealth"));
+    expect(health).toMatch(/if \(!problems\.length && !payload\.alertsSourceError\) return null;/);
+  });
+
+  it("still says the queue is clear, because an empty queue is good news", () => {
+    // Absence of work is worth one line; absence of a problem is not.
     expect(view).toContain("The queue is clear.");
+  });
+
+  it("computes nothing the page does not render", () => {
+    /*
+      `insights` was five objects built on every load — an assignment backlog,
+      overdue follow-ups, failed payments, a top service, and a "Generative AI
+      insights" row saying AI was disabled — and the page rendered none of
+      them. Two of the five restated numbers the queue already shows.
+
+      56 lines of it are gone. This fails if a payload field comes back that
+      nothing reads.
+    */
+    const data = readCode("src/lib/admin/dashboard-data.ts");
+    expect(data).not.toContain("DashboardInsight");
+    expect(data).not.toContain("Generative AI insights");
   });
 
   it("features five metrics, not fifteen", () => {
