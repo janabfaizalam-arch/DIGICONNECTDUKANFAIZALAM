@@ -273,6 +273,12 @@ export const FIELD_GUIDE: Record<GuideKey, FieldGuide> = {
     why: "Secured loan mein dikhta hai. Bank purane loan ki kisht bhi DSCR mein ginta hai.",
     importance: "important",
   },
+  "actual.ccLoan": {
+    what: "31st March ko bank ki CC / OD limit mein se kitna paisa use ho raha tha (debit balance).",
+    where: "CC / OD account ka 31st March ka bank statement ya balance confirmation.",
+    why: "Balance sheet mein bank ke naam se 'BANK CC' ki tarah dikhta hai. Aage ke saalon mein CC poori limit tak chalti dikhayi jaati hai.",
+    importance: "important",
+  },
   "actual.unsecuredLoans": {
     what: "Dost, rishtedaar ya kisi aur se bina security liya gaya loan, jo 31st March ko baaki tha.",
     where: "Books ke loan ledger, ya dene walon ka loan confirmation.",
@@ -376,6 +382,18 @@ export const FIELD_GUIDE: Record<GuideKey, FieldGuide> = {
     where: "Pichhle saal ki drawings, ya parivaar ka mahine ka kharcha.",
     why: "Capital aur cash kam karta hai. Bank realistic drawings dekhna chahta hai, zero nahi.",
     importance: "important",
+  },
+  "projection.drawingsGrowthPct": {
+    what: "Har saal drawings kitne percent badhengi. Ghar ka kharcha har saal badhta hai.",
+    where: "Aam taur par 5 se 15%. Pichhle saalon ki drawings dekh kar.",
+    why: "Capital aur cash kam karta hai; bank badhti hui, realistic drawings dekhna pasand karta hai.",
+    importance: "optional",
+  },
+  "projection.existingCcLimit": {
+    what: "Customer ki chalu CC / OD limit kitni hai. Khali chhodein to 31st March wala use kiya balance hi chalega.",
+    where: "CC sanction letter ya renewal letter.",
+    why: "Running limit hai, isliye aage ke saalon ki balance sheet mein poori limit 'BANK CC' mein dikhti hai aur uska byaaj P&L mein lagta hai.",
+    importance: "optional",
   },
   "projection.capitalIntroducedYear1": {
     what: "Pehle projected saal mein maalik business mein apna kitna paisa lagayega, jaise loan ka margin money.",

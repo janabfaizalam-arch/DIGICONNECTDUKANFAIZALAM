@@ -4,7 +4,9 @@ import { AlertTriangle, FileDown, Pencil } from "lucide-react";
 
 import { AdminPageHeader } from "@/components/admin/admin-shell";
 import { BalanceSheetDelete } from "@/components/admin/balance-sheet-delete";
+import { CaFormatPreview } from "@/components/admin/balance-sheet-ca-preview";
 import { BalanceSheetStatement } from "@/components/admin/balance-sheet-statement";
+import { caStatementsOf } from "@/lib/balance-sheets/ca-format";
 import { AdminCard, AdminSection, PageContainer } from "@/components/admin/primitives/layout";
 import { getCurrentUser, getCurrentUserRole, isAdminRole } from "@/lib/auth";
 import { STATUS_TONE_CLASS } from "@/lib/admin/status-tone";
@@ -58,6 +60,15 @@ export default async function BalanceSheetDetailPage({ params }: { params: Promi
               <FileDown className="h-4 w-4" aria-hidden="true" />
               Download PDF
             </a>
+            <a
+              href={`/api/admin/balance-sheets/${sheet.id}/pdf?format=columns`}
+              target="_blank"
+              rel="noopener"
+              className="inline-flex h-11 items-center gap-2 rounded-full border border-ds-border bg-ds-surface px-4 text-sm font-bold text-ds-text-primary"
+            >
+              <FileDown className="h-4 w-4" aria-hidden="true" />
+              Saare saal ek saath + ratios
+            </a>
             <Link href={`/admin/balance-sheets/${sheet.id}/edit`} className="inline-flex h-11 items-center gap-2 rounded-full border border-slate-300 bg-white px-4 text-sm font-bold text-slate-800">
               <Pencil className="h-4 w-4" aria-hidden="true" />
               Edit
@@ -99,6 +110,8 @@ export default async function BalanceSheetDetailPage({ params }: { params: Promi
           </dl>
         </AdminSection>
       </AdminCard>
+
+      <CaFormatPreview statements={caStatementsOf(sheet, statements)} />
 
       {statements.projectFinance ? <ProjectFinanceTable finance={projectFinanceRows(statements.projectFinance)} scheme={sheet.projection.scheme} /> : null}
       <BalanceSheetStatement title="Trading and Profit & Loss Account" periods={periods} rows={profitAndLossRows(periods)} />

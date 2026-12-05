@@ -62,6 +62,11 @@ type Draft = {
   bankName: string;
   loanPurpose: string;
   loanAmount: string;
+  /** The CA who signs "On the Basis of Information Provided". */
+  caFirmName: string;
+  caName: string;
+  caMembershipNo: string;
+  caDesignation: string;
   baseYear: string;
   hasActual: boolean;
   actual: Record<keyof ActualFigures, string>;
@@ -85,6 +90,7 @@ export type BalanceSheetFormInitial = Partial<{
   bankName: string | null;
   loanPurpose: string | null;
   loanAmount: number | null;
+  signatory: { firmName: string | null; name: string | null; membershipNo: string | null; designation: string | null } | null;
   baseYear: number;
   hasActual: boolean;
   actual: ActualFigures;
@@ -126,6 +132,10 @@ function initialDraft(initial: BalanceSheetFormInitial): Draft {
     bankName: initial.bankName ?? "",
     loanPurpose: initial.loanPurpose ?? "",
     loanAmount: toText(initial.loanAmount),
+    caFirmName: initial.signatory?.firmName ?? "",
+    caName: initial.signatory?.name ?? "",
+    caMembershipNo: initial.signatory?.membershipNo ?? "",
+    caDesignation: initial.signatory?.designation ?? "Proprietor",
     baseYear: String(initial.baseYear ?? lastCompletedFy()),
     hasActual: initial.hasActual ?? true,
     actual: Object.fromEntries(Object.entries(actual).map(([key, value]) => [key, value ? String(value) : ""])) as Draft["actual"],
@@ -134,6 +144,7 @@ function initialDraft(initial: BalanceSheetFormInitial): Draft {
 }
 
 const NULLABLE_PROJECTION = new Set<keyof ProjectionAssumptions>([
+  "existingCcLimit",
   "year1Sales",
   "materialCostPct",
   "indirectExpensesYear1",
@@ -559,8 +570,10 @@ export function BalanceSheetForm({ id, initial = {} }: { id?: string; initial?: 
       constitution: draft.constitution,
       natureOfBusiness: draft.natureOfBusiness,
       mobile: draft.mobile,
+      address: draft.address,
       city: draft.city,
       state: draft.state,
+      bankName: draft.bankName,
       baseYear: draft.baseYear,
       hasActual: draft.hasActual,
       kind: toNumber(draft.actual.sales) > 0 || toNumber(draft.projection.year1Sales) > 0 ? (draft.projection.schemeSector as QuickSeed["kind"]) : "trading",
@@ -570,6 +583,8 @@ export function BalanceSheetForm({ id, initial = {} }: { id?: string; initial?: 
       cashAndBank: text(draft.actual.cashAndBank),
       fixedAssets: text(draft.actual.fixedAssets),
       loanOutstanding: text(draft.actual.termLoan),
+      ccOutstanding: text(draft.actual.ccLoan),
+      ccLimitExisting: draft.projection.existingCcLimit,
       scheme: (draft.projection.scheme as QuickSeed["scheme"]) || "none",
       schemeArea: (draft.projection.schemeArea as QuickSeed["schemeArea"]) || "urban",
       schemeCategory: (draft.projection.schemeCategory as QuickSeed["schemeCategory"]) || "general",
@@ -645,6 +660,12 @@ export function BalanceSheetForm({ id, initial = {} }: { id?: string; initial?: 
       bankName: draft.bankName,
       loanPurpose: draft.loanPurpose,
       loanAmount: draft.loanAmount.trim() === "" ? null : toNumber(draft.loanAmount),
+      signatory: {
+        firmName: draft.caFirmName,
+        name: draft.caName,
+        membershipNo: draft.caMembershipNo,
+        designation: draft.caDesignation,
+      },
       ...figures,
       status,
     };
@@ -763,6 +784,31 @@ export function BalanceSheetForm({ id, initial = {} }: { id?: string; initial?: 
           </AdminCard>
 
           <AdminCard>
+            <AdminSection
+              title="Chartered Accountant (optional)"
+              description='Har page par "On the Basis of Information Provided, For ... Chartered Accountants" ke neeche chhapta hai. Khaali chhodein to sirf pehli line chhapegi.'
+            >
+              <Grid>
+                <Field label="CA firm ka naam">
+                  <AdminInput value={draft.caFirmName} onChange={(event) => set("caFirmName", event.target.value)} placeholder="Sharma & Co." />
+                </Field>
+                <Field label="CA ka naam">
+                  <AdminInput value={draft.caName} onChange={(event) => set("caName", event.target.value)} />
+                </Field>
+                <Field label="Membership no. (M.No.)">
+                  <AdminInput value={draft.caMembershipNo} inputMode="numeric" maxLength={20} onChange={(event) => set("caMembershipNo", event.target.value)} />
+                </Field>
+                <Field label="Firm mein pad">
+                  <AdminSelect value={draft.caDesignation} onChange={(event) => set("caDesignation", event.target.value)}>
+                    <option value="Proprietor">Proprietor</option>
+                    <option value="Partner">Partner</option>
+                  </AdminSelect>
+                </Field>
+              </Grid>
+            </AdminSection>
+          </AdminCard>
+
+          <AdminCard>
             <AdminSection title="2. Period">
               <Grid>
                 <Field guide="baseYear" label="Last completed financial year" help={`Projections start from ${fyLabel(baseYear + 1)}.`}>
@@ -822,6 +868,7 @@ export function BalanceSheetForm({ id, initial = {} }: { id?: string; initial?: 
                     <MoneyInput field="actual.capitalIntroduced" label="Capital introduced" value={draft.actual.capitalIntroduced} onChange={setActual("capitalIntroduced")} />
                     <MoneyInput field="actual.drawings" label="Drawings" value={draft.actual.drawings} onChange={setActual("drawings")} />
                     <MoneyInput field="actual.termLoan" label="Term loan outstanding" value={draft.actual.termLoan} onChange={setActual("termLoan")} />
+                    <MoneyInput field="actual.ccLoan" label="Bank CC / OD used" value={draft.actual.ccLoan} onChange={setActual("ccLoan")} help="Balance on 31st March" />
                     <MoneyInput field="actual.unsecuredLoans" label="Unsecured loans" value={draft.actual.unsecuredLoans} onChange={setActual("unsecuredLoans")} help="From friends, relatives" />
                     <MoneyInput field="actual.creditors" label="Sundry creditors" value={draft.actual.creditors} onChange={setActual("creditors")} />
                     <MoneyInput field="actual.otherCurrentLiabilities" label="Other current liabilities" value={draft.actual.otherCurrentLiabilities} onChange={setActual("otherCurrentLiabilities")} />
@@ -967,11 +1014,20 @@ export function BalanceSheetForm({ id, initial = {} }: { id?: string; initial?: 
                 <MoneyInput field="projection.expenseGrowthPct" label="Expense growth per year" suffix="%" value={draft.projection.expenseGrowthPct} onChange={setProjection("expenseGrowthPct")} />
                 <MoneyInput field="projection.depreciationPct" label="Depreciation rate" suffix="% WDV" value={draft.projection.depreciationPct} onChange={setProjection("depreciationPct")} />
                 <MoneyInput field="projection.taxPct" label="Income tax" suffix="% of profit" value={draft.projection.taxPct} onChange={setProjection("taxPct")} />
-                <MoneyInput field="projection.drawingsPerYear" label="Drawings per year" value={draft.projection.drawingsPerYear} onChange={setProjection("drawingsPerYear")} />
+                <MoneyInput field="projection.drawingsPerYear" label="Drawings, first year" value={draft.projection.drawingsPerYear} onChange={setProjection("drawingsPerYear")} />
+                <MoneyInput field="projection.drawingsGrowthPct" label="Drawings growth per year" suffix="%" value={draft.projection.drawingsGrowthPct} onChange={setProjection("drawingsGrowthPct")} />
                 {draft.hasActual ? (
                   <>
                     <MoneyInput field="projection.existingLoanRepaymentPerYear" label="Existing loan repaid per year" value={draft.projection.existingLoanRepaymentPerYear} onChange={setProjection("existingLoanRepaymentPerYear")} />
                     <MoneyInput field="projection.existingLoanInterestPct" label="Existing loan interest" suffix="% p.a." value={draft.projection.existingLoanInterestPct} onChange={setProjection("existingLoanInterestPct")} />
+                    <MoneyInput
+                      field="projection.existingCcLimit"
+                      label="Existing CC limit"
+                      value={draft.projection.existingCcLimit}
+                      onChange={setProjection("existingCcLimit")}
+                      placeholder={draft.actual.ccLoan || "0"}
+                      help="Blank = 31st March ka balance"
+                    />
                   </>
                 ) : null}
                 <MoneyInput field="projection.debtorDays" label="Debtors" suffix="days of sales" value={draft.projection.debtorDays} onChange={setProjection("debtorDays")} placeholder={String(draft.hasActual ? derived.debtorDays : 30)} />

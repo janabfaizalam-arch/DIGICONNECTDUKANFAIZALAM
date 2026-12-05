@@ -70,6 +70,7 @@ export const FILLABLE: Partial<Record<FieldKey | "baseYear" | "natureOfBusiness"
   "actual.cashAndBank": "Cash in hand plus bank balances at year end.",
   "actual.otherCurrentAssets": "Loans and advances, deposits and other current assets at year end.",
   "actual.termLoan": "Secured loans / term loans from banks outstanding at year end.",
+  "actual.ccLoan": "Cash credit / overdraft / working capital loan from bank outstanding at year end.",
   "actual.unsecuredLoans": "Unsecured loans at year end.",
   "actual.creditors": "Sundry creditors / trade payables at year end.",
   "actual.otherCurrentLiabilities": "Other current liabilities and provisions at year end.",

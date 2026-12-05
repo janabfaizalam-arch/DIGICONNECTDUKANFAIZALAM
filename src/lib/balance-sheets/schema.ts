@@ -48,6 +48,8 @@ export const actualSchema = z.object({
   cashAndBank: amount,
   otherCurrentAssets: amount,
   termLoan: amount,
+  // Added later; the default keeps older saved sheets valid.
+  ccLoan: amount.default(0),
   unsecuredLoans: amount,
   creditors: amount,
   otherCurrentLiabilities: amount,
@@ -64,6 +66,7 @@ export const projectionSchema = z.object({
   depreciationPct: pct(100),
   taxPct: pct(60),
   drawingsPerYear: amount,
+  drawingsGrowthPct: pct(100).default(0),
   capitalIntroducedYear1: amount,
   newFixedAssets: amount,
   newTermLoan: amount,
@@ -71,6 +74,7 @@ export const projectionSchema = z.object({
   loanTenureYears: z.coerce.number().int().min(1).max(30),
   existingLoanRepaymentPerYear: amount,
   existingLoanInterestPct: pct(40),
+  existingCcLimit: optionalAmount.default(null),
   debtorDays: optionalDays,
   creditorDays: optionalDays,
   stockDays: optionalDays,
@@ -146,6 +150,17 @@ export const balanceSheetSchema = z.object({
   hasActual: z.boolean(),
   actual: actualSchema,
   projection: projectionSchema,
+  /** The chartered accountant who signs "On the Basis of Information Provided". All optional. */
+  signatory: z
+    .object({
+      firmName: text(160),
+      name: text(120),
+      membershipNo: text(20),
+      designation: text(40),
+    })
+    .nullable()
+    .optional()
+    .transform((value) => value ?? null),
   status: z.enum(["draft", "final"]).default("draft"),
 });
 

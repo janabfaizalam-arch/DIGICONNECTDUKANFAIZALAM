@@ -51,6 +51,10 @@ export type QuickInput = {
   cashAndBank: number | null;
   fixedAssets: number | null;
   loanOutstanding: number | null;
+  /** Bank CC / OD used at the last year end; null = none. */
+  ccOutstanding?: number | null;
+  /** The CC limit sanctioned; null = the balance used. Carried in full in every projected year. */
+  ccLimitExisting?: number | null;
   /** The new loan. */
   scheme: SchemeId;
   schemeArea: "urban" | "rural";
@@ -93,9 +97,10 @@ function actualFrom(q: QuickInput): ActualFigures | string {
 
   const fixedAssets = pos(q.fixedAssets);
   const termLoan = pos(q.loanOutstanding);
+  const ccLoan = pos(q.ccOutstanding);
   // Written down value at 15%: this year's depreciation on what the asset was worth.
   const depreciation = r((fixedAssets * 0.15) / 0.85);
-  const interest = r(termLoan * 0.1);
+  const interest = r((termLoan + ccLoan) * 0.1);
   const tax = businessTax(q.constitution, profit);
 
   // Gross profit must at least carry the expenses below it.
@@ -119,7 +124,7 @@ function actualFrom(q: QuickInput): ActualFigures | string {
   const cashAndBank = q.cashAndBank === null ? r((sales * p.cashPct) / 100) : pos(q.cashAndBank);
 
   const assets = fixedAssets + closingStock + debtors + cashAndBank;
-  const closingCapital = assets - termLoan - creditors;
+  const closingCapital = assets - termLoan - ccLoan - creditors;
   if (closingCapital <= 0)
     return "Loan outstanding aur udhaar, saari sampatti (machinery, stock, cash, udhaar bikri) se zyada ho rahe hain. Loan ya stock / cash ke aankde check kariye.";
 
@@ -164,6 +169,7 @@ function actualFrom(q: QuickInput): ActualFigures | string {
     cashAndBank,
     otherCurrentAssets: 0,
     termLoan,
+    ccLoan,
     unsecuredLoans: 0,
     creditors,
     otherCurrentLiabilities: 0,
@@ -194,12 +200,18 @@ export function quickBalanceSheet(q: QuickInput): QuickResult | string {
 
   // Projection: the actual year's own ratios drive it; a new business uses the usual ones.
   const projection: Partial<ProjectionAssumptions> = {
-    years: 5,
+    // As a CA's loan file does: the closed year, the year now running
+    // (estimated) and the year after (projected). A new term loan needs its
+    // whole repayment period for the DSCR, so then up to five.
+    years: plan.termLoan > 0 ? Math.min(5, Math.max(2, Math.round(q.tenureYears))) : 2,
     salesGrowthPct: q.salesGrowthPct,
     expenseGrowthPct: 5,
     depreciationPct: 15,
     taxPct: q.constitution === "partnership" || q.constitution === "llp" ? 31.2 : q.constitution === "private_limited" || q.constitution === "opc" ? 25.17 : 0,
-    drawingsPerYear: q.hasActual ? actual.drawings : 0,
+    // Drawings go up each year, as a family's expenses do.
+    drawingsPerYear: q.hasActual ? r(actual.drawings * 1.1) : 0,
+    drawingsGrowthPct: q.hasActual ? 10 : 0,
+    existingCcLimit: q.hasActual && pos(q.ccLimitExisting) > 0 ? pos(q.ccLimitExisting) : null,
     capitalIntroducedYear1: plan.ownContribution,
     newFixedAssets: machinery,
     newTermLoan: plan.termLoan,

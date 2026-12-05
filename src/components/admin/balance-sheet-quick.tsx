@@ -23,8 +23,10 @@ export type QuickDetails = {
   constitution: Constitution;
   natureOfBusiness: string;
   mobile: string;
+  address: string;
   city: string;
   state: string;
+  bankName: string;
   baseYear: string;
   hasActual: boolean;
 };
@@ -37,6 +39,8 @@ export type QuickSeed = QuickDetails & {
   cashAndBank: string;
   fixedAssets: string;
   loanOutstanding: string;
+  ccOutstanding: string;
+  ccLimitExisting: string;
   scheme: SchemeId;
   schemeArea: "urban" | "rural";
   schemeCategory: "general" | "special";
@@ -100,6 +104,8 @@ export function BalanceSheetQuick({
       cashAndBank: num(q.cashAndBank),
       fixedAssets: num(q.fixedAssets),
       loanOutstanding: num(q.loanOutstanding),
+      ccOutstanding: num(q.ccOutstanding),
+      ccLimitExisting: num(q.ccLimitExisting),
       scheme: q.scheme,
       schemeArea: q.schemeArea,
       schemeCategory: q.schemeCategory,
@@ -118,8 +124,10 @@ export function BalanceSheetQuick({
         constitution: q.constitution,
         natureOfBusiness: q.natureOfBusiness,
         mobile: q.mobile,
+        address: q.address,
         city: q.city,
         state: q.state,
+        bankName: q.bankName,
         baseYear: q.baseYear,
         hasActual: q.hasActual,
       },
@@ -174,11 +182,17 @@ export function BalanceSheetQuick({
         <Box label="Mobile">
           <AdminInput aria-label="Mobile" inputMode="numeric" maxLength={10} value={q.mobile} onChange={(e) => set("mobile", e.target.value.replace(/\D/g, ""))} />
         </Box>
+        <Box label="Pata (address)" wide>
+          <AdminInput aria-label="Pata (address)" value={q.address} placeholder="Jaise: 12 Station Road" onChange={(e) => set("address", e.target.value)} />
+        </Box>
         <Box label="City">
           <AdminInput aria-label="City" value={q.city} onChange={(e) => set("city", e.target.value)} />
         </Box>
         <Box label="State">
           <AdminInput aria-label="State" value={q.state} onChange={(e) => set("state", e.target.value)} />
+        </Box>
+        <Box label="Bank ka naam" help="Balance sheet mein loan isi naam ke neeche dikhega">
+          <AdminInput aria-label="Bank ka naam" value={q.bankName} placeholder="Jaise: Indian Bank" onChange={(e) => set("bankName", e.target.value)} />
         </Box>
       </div>
 
@@ -209,6 +223,8 @@ export function BalanceSheetQuick({
             <Money label="Cash + bank balance" value={q.cashAndBank} onChange={(v) => set("cashAndBank", v)} help="Khaali = apne aap" />
             <Money label="Machinery / vehicle / furniture ki keemat" value={q.fixedAssets} onChange={(v) => set("fixedAssets", v)} help="Khaali = nahi hai" />
             <Money label="Purana loan baaki" value={q.loanOutstanding} onChange={(v) => set("loanOutstanding", v)} help="Khaali = koi loan nahi" />
+            <Money label="Bank CC / OD ka use kiya balance" value={q.ccOutstanding} onChange={(v) => set("ccOutstanding", v)} help="31st March ko. Khaali = CC nahi hai" />
+            <Money label="CC limit (sanction)" value={q.ccLimitExisting} onChange={(v) => set("ccLimitExisting", v)} help="Aage ke saalon mein poori limit chalti dikhegi. Khaali = upar wala balance" />
           </>
         ) : (
           <Money label="Pehle saal ki andaazit sales *" value={q.sales} onChange={(v) => set("sales", v)} placeholder="Jaise 2500000" />
