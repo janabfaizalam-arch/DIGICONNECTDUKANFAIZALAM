@@ -12,9 +12,12 @@ import { describe, expect, it } from "vitest";
 import {
   broadcastEventKeyParts,
   consentScopesFor,
+  fixedParam,
   kindForCategory,
+  parseRecipientRows,
   parseRecipients,
   planBroadcast,
+  resolveParams,
 } from "@/lib/whatsapp/broadcast-core";
 
 describe("reading pasted numbers", () => {
@@ -110,6 +113,134 @@ describe("which consent governs the send", () => {
   it("lets a service opt-out stop both", () => {
     expect(consentScopesFor("marketing")).toContain("service");
     expect(consentScopesFor("utility")).toContain("service");
+  });
+});
+
+describe("reading a name beside each number", () => {
+  it("takes the number first and that person's details after it", () => {
+    const parsed = parseRecipientRows("9876543210, Ramesh Kumar\n9123456789, Suresh Singh");
+    expect(parsed.rows).toEqual([
+      { local: "9876543210", columns: ["Ramesh Kumar"] },
+      { local: "9123456789", columns: ["Suresh Singh"] },
+    ]);
+    expect(parsed.columnCount).toBe(1);
+  });
+
+  it("still reads a bare list of numbers, whatever separates them", () => {
+    // The same box takes both shapes, because operators paste both. A pasted
+    // spreadsheet column must not start reading as names.
+    const parsed = parseRecipientRows("9876543210, 9123456789\n9000000001 9000000002");
+    expect(parsed.rows.map((row) => row.local)).toEqual([
+      "9876543210",
+      "9123456789",
+      "9000000001",
+      "9000000002",
+    ]);
+    expect(parsed.columnCount).toBe(0);
+  });
+
+  it("reads tabs and semicolons, so a spreadsheet copy works", () => {
+    expect(parseRecipientRows("9876543210\tRamesh\tLucknow").rows).toEqual([
+      { local: "9876543210", columns: ["Ramesh", "Lucknow"] },
+    ]);
+    expect(parseRecipientRows("9876543210; Ramesh").rows[0].columns).toEqual(["Ramesh"]);
+  });
+
+  it("keeps a space inside a number rather than reading it as a name", () => {
+    // WhatsApp itself writes "+91 98765 43210".
+    expect(parseRecipientRows("+91 98765 43210, Ramesh").rows).toEqual([
+      { local: "9876543210", columns: ["Ramesh"] },
+    ]);
+  });
+
+  it("keeps the first row's details when a number repeats", () => {
+    const parsed = parseRecipientRows("9876543210, Ramesh\n9876543210, Someone Else");
+    expect(parsed.rows).toEqual([{ local: "9876543210", columns: ["Ramesh"] }]);
+    expect(parsed.duplicates).toBe(1);
+  });
+
+  it("reports a row whose first field is not a number", () => {
+    const parsed = parseRecipientRows("Phone, Name\n9876543210, Ramesh");
+    expect(parsed.rows).toEqual([{ local: "9876543210", columns: ["Ramesh"] }]);
+    expect(parsed.invalid).toContain("Phone");
+  });
+});
+
+describe("filling the template for one person", () => {
+  const row = { local: "9876543210", columns: ["Ramesh Kumar", "Lucknow"] };
+
+  it("takes a fixed value for everyone and a column for each person", () => {
+    const resolved = resolveParams(row, [
+      { mode: "column", column: 1 },
+      fixedParam("DigiConnect Dukan"),
+    ]);
+    expect(resolved).toEqual({ ok: true, params: ["Ramesh Kumar", "DigiConnect Dukan"] });
+  });
+
+  it("refuses rather than send a message with a gap in it", () => {
+    // "Namaste {{1}} ji" with nothing for {{1}} does not fail at Meta — it
+    // delivers "Namaste  ji" to a real person.
+    const resolved = resolveParams({ local: "9876543210", columns: [] }, [{ mode: "column", column: 1 }]);
+    expect(resolved).toEqual({ ok: false, missing: [1] });
+  });
+
+  it("names every placeholder it could not fill", () => {
+    const resolved = resolveParams({ local: "9876543210", columns: ["", "  "] }, [
+      { mode: "column", column: 1 },
+      { mode: "column", column: 2 },
+    ]);
+    expect(resolved).toEqual({ ok: false, missing: [1, 2] });
+  });
+});
+
+describe("planning a personalised broadcast", () => {
+  it("gives each person their own values from one send", () => {
+    const plan = planBroadcast({
+      raw: "9876543210, Ramesh Kumar\n9123456789, Suresh Singh",
+      optedOut: [],
+      params: [{ mode: "column", column: 1 }],
+    });
+
+    expect(plan.messages).toEqual([
+      { local: "9876543210", params: ["Ramesh Kumar"] },
+      { local: "9123456789", params: ["Suresh Singh"] },
+    ]);
+    expect(plan.total).toBe(2);
+  });
+
+  it("leaves a row with no name out of the send and reports it", () => {
+    const plan = planBroadcast({
+      raw: "9876543210, Ramesh Kumar\n9123456789",
+      optedOut: [],
+      params: [{ mode: "column", column: 1 }],
+    });
+
+    expect(plan.recipients).toEqual(["9876543210"]);
+    expect(plan.skippedIncomplete).toEqual([{ local: "9123456789", missing: [1] }]);
+  });
+
+  it("does not count an opted-out number as a missing-value row", () => {
+    const plan = planBroadcast({
+      raw: "9876543210",
+      optedOut: ["9876543210"],
+      params: [{ mode: "column", column: 1 }],
+    });
+
+    expect(plan.skippedOptedOut).toEqual(["9876543210"]);
+    expect(plan.skippedIncomplete).toEqual([]);
+  });
+
+  it("sends one value to everybody when nothing is mapped to a column", () => {
+    const plan = planBroadcast({
+      raw: "9876543210\n9123456789",
+      optedOut: [],
+      params: [fixedParam("DigiConnect Dukan")],
+    });
+
+    expect(plan.messages.map((message) => message.params)).toEqual([
+      ["DigiConnect Dukan"],
+      ["DigiConnect Dukan"],
+    ]);
   });
 });
 

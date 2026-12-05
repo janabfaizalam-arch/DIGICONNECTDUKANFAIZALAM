@@ -52,41 +52,170 @@ function tokenize(raw: string): string[] {
 }
 
 export function parseRecipients(raw: string): RecipientParse {
-  const valid: string[] = [];
+  const parsed = parseRecipientRows(raw);
+  return {
+    valid: parsed.rows.map((row) => row.local),
+    invalid: parsed.invalid,
+    duplicates: parsed.duplicates,
+  };
+}
+
+/** One recipient, plus whatever was typed after their number on that line. */
+export type RecipientRow = {
+  /** Local 10-digit mobile. */
+  local: string;
+  /** Values after the number, in order. Column 1 is the first one. */
+  columns: string[];
+};
+
+export type RecipientRowParse = {
+  rows: RecipientRow[];
+  invalid: string[];
+  duplicates: number;
+  /** The widest row — how many per-recipient values the list can supply. */
+  columnCount: number;
+};
+
+/**
+ * A pasted list that may carry a name beside each number.
+ *
+ * Two shapes have to work from the same box, because operators paste both:
+ *
+ *   9876543210, 9123456789          — a bare list, numbers all the way down
+ *   9876543210, Ramesh Kumar        — a row: the number, then their details
+ *
+ * They are told apart per line rather than by a mode switch: a line is a row
+ * when its first field is a mobile and at least one later field is not. A line
+ * of nothing but mobiles is a list however it is separated, so a pasted
+ * spreadsheet column cannot start reading the second number as the first
+ * person's name — which silently dropped every other recipient.
+ *
+ * A number repeated keeps the first row's values — the same reason duplicates
+ * collapse at all, which is that the person should be messaged once.
+ */
+export function parseRecipientRows(raw: string): RecipientRowParse {
+  const rows: RecipientRow[] = [];
   const invalid: string[] = [];
   const seen = new Set<string>();
   let duplicates = 0;
 
-  for (const token of tokenize(raw)) {
+  const add = (token: string, columns: string[]) => {
     if (!isValidLeadMobile(token)) {
       invalid.push(token.slice(0, 24));
-      continue;
+      return;
     }
     const local = normalizeLeadMobile(token);
     if (seen.has(local)) {
       duplicates += 1;
-      continue;
+      return;
     }
     seen.add(local);
-    valid.push(local);
+    rows.push({ local, columns });
+  };
+
+  for (const line of String(raw ?? "").split(/[\n\r]+/)) {
+    if (!line.trim()) continue;
+
+    const fields = line
+      .split(/[,;|\t]+/)
+      .map((field) => field.trim())
+      .filter(Boolean);
+
+    const isRow =
+      fields.length > 1 &&
+      isValidLeadMobile(fields[0]) &&
+      fields.slice(1).some((field) => !isValidLeadMobile(field));
+
+    if (isRow) {
+      add(fields[0], fields.slice(1));
+      continue;
+    }
+
+    // Not a row — a bare list of numbers, however it was separated.
+    for (const token of tokenize(line)) add(token, []);
   }
 
-  return { valid, invalid, duplicates };
+  return {
+    rows,
+    invalid,
+    duplicates,
+    columnCount: rows.reduce((widest, row) => Math.max(widest, row.columns.length), 0),
+  };
 }
+
+/**
+ * Where one template placeholder's value comes from.
+ *
+ * `fixed` is the same word for everybody — the sender's own shop name, a date,
+ * an offer code. `column` takes it from each recipient's own row, which is what
+ * makes the message theirs: `{{1}}` filled from column 1 greets 3,800 people by
+ * their own name from one send.
+ */
+export type ParamSource =
+  | { mode: "fixed"; value: string }
+  | { mode: "column"; column: number };
+
+export function fixedParam(value: string): ParamSource {
+  return { mode: "fixed", value: String(value ?? "").trim() };
+}
+
+export type ParamResolution =
+  | { ok: true; params: string[] }
+  | { ok: false; missing: number[] };
+
+/**
+ * One recipient's values for the template.
+ *
+ * A blank is a refusal, not a default. A template reading "Namaste {{1}} ji"
+ * with nothing for `{{1}}` does not fail — Meta delivers "Namaste  ji" to a
+ * real person, and at 3,800 recipients the handful of rows with no name are
+ * exactly the ones nobody would notice. So a row that cannot fill a placeholder
+ * is reported back by placeholder number and left unsent, and the operator
+ * decides whether to fix the row or drop it.
+ */
+export function resolveParams(row: RecipientRow, sources: ParamSource[]): ParamResolution {
+  const params: string[] = [];
+  const missing: number[] = [];
+
+  sources.forEach((source, index) => {
+    const value =
+      source.mode === "fixed"
+        ? String(source.value ?? "").trim()
+        : String(row.columns[source.column - 1] ?? "").trim();
+
+    if (!value) missing.push(index + 1);
+    params.push(value);
+  });
+
+  return missing.length ? { ok: false, missing } : { ok: true, params };
+}
+
+/** A recipient that cannot be messaged because their row is short a value. */
+export type IncompleteRecipient = {
+  local: string;
+  /** Placeholder numbers with nothing to put in them. */
+  missing: number[];
+};
 
 export type BroadcastPlan = {
   /** Numbers that will actually be queued. */
   recipients: string[];
+  /** Each queued recipient with the values their own message will carry. */
+  messages: Array<{ local: string; params: string[] }>;
   /** Opted out of this kind of message, so deliberately skipped. */
   skippedOptedOut: string[];
+  /** Had no value for a placeholder, so not sent a half-filled message. */
+  skippedIncomplete: IncompleteRecipient[];
   invalid: string[];
   duplicates: number;
+  /** How many per-recipient values the pasted list supplies. */
+  columnCount: number;
   /** What the operator is asked to confirm. */
   total: number;
 };
 
 /**
- * Who this broadcast will reach.
+ * Who this broadcast will reach, and what each of them will be sent.
  *
  * Marketing and utility are kept apart because the consent that governs them
  * is different: somebody who opted out of offers has not opted out of being
@@ -96,23 +225,42 @@ export function planBroadcast(input: {
   raw: string;
   /** Numbers with an opt-out covering this send, as local 10-digit strings. */
   optedOut: string[];
+  /** One entry per template placeholder. Omitted means a template with none. */
+  params?: ParamSource[];
 }): BroadcastPlan {
-  const parsed = parseRecipients(input.raw);
+  const parsed = parseRecipientRows(input.raw);
+  const sources = input.params ?? [];
   const blocked = new Set(input.optedOut.map((value) => normalizeLeadMobile(value)));
 
   const recipients: string[] = [];
+  const messages: Array<{ local: string; params: string[] }> = [];
   const skippedOptedOut: string[] = [];
+  const skippedIncomplete: IncompleteRecipient[] = [];
 
-  for (const local of parsed.valid) {
-    if (blocked.has(local)) skippedOptedOut.push(local);
-    else recipients.push(local);
+  for (const row of parsed.rows) {
+    if (blocked.has(row.local)) {
+      skippedOptedOut.push(row.local);
+      continue;
+    }
+
+    const resolved = resolveParams(row, sources);
+    if (!resolved.ok) {
+      skippedIncomplete.push({ local: row.local, missing: resolved.missing });
+      continue;
+    }
+
+    recipients.push(row.local);
+    messages.push({ local: row.local, params: resolved.params });
   }
 
   return {
     recipients,
+    messages,
     skippedOptedOut,
+    skippedIncomplete,
     invalid: parsed.invalid,
     duplicates: parsed.duplicates,
+    columnCount: parsed.columnCount,
     total: recipients.length,
   };
 }

@@ -78,6 +78,21 @@ describe("how it is sent", () => {
   it("lets the template's category decide which consent applies", () => {
     expect(send).toContain("kindForCategory(template.category)");
   });
+
+  it("sends each recipient their OWN values, not the list's", () => {
+    // This was `templateParams: params` — one array built once and handed to
+    // every enqueue. A template written to greet somebody by name therefore
+    // greeted all 3,800 people by whatever the operator typed once, and the
+    // mistake is invisible in the composer, which only ever showed one value.
+    expect(send).toContain("templateParams: message.params");
+    expect(send).not.toMatch(/templateParams: params/);
+  });
+
+  it("will not send a message with a gap where a name should be", () => {
+    // Meta does not reject a blank parameter — it delivers "Namaste  ji".
+    expect(send).toContain("plan.skippedIncomplete");
+    expect(send).toMatch(/for \(const message of plan\.messages\)/);
+  });
 });
 
 describe("the endpoint", () => {
@@ -118,5 +133,22 @@ describe("the screen", () => {
 
   it("says plainly when there is no approved template to send", () => {
     expect(composer).toContain("No approved template to send.");
+  });
+
+  it("previews a real recipient's message, not the placeholder text", () => {
+    // With a column mapping, a wrong column is otherwise invisible until the
+    // whole list has been messaged. Seeing the first row's own name is what
+    // catches it.
+    expect(composer).toContain("resolveParams(firstRow, sources)");
+    expect(composer).toContain("parsed.rows[0]");
+  });
+
+  it("warns before a list bigger than one broadcast", () => {
+    expect(composer).toMatch(/localCount > BATCH_SIZE/);
+    expect(composer).toContain("24 hours");
+  });
+
+  it("names the rows it is about to leave out of the send", () => {
+    expect(composer).toContain("plan.skippedIncomplete");
   });
 });
