@@ -25,8 +25,8 @@ export default async function AdminAgentServicesPage() {
     <PageContainer className="space-y-6">
       <AdminPageHeader
         eyebrow="DC Partners"
-        title="Partner Services"
-        description="Create and price the services DC Partners sell. Set the customer fee and what the partner earns, write the description, eligibility and documents — or draft them with AI and edit before saving."
+        title="Services & Prices"
+        description="Add services and set two prices: the Customer Price (website and customer panel) and the Partner Price (what a DC Partner pays). A service with no customer price is shown to partners only."
       />
       <AdminAgentServicesManager services={agentServices} sourceServices={sourceServices} agents={agents} />
     </PageContainer>

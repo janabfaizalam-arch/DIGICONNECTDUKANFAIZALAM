@@ -1,0 +1,534 @@
+{
+  "src/app/admin/agency-partners/[id]/loading.tsx": {
+    "palette": 14,
+    "hex": 0
+  },
+  "src/app/admin/agency-partners/[id]/page.tsx": {
+    "palette": 1,
+    "hex": 0
+  },
+  "src/app/admin/agency-partners/[id]/partner-crm-client.tsx": {
+    "palette": 161,
+    "hex": 0
+  },
+  "src/app/admin/agency-partners/print/page.tsx": {
+    "palette": 54,
+    "hex": 0
+  },
+  "src/app/admin/analytics/page.tsx": {
+    "palette": 6,
+    "hex": 0
+  },
+  "src/app/admin/ap-payouts/page.tsx": {
+    "palette": 17,
+    "hex": 0
+  },
+  "src/app/admin/applications/[id]/page.tsx": {
+    "palette": 107,
+    "hex": 0
+  },
+  "src/app/admin/articles/page.tsx": {
+    "palette": 1,
+    "hex": 0
+  },
+  "src/app/admin/automation/page.tsx": {
+    "palette": 25,
+    "hex": 0
+  },
+  "src/app/admin/balance-sheets/[id]/page.tsx": {
+    "palette": 3,
+    "hex": 0
+  },
+  "src/app/admin/balance-sheets/page.tsx": {
+    "palette": 8,
+    "hex": 0
+  },
+  "src/app/admin/branches/branches-client.tsx": {
+    "palette": 18,
+    "hex": 4
+  },
+  "src/app/admin/branches/page.tsx": {
+    "palette": 2,
+    "hex": 0
+  },
+  "src/app/admin/commission-rules/page.tsx": {
+    "palette": 41,
+    "hex": 0
+  },
+  "src/app/admin/communications/page.tsx": {
+    "palette": 30,
+    "hex": 0
+  },
+  "src/app/admin/coupons/page.tsx": {
+    "palette": 77,
+    "hex": 0
+  },
+  "src/app/admin/credit-reports/[id]/page.tsx": {
+    "palette": 10,
+    "hex": 0
+  },
+  "src/app/admin/credit-reports/page.tsx": {
+    "palette": 2,
+    "hex": 0
+  },
+  "src/app/admin/crm-sync/page.tsx": {
+    "palette": 2,
+    "hex": 0
+  },
+  "src/app/admin/customers/[id]/page.tsx": {
+    "palette": 24,
+    "hex": 0
+  },
+  "src/app/admin/customers/page.tsx": {
+    "palette": 14,
+    "hex": 0
+  },
+  "src/app/admin/customers/walk-in/page.tsx": {
+    "palette": 1,
+    "hex": 0
+  },
+  "src/app/admin/diagnostics/otp/page.tsx": {
+    "palette": 82,
+    "hex": 0
+  },
+  "src/app/admin/diagnostics/payments/page.tsx": {
+    "palette": 52,
+    "hex": 0
+  },
+  "src/app/admin/digital-enquiries/[id]/page.tsx": {
+    "palette": 10,
+    "hex": 0
+  },
+  "src/app/admin/digital-enquiries/page.tsx": {
+    "palette": 10,
+    "hex": 0
+  },
+  "src/app/admin/digital-plans/[id]/page.tsx": {
+    "palette": 4,
+    "hex": 0
+  },
+  "src/app/admin/digital-plans/page.tsx": {
+    "palette": 7,
+    "hex": 0
+  },
+  "src/app/admin/documents/page.tsx": {
+    "palette": 14,
+    "hex": 0
+  },
+  "src/app/admin/insurance-quotations/page.tsx": {
+    "palette": 3,
+    "hex": 0
+  },
+  "src/app/admin/leads/pipeline/page.tsx": {
+    "palette": 76,
+    "hex": 0
+  },
+  "src/app/admin/not-found.tsx": {
+    "palette": 6,
+    "hex": 0
+  },
+  "src/app/admin/notifications/page.tsx": {
+    "palette": 35,
+    "hex": 0
+  },
+  "src/app/admin/offline-invoices/[id]/page.tsx": {
+    "palette": 26,
+    "hex": 0
+  },
+  "src/app/admin/offline-invoices/page.tsx": {
+    "palette": 13,
+    "hex": 0
+  },
+  "src/app/admin/partner-applications/page.tsx": {
+    "palette": 24,
+    "hex": 0
+  },
+  "src/app/admin/payment-reconciliation/page.tsx": {
+    "palette": 22,
+    "hex": 0
+  },
+  "src/app/admin/payments/page.tsx": {
+    "palette": 14,
+    "hex": 0
+  },
+  "src/app/admin/print-jobs/page.tsx": {
+    "palette": 2,
+    "hex": 0
+  },
+  "src/app/admin/project-reports/[id]/page.tsx": {
+    "palette": 1,
+    "hex": 0
+  },
+  "src/app/admin/project-reports/page.tsx": {
+    "palette": 8,
+    "hex": 0
+  },
+  "src/app/admin/referrals/page.tsx": {
+    "palette": 1,
+    "hex": 0
+  },
+  "src/app/admin/referrals/referral-manager.tsx": {
+    "palette": 140,
+    "hex": 0
+  },
+  "src/app/admin/reports/dpr/page.tsx": {
+    "palette": 6,
+    "hex": 0
+  },
+  "src/app/admin/reports/itr/page.tsx": {
+    "palette": 6,
+    "hex": 0
+  },
+  "src/app/admin/reports/page.tsx": {
+    "palette": 2,
+    "hex": 0
+  },
+  "src/app/admin/reports/reports-client.tsx": {
+    "palette": 51,
+    "hex": 11
+  },
+  "src/app/admin/service-builder/create/page.tsx": {
+    "palette": 0,
+    "hex": 1
+  },
+  "src/app/admin/service-builder/create/steps/AutomationStep.tsx": {
+    "palette": 2,
+    "hex": 0
+  },
+  "src/app/admin/service-builder/create/steps/DocumentRequirementsStep.tsx": {
+    "palette": 3,
+    "hex": 0
+  },
+  "src/app/admin/service-builder/create/steps/FormBuilderStep.tsx": {
+    "palette": 2,
+    "hex": 0
+  },
+  "src/app/admin/service-builder/create/steps/PricingStep.tsx": {
+    "palette": 1,
+    "hex": 0
+  },
+  "src/app/admin/service-builder/create/steps/WorkflowBuilderStep.tsx": {
+    "palette": 2,
+    "hex": 0
+  },
+  "src/app/admin/service-builder/page.tsx": {
+    "palette": 7,
+    "hex": 0
+  },
+  "src/app/admin/services/dpr/page.tsx": {
+    "palette": 3,
+    "hex": 0
+  },
+  "src/app/admin/services/itr/page.tsx": {
+    "palette": 3,
+    "hex": 0
+  },
+  "src/app/admin/services/new-v5/page.tsx": {
+    "palette": 102,
+    "hex": 0
+  },
+  "src/app/admin/services/page.tsx": {
+    "palette": 1,
+    "hex": 0
+  },
+  "src/app/admin/settings/core-config/page.tsx": {
+    "palette": 88,
+    "hex": 0
+  },
+  "src/app/admin/settings/page.tsx": {
+    "palette": 38,
+    "hex": 0
+  },
+  "src/app/admin/settings/saas/page.tsx": {
+    "palette": 66,
+    "hex": 4
+  },
+  "src/app/admin/tickets/page.tsx": {
+    "palette": 55,
+    "hex": 0
+  },
+  "src/app/admin/wallet/page.tsx": {
+    "palette": 37,
+    "hex": 0
+  },
+  "src/app/admin/whatsapp/broadcast/page.tsx": {
+    "palette": 4,
+    "hex": 0
+  },
+  "src/app/admin/whatsapp/page.tsx": {
+    "palette": 49,
+    "hex": 0
+  },
+  "src/components/admin/admin-agent-services-manager.tsx": {
+    "palette": 129,
+    "hex": 0
+  },
+  "src/components/admin/admin-application-tabs.tsx": {
+    "palette": 9,
+    "hex": 0
+  },
+  "src/components/admin/admin-article-form.tsx": {
+    "palette": 2,
+    "hex": 0
+  },
+  "src/components/admin/admin-articles-list.tsx": {
+    "palette": 7,
+    "hex": 0
+  },
+  "src/components/admin/admin-breadcrumbs.tsx": {
+    "palette": 4,
+    "hex": 0
+  },
+  "src/components/admin/admin-command-palette.tsx": {
+    "palette": 38,
+    "hex": 0
+  },
+  "src/components/admin/admin-customer-auth-actions.tsx": {
+    "palette": 13,
+    "hex": 0
+  },
+  "src/components/admin/admin-customer-identity-panel.tsx": {
+    "palette": 16,
+    "hex": 0
+  },
+  "src/components/admin/admin-customer-manager.tsx": {
+    "palette": 51,
+    "hex": 0
+  },
+  "src/components/admin/admin-dashboard-view.tsx": {
+    "palette": 0,
+    "hex": 9
+  },
+  "src/components/admin/admin-document-review-actions.tsx": {
+    "palette": 2,
+    "hex": 0
+  },
+  "src/components/admin/admin-dpr-cms-manager.tsx": {
+    "palette": 101,
+    "hex": 0
+  },
+  "src/components/admin/admin-engine-config-tabs.tsx": {
+    "palette": 116,
+    "hex": 0
+  },
+  "src/components/admin/admin-final-document-preview-button.tsx": {
+    "palette": 1,
+    "hex": 0
+  },
+  "src/components/admin/admin-insurance-quotations-manager.tsx": {
+    "palette": 56,
+    "hex": 0
+  },
+  "src/components/admin/admin-itr-cms-manager.tsx": {
+    "palette": 132,
+    "hex": 0
+  },
+  "src/components/admin/admin-lead-actions.tsx": {
+    "palette": 1,
+    "hex": 0
+  },
+  "src/components/admin/admin-leads-list.tsx": {
+    "palette": 40,
+    "hex": 0
+  },
+  "src/components/admin/admin-notifications-bell.tsx": {
+    "palette": 19,
+    "hex": 0
+  },
+  "src/components/admin/admin-operations-crm.tsx": {
+    "palette": 181,
+    "hex": 0
+  },
+  "src/components/admin/admin-partner-banners-manager.tsx": {
+    "palette": 30,
+    "hex": 0
+  },
+  "src/components/admin/admin-partner-not-found.tsx": {
+    "palette": 10,
+    "hex": 0
+  },
+  "src/components/admin/admin-service-categories-manager.tsx": {
+    "palette": 13,
+    "hex": 0
+  },
+  "src/components/admin/admin-service-page-builder.tsx": {
+    "palette": 74,
+    "hex": 0
+  },
+  "src/components/admin/admin-service-wizard.tsx": {
+    "palette": 83,
+    "hex": 0
+  },
+  "src/components/admin/admin-services-list.tsx": {
+    "palette": 207,
+    "hex": 3
+  },
+  "src/components/admin/admin-shell.tsx": {
+    "palette": 2,
+    "hex": 4
+  },
+  "src/components/admin/admin-wallet-adjustment-form.tsx": {
+    "palette": 4,
+    "hex": 0
+  },
+  "src/components/admin/analytics-auto-refresh.tsx": {
+    "palette": 4,
+    "hex": 0
+  },
+  "src/components/admin/ap-commission-actions.tsx": {
+    "palette": 12,
+    "hex": 0
+  },
+  "src/components/admin/commission-rule-actions.tsx": {
+    "palette": 11,
+    "hex": 0
+  },
+  "src/components/admin/commission-rule-form.tsx": {
+    "palette": 15,
+    "hex": 0
+  },
+  "src/components/admin/create-ap-form.tsx": {
+    "palette": 42,
+    "hex": 0
+  },
+  "src/components/admin/create-customer-form.tsx": {
+    "palette": 15,
+    "hex": 0
+  },
+  "src/components/admin/crm-sync-logs-client.tsx": {
+    "palette": 25,
+    "hex": 0
+  },
+  "src/components/admin/csc-olympiad-cms-form.tsx": {
+    "palette": 119,
+    "hex": 0
+  },
+  "src/components/admin/digital-plans/addons-manager.tsx": {
+    "palette": 22,
+    "hex": 0
+  },
+  "src/components/admin/digital-plans/enquiry-actions.tsx": {
+    "palette": 37,
+    "hex": 0
+  },
+  "src/components/admin/digital-plans/plan-editor.tsx": {
+    "palette": 42,
+    "hex": 0
+  },
+  "src/components/admin/digital-plans/plans-manager.tsx": {
+    "palette": 21,
+    "hex": 0
+  },
+  "src/components/admin/dpr-reports-client.tsx": {
+    "palette": 30,
+    "hex": 0
+  },
+  "src/components/admin/generate-invoice-button.tsx": {
+    "palette": 1,
+    "hex": 0
+  },
+  "src/components/admin/generate-payment-link.tsx": {
+    "palette": 13,
+    "hex": 2
+  },
+  "src/components/admin/homepage-content-manager.tsx": {
+    "palette": 72,
+    "hex": 0
+  },
+  "src/components/admin/itr-reports-client.tsx": {
+    "palette": 31,
+    "hex": 0
+  },
+  "src/components/admin/labour-scheme-manager.tsx": {
+    "palette": 16,
+    "hex": 10
+  },
+  "src/components/admin/lead-operations-workspace.tsx": {
+    "palette": 68,
+    "hex": 0
+  },
+  "src/components/admin/marketing-agents-console.tsx": {
+    "palette": 30,
+    "hex": 0
+  },
+  "src/components/admin/offline-invoice-actions.tsx": {
+    "palette": 17,
+    "hex": 0
+  },
+  "src/components/admin/offline-invoice-form.tsx": {
+    "palette": 18,
+    "hex": 0
+  },
+  "src/components/admin/otp-test-send-panel.tsx": {
+    "palette": 15,
+    "hex": 0
+  },
+  "src/components/admin/partner-application-actions.tsx": {
+    "palette": 25,
+    "hex": 0
+  },
+  "src/components/admin/partner-password-reset-form.tsx": {
+    "palette": 11,
+    "hex": 0
+  },
+  "src/components/admin/payment-reconciliation-client.tsx": {
+    "palette": 37,
+    "hex": 0
+  },
+  "src/components/admin/print-jobs-list.tsx": {
+    "palette": 52,
+    "hex": 0
+  },
+  "src/components/admin/renewal-reminder-card.tsx": {
+    "palette": 45,
+    "hex": 0
+  },
+  "src/components/admin/reprocess-rewards-button.tsx": {
+    "palette": 1,
+    "hex": 0
+  },
+  "src/components/admin/send-invoice-whatsapp-button.tsx": {
+    "palette": 1,
+    "hex": 0
+  },
+  "src/components/admin/site-analytics.tsx": {
+    "palette": 94,
+    "hex": 11
+  },
+  "src/components/admin/social-links-manager.tsx": {
+    "palette": 29,
+    "hex": 0
+  },
+  "src/components/admin/walk-in-customer-wizard.tsx": {
+    "palette": 64,
+    "hex": 0
+  },
+  "src/components/admin/whatsapp-inbox/admin-whatsapp-inbox-client.tsx": {
+    "palette": 24,
+    "hex": 1
+  },
+  "src/components/admin/whatsapp-inbox/inbox-chat-thread.tsx": {
+    "palette": 72,
+    "hex": 8
+  },
+  "src/components/admin/whatsapp-inbox/inbox-conversation-list.tsx": {
+    "palette": 43,
+    "hex": 7
+  },
+  "src/components/admin/whatsapp-inbox/inbox-customer-drawer.tsx": {
+    "palette": 94,
+    "hex": 6
+  },
+  "src/components/admin/whatsapp-inbox/inbox-template-picker.tsx": {
+    "palette": 36,
+    "hex": 5
+  },
+  "src/components/admin/whatsapp/broadcast-composer.tsx": {
+    "palette": 14,
+    "hex": 0
+  },
+  "src/components/admin/whatsapp/template-manager.tsx": {
+    "palette": 26,
+    "hex": 0
+  }
+}

@@ -257,6 +257,172 @@ export async function fetchMetaTemplates(
   return { ok: true, templates: body.data };
 }
 
+/* ── Which account and number this app is actually pointed at ──────────── */
+
+export type MetaPhoneIdentity = {
+  id: string;
+  displayPhoneNumber: string | null;
+  verifiedName: string | null;
+  qualityRating: string | null;
+};
+
+export type MetaWabaIdentity = {
+  id: string;
+  name: string | null;
+  reviewStatus: string | null;
+  /** Whether the configured sending number is listed under this account. */
+  ownsConfiguredPhone: boolean;
+};
+
+/**
+ * The two halves are reported separately on purpose.
+ *
+ * Sending uses the phone number ID; only the template check uses the WABA ID.
+ * So a wrong `META_WHATSAPP_WABA_ID` breaks nothing a customer would notice —
+ * messages keep going out — while quietly making template approval
+ * unverifiable. Reporting them apart is what makes that visible instead of
+ * showing one red box that implies WhatsApp is down.
+ */
+export type MetaIdentityReport = {
+  phone: { ok: true; identity: MetaPhoneIdentity } | { ok: false; error: string };
+  waba: { ok: true; identity: MetaWabaIdentity } | { ok: false; configuredId: string | null; error: string };
+  /**
+   * The apps subscribed to this account's webhooks.
+   *
+   * This is the single most important line on the health screen, and it was
+   * missing from it. With an empty list Meta generates no webhook calls at
+   * all: no inbound message, no delivery status, nothing — however correct the
+   * callback URL, the verify token and the app secret are. Sending keeps
+   * working, so the only symptom is silence.
+   *
+   * It cost this business every customer message for the first weeks the
+   * number was live, with no sign of it anywhere.
+   */
+  subscribedApps: { ok: true; names: string[] } | { ok: false; error: string };
+};
+
+/**
+ * One Graph call with the bearer token, the JSON parsed and Meta's own error
+ * message surfaced.
+ *
+ * Exported because template management needs POST and DELETE against the same
+ * account, and a second copy of the auth-and-error handling is how one of them
+ * ends up leaking a raw token into a log line.
+ */
+export async function metaGraphRequest(
+  config: MetaConfig,
+  path: string,
+  init: { method: string; body?: string } = { method: "GET" },
+  options: { fetchImpl?: typeof fetch; timeoutMs?: number } = {},
+): Promise<{ ok: true; body: Record<string, unknown> } | { ok: false; error: string }> {
+  const result = await graphFetch(
+    `${config.apiBase}/${config.graphVersion}/${path}`,
+    {
+      method: init.method,
+      headers: {
+        Authorization: `Bearer ${config.accessToken}`,
+        ...(init.body ? { "Content-Type": "application/json" } : {}),
+      },
+      ...(init.body ? { body: init.body } : {}),
+    },
+    options,
+  );
+  if ("error" in result) return { ok: false, error: `Meta request ${result.error}.` };
+  const body = (result.body && typeof result.body === "object" ? result.body : {}) as Record<string, unknown> &
+    MetaErrorBody;
+  if (result.status >= 300) {
+    return { ok: false, error: (body.error?.message || `Meta HTTP ${result.status}`).slice(0, 300) };
+  }
+  return { ok: true, body };
+}
+
+const graphGetJson = (
+  config: MetaConfig,
+  path: string,
+  options: { fetchImpl?: typeof fetch; timeoutMs?: number },
+) => metaGraphRequest(config, path, { method: "GET" }, options);
+
+/** Graph returns ids as strings, but a number would still be a valid id. */
+const graphString = (value: unknown): string | null => {
+  const text = String(value ?? "").trim();
+  return text ? text : null;
+};
+
+/** GET the phone number and the business account behind the configured IDs. */
+export async function fetchMetaIdentity(
+  config: MetaConfig,
+  options: { fetchImpl?: typeof fetch; timeoutMs?: number } = {},
+): Promise<MetaIdentityReport> {
+  const phoneResult = await graphGetJson(
+    config,
+    `${config.phoneNumberId}?fields=id,display_phone_number,verified_name,quality_rating`,
+    options,
+  );
+
+  const phone: MetaIdentityReport["phone"] = phoneResult.ok
+    ? {
+        ok: true,
+        identity: {
+          id: graphString(phoneResult.body.id) ?? config.phoneNumberId,
+          displayPhoneNumber: graphString(phoneResult.body.display_phone_number),
+          verifiedName: graphString(phoneResult.body.verified_name),
+          qualityRating: graphString(phoneResult.body.quality_rating),
+        },
+      }
+    : { ok: false, error: phoneResult.error };
+
+  if (!config.wabaId) {
+    return {
+      phone,
+      waba: { ok: false, configuredId: null, error: "META_WHATSAPP_WABA_ID is not set." },
+      subscribedApps: { ok: false, error: "META_WHATSAPP_WABA_ID is not set, so the subscription cannot be read." },
+    };
+  }
+
+  const subscribedResult = await graphGetJson(config, `${config.wabaId}/subscribed_apps`, options);
+  const subscribedApps: MetaIdentityReport["subscribedApps"] = subscribedResult.ok
+    ? {
+        ok: true,
+        names: (Array.isArray(subscribedResult.body.data) ? subscribedResult.body.data : [])
+          .map((row) => {
+            const record = (row ?? {}) as { whatsapp_business_api_data?: { name?: unknown; id?: unknown } };
+            return (
+              graphString(record.whatsapp_business_api_data?.name) ??
+              graphString(record.whatsapp_business_api_data?.id) ??
+              ""
+            );
+          })
+          .filter(Boolean),
+      }
+    : { ok: false, error: subscribedResult.error };
+
+  const wabaResult = await graphGetJson(config, `${config.wabaId}?fields=id,name,account_review_status`, options);
+  if (!wabaResult.ok) {
+    return { phone, waba: { ok: false, configuredId: config.wabaId, error: wabaResult.error }, subscribedApps };
+  }
+
+  // Membership is a separate read; a failure here must not discard the account
+  // details already in hand, so it falls back to "cannot tell".
+  const numbersResult = await graphGetJson(config, `${config.wabaId}/phone_numbers?fields=id`, options);
+  const listed = numbersResult.ok && Array.isArray(numbersResult.body.data)
+    ? (numbersResult.body.data as Array<{ id?: unknown }>).some((row) => graphString(row.id) === config.phoneNumberId)
+    : false;
+
+  return {
+    phone,
+    subscribedApps,
+    waba: {
+      ok: true,
+      identity: {
+        id: graphString(wabaResult.body.id) ?? config.wabaId,
+        name: graphString(wabaResult.body.name),
+        reviewStatus: graphString(wabaResult.body.account_review_status),
+        ownsConfiguredPhone: listed,
+      },
+    },
+  };
+}
+
 /* ── Webhook ───────────────────────────────────────────────────────────── */
 
 /**
@@ -282,6 +448,8 @@ export type MetaStatusEvent = {
   timestamp: string | null;
   errorCode: string | null;
   errorMessage: string | null;
+  recipientId?: string | null;
+  raw?: Record<string, unknown>;
 };
 
 export type MetaInboundMessage = {
@@ -298,6 +466,18 @@ export type MetaInboundMessage = {
   timestamp: string | null;
   /** The phone number ID it was sent to. */
   toPhoneNumberId: string | null;
+  /** Media attachment details when Meta includes them. */
+  mediaId?: string | null;
+  mimeType?: string | null;
+  filename?: string | null;
+  /** WhatsApp Flow response (nfm_reply) if interactive flow submission. */
+  flowResponse?: {
+    name: string | null;
+    responseJson: string | null;
+    body: string | null;
+  } | null;
+  /** Sanitized safe metadata without credentials. */
+  rawPayloadSafe?: Record<string, unknown> | null;
 };
 
 type ChangeValue = {
@@ -337,7 +517,7 @@ export function parseMetaStatusEvents(payload: unknown): MetaStatusEvent[] {
       };
       if (typeof s?.id !== "string" || typeof s.status !== "string") continue;
       const error = Array.isArray(s.errors) ? s.errors[0] : undefined;
-      events.push({
+      const event: MetaStatusEvent = {
         messageId: s.id,
         status: s.status,
         timestamp: typeof s.timestamp === "string" ? s.timestamp : null,
@@ -345,7 +525,14 @@ export function parseMetaStatusEvents(payload: unknown): MetaStatusEvent[] {
         errorMessage: error
           ? [error.title, error.message, error.error_data?.details].filter((v) => typeof v === "string").join(" — ") || null
           : null,
-      });
+      };
+      const recipientId = typeof (raw as { recipient_id?: unknown })?.recipient_id === "string"
+        ? String((raw as { recipient_id?: unknown }).recipient_id)
+        : null;
+      if (recipientId) {
+        event.recipientId = recipientId;
+      }
+      events.push(event);
     }
   }
   return events;
@@ -355,7 +542,7 @@ function str(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
-/** Every inbound customer message (`messages[]`) in a webhook, flattened to what the CRM needs. */
+/** Every inbound customer message (`messages[]`) in a webhook, flattened to what the CRM and Inbox need. */
 export function parseMetaInboundMessages(payload: unknown): MetaInboundMessage[] {
   const out: MetaInboundMessage[] = [];
   for (const value of webhookChangeValues(payload)) {
@@ -364,22 +551,62 @@ export function parseMetaInboundMessages(payload: unknown): MetaInboundMessage[]
     for (const raw of value.messages.slice(0, 100)) {
       const m = raw as Record<string, unknown> & {
         text?: { body?: unknown };
-        button?: { text?: unknown };
-        interactive?: { button_reply?: { title?: unknown }; list_reply?: { title?: unknown } };
+        button?: { text?: unknown; payload?: unknown };
+        interactive?: {
+          type?: unknown;
+          button_reply?: { id?: unknown; title?: unknown };
+          list_reply?: { id?: unknown; title?: unknown };
+          nfm_reply?: { name?: unknown; body?: unknown; response_json?: unknown };
+        };
       };
       const id = str(m?.id);
       const from = str(m?.from);
       if (!id || !from) continue;
       const type = str(m.type) ?? "unknown";
-      const media = m[type] as { caption?: unknown; filename?: unknown } | undefined;
+      const media = m[type] as
+        | { id?: unknown; mime_type?: unknown; caption?: unknown; filename?: unknown; sha256?: unknown }
+        | undefined;
+      const mediaId = str(media?.id);
+      const mimeType = str(media?.mime_type);
+      const filename = str(media?.filename);
+      const caption = str(media?.caption);
+
+      const nfm = m.interactive?.nfm_reply;
+      const flowResponse = nfm
+        ? {
+            name: str(nfm.name),
+            responseJson: str(nfm.response_json),
+            body: str(nfm.body),
+          }
+        : null;
+
       const text =
         str(m.text?.body) ??
         str(m.button?.text) ??
         str(m.interactive?.button_reply?.title) ??
         str(m.interactive?.list_reply?.title) ??
-        str(media?.caption) ??
-        str(media?.filename);
+        caption ??
+        (filename ? `[Document: ${filename}]` : null) ??
+        (flowResponse?.body || (flowResponse?.name ? `[Flow Submission: ${flowResponse.name}]` : null)) ??
+        (type === "image" ? "[Image]" : null) ??
+        (type === "audio" ? "[Voice message]" : null) ??
+        (type === "video" ? "[Video]" : null) ??
+        (type === "document" ? "[Document]" : null) ??
+        (type === "sticker" ? "[Sticker]" : null);
+
       const contact = contacts.find((c) => str(c?.wa_id) === from) ?? contacts[0];
+
+      const rawPayloadSafe: Record<string, unknown> = {
+        messageId: id,
+        from,
+        type,
+        timestamp: str(m.timestamp),
+      };
+      if (mediaId) rawPayloadSafe.mediaId = mediaId;
+      if (mimeType) rawPayloadSafe.mimeType = mimeType;
+      if (filename) rawPayloadSafe.filename = filename;
+      if (flowResponse) rawPayloadSafe.flowResponse = flowResponse;
+
       out.push({
         messageId: id,
         from,
@@ -388,6 +615,11 @@ export function parseMetaInboundMessages(payload: unknown): MetaInboundMessage[]
         text: text ? text.slice(0, 2000) : null,
         timestamp: str(m.timestamp),
         toPhoneNumberId: str(value.metadata?.phone_number_id),
+        mediaId,
+        mimeType,
+        filename,
+        flowResponse,
+        rawPayloadSafe,
       });
     }
   }

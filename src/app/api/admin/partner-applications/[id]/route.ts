@@ -4,10 +4,10 @@ import { getCurrentUser, getCurrentUserRole, isAdminRole } from "@/lib/auth";
 import { provisionPartnerAccount } from "@/lib/ap/provision-partner";
 import {
   canTransitionApplication,
-  generateTemporaryPassword,
   isPartnerApplicationStatus,
   type PartnerApplicationStatus,
 } from "@/lib/partner-applications";
+import { defaultPartnerPassword } from "@/lib/ap/default-credentials";
 import { checkRateLimit, getClientIp, rateLimitResponse } from "@/lib/rate-limit";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 
@@ -82,7 +82,27 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   let username: string | null = null;
 
   if (nextStatus === "approved") {
-    temporaryPassword = generateTemporaryPassword();
+    /*
+      One short fixed string, not a random one.
+
+      A twelve-character password read down a phone line gets misheard and the
+      partner rings back. The shared default survives the call, and it carries
+      the upper, lower, digit and symbol classes Supabase demands, which a bare
+      number has none of. It is a starting password, not a secret -- the
+      account is flagged `must_change_password` below and the panel asks for a
+      real one on every sign-in until they set it.
+
+      It still returns null for an unusable number: the username IS the mobile
+      number, so an account without one cannot be signed in to at all, and the
+      refusal below is what stops us creating it.
+    */
+    temporaryPassword = defaultPartnerPassword(application.mobile);
+    if (!temporaryPassword) {
+      return jsonError(
+        "This application has no usable mobile number, so no login can be created for it.",
+        400,
+      );
+    }
 
     // Provision before recording the decision, so a failure here leaves the
     // application reviewable rather than marked approved with no account
@@ -112,6 +132,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       return jsonError(provisioned.error, provisioned.status);
     }
 
+    // The partner set their own password when applying: there is nothing to read out.
+    if (provisioned.selfPassword) temporaryPassword = null;
     partnerCode = provisioned.partnerCode;
     username = provisioned.username;
     updates.created_partner_id = provisioned.partnerId;
@@ -144,7 +166,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     temporaryPassword,
     message:
       nextStatus === "approved"
-        ? "Partner approved and account created."
+        ? temporaryPassword
+          ? "Partner approved and account created."
+          : "Partner approved. They sign in with their mobile number and the password they chose."
         : "Application updated.",
   });
 }

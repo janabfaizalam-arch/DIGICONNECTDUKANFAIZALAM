@@ -109,11 +109,23 @@ const nextConfig: NextConfig = {
         destination: "/services/cm-yuva-loan",
         permanent: true,
       },
+      // "Increase" read as a credit-repair claim; the service is report + guidance.
+      { source: "/services/cibil-report-increase", destination: "/services/cibil-report", permanent: true },
+      { source: "/apply/cibil-report-increase", destination: "/apply/cibil-report", permanent: true },
       {
         source: "/services/dpr-report",
         destination: "/services/detailed-project-report",
         permanent: true,
       },
+      // The DC Partner panel moved from /ap to /dc-partner; old links,
+      // bookmarks and reset emails keep working (the query string is kept).
+      { source: "/ap", destination: "/dc-partner", permanent: true },
+      // The public "Become a DC Partner" pages moved from /digi-partner.
+      // /digi-partner/login stays the login alias the middleware resolves.
+      { source: "/digi-partner/login", destination: "/dc-partner/login", permanent: true },
+      { source: "/digi-partner", destination: "/become-dc-partner", permanent: true },
+      { source: "/digi-partner/:path*", destination: "/become-dc-partner/:path*", permanent: true },
+      { source: "/ap/:path*", destination: "/dc-partner/:path*", permanent: true },
       {
         source: "/apply/dpr-report",
         destination: "/apply/detailed-project-report",

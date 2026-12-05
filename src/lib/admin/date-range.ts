@@ -170,10 +170,14 @@ export function formatDelta(current: number, previous: number): {
   label: string;
 } {
   const absolute = current - previous;
-  if (previous === 0) {
-    if (current === 0) return { absolute: 0, percent: 0, label: "0%" };
-    return { absolute, percent: null, label: "New" };
-  }
+  /*
+    Nothing moved. "0%" reads as a measurement where there is none to make —
+    it sat under "New Customers 0" and under a figure that was 189 in both
+    periods, and in neither case did it tell the reader anything. Say what is
+    true instead.
+  */
+  if (absolute === 0) return { absolute: 0, percent: previous === 0 ? null : 0, label: "No change" };
+  if (previous === 0) return { absolute, percent: null, label: "New" };
   const percent = Math.round((absolute / Math.abs(previous)) * 1000) / 10;
   const sign = percent > 0 ? "+" : "";
   return { absolute, percent, label: `${sign}${percent}%` };

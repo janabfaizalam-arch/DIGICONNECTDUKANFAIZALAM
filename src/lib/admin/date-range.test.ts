@@ -25,7 +25,12 @@ describe("admin date ranges (IST / FY)", () => {
 
   it("handles previous-period zero safely", () => {
     expect(formatDelta(10, 0)).toEqual({ absolute: 10, percent: null, label: "New" });
-    expect(formatDelta(0, 0).label).toBe("0%");
+    // Was "0%", which claimed a measurement where none exists. Both the
+    // 0-from-0 case and an unchanged non-zero figure now say so plainly.
+    expect(formatDelta(0, 0).label).toBe("No change");
+    expect(formatDelta(189, 189).label).toBe("No change");
+    expect(formatDelta(189, 189).percent).toBe(0);
+    expect(formatDelta(0, 0).percent).toBeNull();
     expect(formatDelta(12, 10).label).toBe("+20%");
   });
 });
@@ -65,8 +70,14 @@ describe("admin nav IA", () => {
   });
 
   it("groups the customer workspace in the order the day runs", () => {
+    // WhatsApp sits second, directly under Overview, because it is where the
+    // day actually starts for this business: the chats, the templates and the
+    // health of the one channel customers reach them on. It used to be four
+    // rows scattered down the Messages group, which is how a dead login flow
+    // went unnoticed for two weeks.
     expect(getAdminWorkspace("customer").groups.map((group) => group.id)).toEqual([
       "overview",
+      "whatsapp",
       "customers",
       "leads",
       "work",

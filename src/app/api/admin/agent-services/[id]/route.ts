@@ -40,6 +40,8 @@ function cleanPayload(input: Record<string, unknown>): AgentServiceInput {
     description: String(input.description ?? "").trim() || null,
     category: String(input.category ?? "").trim() || null,
     customer_fee: numberValue(input.customer_fee),
+    // Customer (website) price; blank or 0 = not offered to customers online.
+    public_price: numberValue(input.public_price) > 0 ? numberValue(input.public_price) : null,
     agent_payout: numberValue(input.agent_payout),
     payout_type: payoutType,
     payout_percentage: payoutType === "percentage" ? numberValue(input.payout_percentage) : 0,

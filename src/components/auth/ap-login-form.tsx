@@ -1,11 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { Lock, UserRound, ArrowUpRight, Info } from "lucide-react";
+import { Lock, UserRound, ArrowUpRight, Info, KeyRound, MessageCircle } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { useToast } from "@/components/providers/toast-provider";
-import { AuthButton, AuthHeading, GlassCard, TextField } from "@/components/auth/ui";
+import { rearmPasswordPrompt } from "@/components/ap/password-setup-prompt";
+import { APOtpLogin } from "@/components/auth/ap-otp-login";
+import { AuthButton, AuthHeading, GlassCard, SegmentedControl, TextField } from "@/components/auth/ui";
 import { postJson } from "@/components/auth/ui/request";
 import { trackLogin } from "@/lib/google-analytics";
 import { createClient } from "@/lib/supabase/browser";
@@ -25,6 +27,12 @@ export function ApLoginForm({ customerSignedIn = false }: { customerSignedIn?: b
   const [done, setDone] = useState(false);
   const [noticeDismissed, setNoticeDismissed] = useState(false);
   const submittingRef = useRef(false);
+
+  /*
+    Two ways in, one card. A partner who has forgotten their password should
+    not have to find a different page to use the number they know by heart.
+  */
+  const [mode, setMode] = useState<"password" | "otp">("password");
 
   function fail(message: string) {
     setError(message);
@@ -51,10 +59,13 @@ export function ApLoginForm({ customerSignedIn = false }: { customerSignedIn?: b
       });
 
       if (agent.ok) {
+        // A "later" from an earlier session must not silence the password
+        // prompt for this one.
+        rearmPasswordPrompt();
         trackLogin("agent_email");
         toastSuccess("Agent workspace ready!");
         setDone(true);
-        window.location.assign(agent.data.destination || "/ap/dashboard");
+        window.location.assign(agent.data.destination || "/dc-partner/dashboard");
         return;
       }
 
@@ -66,6 +77,28 @@ export function ApLoginForm({ customerSignedIn = false }: { customerSignedIn?: b
 
       if (agent.timedOut) {
         fail("Request timed out. Please try again.");
+        return;
+      }
+
+      /*
+        The server answered, and answered 2xx. Whatever it says, it has handled
+        this sign-in -- the session may already be set -- so trying a different
+        mechanism underneath it can only produce a wrong answer.
+
+        This is what turned a successful login into "Invalid username or
+        password": agent-login returned 200 without the `ok: true` that
+        postJson requires, the form read that as a failure, and the fallback
+        below then tried to sign in with a mobile number as an email address.
+        The route sends the flag now; this makes the class of bug impossible
+        rather than just fixing the one instance.
+      */
+      if (agent.status >= 200 && agent.status < 300) {
+        /*
+          Deliberately not the server's own `message`. On a 2xx that is a
+          success string, and showing "DC Partner login successful." inside a
+          red error box tells the partner nothing they can act on.
+        */
+        fail("Login could not be completed. Please refresh the page and try again.");
         return;
       }
 
@@ -92,7 +125,7 @@ export function ApLoginForm({ customerSignedIn = false }: { customerSignedIn?: b
 
       toastSuccess("Partner workspace logged in!");
       setDone(true);
-      window.location.assign("/ap/dashboard");
+      window.location.assign("/dc-partner/dashboard");
     } catch {
       fail("Login failed. Please try again.");
     } finally {
@@ -136,6 +169,25 @@ export function ApLoginForm({ customerSignedIn = false }: { customerSignedIn?: b
         </div>
       )}
 
+      <div className="mb-5">
+        <SegmentedControl
+          aria-label="Login ka tareeka"
+          value={mode}
+          onChange={(next) => {
+            setMode(next);
+            setError(null);
+          }}
+          disabled={loading}
+          options={[
+            { value: "password", label: "Password", icon: <KeyRound className="h-4 w-4" /> },
+            { value: "otp", label: "WhatsApp OTP", icon: <MessageCircle className="h-4 w-4" /> },
+          ]}
+        />
+      </div>
+
+      {mode === "otp" ? (
+        <APOtpLogin onUsePassword={() => setMode("password")} />
+      ) : (
       <form
         className="flex flex-col gap-5"
         onSubmit={(event) => {
@@ -168,18 +220,19 @@ export function ApLoginForm({ customerSignedIn = false }: { customerSignedIn?: b
           Sign In
         </AuthButton>
       </form>
+      )}
 
       <div className="flex flex-col items-center gap-3 border-t border-slate-100 pt-4 text-center">
         <div className="flex items-center gap-4 text-sm font-semibold text-slate-500">
-          <Link href="/ap/forgot-password" className="inline-flex min-h-11 items-center hover:text-slate-900 hover:underline">
+          <Link href="/dc-partner/forgot-password" className="inline-flex min-h-11 items-center hover:text-slate-900 hover:underline">
             Forgot password?
           </Link>
           <span className="text-slate-200">|</span>
-          <Link href="/ap/support" className="hover:text-slate-900 hover:underline">
+          <Link href="/dc-partner/support" className="hover:text-slate-900 hover:underline">
             Partner support
           </Link>
         </div>
-        <Link href="/digi-partner/apply" className="inline-flex items-center gap-1 text-sm font-semibold text-orange-600 hover:underline">
+        <Link href="/become-dc-partner/apply" className="inline-flex items-center gap-1 text-sm font-semibold text-orange-600 hover:underline">
           Become a DigiConnect Partner <ArrowUpRight className="h-3.5 w-3.5" />
         </Link>
       </div>

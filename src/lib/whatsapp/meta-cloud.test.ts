@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildMetaTemplatePayload,
   buildMetaTextPayload,
+  fetchMetaIdentity,
   fetchMetaTemplates,
   interpretMetaResponse,
   loadMetaConfig,
@@ -156,5 +157,129 @@ describe("Meta webhook parsing", () => {
       ["wamid.in3", "button", "Yes"],
     ]);
     expect(messages[0]).toMatchObject({ from: "919876543210", profileName: "Riya", toPhoneNumberId: "1303931342795977" });
+  });
+});
+
+describe("which account and number we are pointed at", () => {
+  /** A Graph stub that answers per path, like the real thing. */
+  const graph = (routes: Record<string, unknown>, status: Record<string, number> = {}) =>
+    (async (url: string) => {
+      const hit = Object.keys(routes).find((key) => url.includes(key));
+      if (!hit) return new Response(JSON.stringify({ error: { message: "unexpected path" } }), { status: 400 });
+      return new Response(JSON.stringify(routes[hit]), { status: status[hit] ?? 200 });
+    }) as unknown as typeof fetch;
+
+  it("reads the number and the account, and sees that one owns the other", async () => {
+    const loaded = loadMetaConfig(ENV);
+    if (!loaded.ok) throw new Error("config");
+
+    const report = await fetchMetaIdentity(loaded.config, {
+      fetchImpl: graph({
+        "/1303931342795977?fields": {
+          id: "1303931342795977",
+          display_phone_number: "+91 75710 62710",
+          verified_name: "DigiConnect Dukan",
+          quality_rating: "GREEN",
+        },
+        "/1422131553084116?fields": {
+          id: "1422131553084116",
+          name: "DigiConnect Dukan",
+          account_review_status: "APPROVED",
+        },
+        "/phone_numbers": { data: [{ id: "1303931342795977" }] },
+      }),
+    });
+
+    expect(report.phone).toMatchObject({ ok: true, identity: { qualityRating: "GREEN" } });
+    expect(report.waba).toMatchObject({ ok: true, identity: { name: "DigiConnect Dukan", ownsConfiguredPhone: true } });
+  });
+
+  it("still reports the number when the account cannot be read", async () => {
+    // The real failure of 3 December: META_WHATSAPP_WABA_ID named an account
+    // the token had no access to, while sending — which uses only the phone
+    // number id — kept working. One red box for both would have been false.
+    const loaded = loadMetaConfig(ENV);
+    if (!loaded.ok) throw new Error("config");
+
+    const report = await fetchMetaIdentity(loaded.config, {
+      fetchImpl: graph(
+        {
+          "/1303931342795977?fields": { id: "1303931342795977", display_phone_number: "+91 75710 62710" },
+          "/1422131553084116?fields": {
+            error: { message: "Unsupported get request. Object with ID '1422131553084116' does not exist", code: 100 },
+          },
+        },
+        { "/1422131553084116?fields": 400 },
+      ),
+    });
+
+    expect(report.phone.ok).toBe(true);
+    expect(report.waba).toMatchObject({ ok: false, configuredId: "1422131553084116" });
+    expect(report.waba.ok === false && report.waba.error).toContain("does not exist");
+  });
+
+  it("reports which apps are subscribed to the account's webhooks", async () => {
+    // The line that was missing from the health screen while every customer
+    // message was being dropped.
+    const loaded = loadMetaConfig(ENV);
+    if (!loaded.ok) throw new Error("config");
+
+    const report = await fetchMetaIdentity(loaded.config, {
+      fetchImpl: graph({
+        "/1303931342795977?fields": { id: "1303931342795977" },
+        "/1422131553084116?fields": { id: "1422131553084116", name: "DigiConnect Dukan" },
+        "/subscribed_apps": {
+          data: [{ whatsapp_business_api_data: { id: "1411595183718067", name: "DigiConnect Auto Post" } }],
+        },
+        "/phone_numbers": { data: [{ id: "1303931342795977" }] },
+      }),
+    });
+
+    expect(report.subscribedApps).toEqual({ ok: true, names: ["DigiConnect Auto Post"] });
+  });
+
+  it("reports an empty subscription as empty, not as a failure", async () => {
+    // `{"data": []}` is a successful read of a broken setup. Reporting it as
+    // an error would hide the one fact that matters.
+    const loaded = loadMetaConfig(ENV);
+    if (!loaded.ok) throw new Error("config");
+
+    const report = await fetchMetaIdentity(loaded.config, {
+      fetchImpl: graph({
+        "/1303931342795977?fields": { id: "1303931342795977" },
+        "/1422131553084116?fields": { id: "1422131553084116" },
+        "/subscribed_apps": { data: [] },
+        "/phone_numbers": { data: [{ id: "1303931342795977" }] },
+      }),
+    });
+
+    expect(report.subscribedApps).toEqual({ ok: true, names: [] });
+  });
+
+  it("says the number belongs elsewhere when the account does not list it", async () => {
+    const loaded = loadMetaConfig(ENV);
+    if (!loaded.ok) throw new Error("config");
+
+    const report = await fetchMetaIdentity(loaded.config, {
+      fetchImpl: graph({
+        "/1303931342795977?fields": { id: "1303931342795977" },
+        "/1422131553084116?fields": { id: "1422131553084116", name: "Another Account" },
+        "/phone_numbers": { data: [{ id: "9999999999" }] },
+      }),
+    });
+
+    expect(report.waba).toMatchObject({ ok: true, identity: { ownsConfiguredPhone: false } });
+  });
+
+  it("names the unset variable rather than reporting a Meta error", async () => {
+    const loaded = loadMetaConfig({ ...ENV, META_WHATSAPP_WABA_ID: "" });
+    if (!loaded.ok) throw new Error("config");
+
+    const report = await fetchMetaIdentity(loaded.config, {
+      fetchImpl: graph({ "/1303931342795977?fields": { id: "1303931342795977" } }),
+    });
+
+    expect(report.waba).toMatchObject({ ok: false, configuredId: null });
+    expect(report.waba.ok === false && report.waba.error).toContain("META_WHATSAPP_WABA_ID");
   });
 });

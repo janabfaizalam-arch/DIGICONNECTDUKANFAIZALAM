@@ -6,6 +6,7 @@ import { secretsEqual } from "@/lib/communications/secrets";
 import { recordInboundWhatsAppMessage } from "@/lib/crm/whatsapp-inbound";
 import { checkRateLimit, getClientIp, rateLimitResponse } from "@/lib/rate-limit";
 import { parseMetaInboundMessages, parseMetaStatusEvents, verifyMetaSignature } from "@/lib/whatsapp/meta-cloud";
+import { recordInboundInboxMessage, recordSharedInboxStatusEvent } from "@/lib/whatsapp/inbox-storage";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -67,6 +68,12 @@ export async function POST(request: Request) {
 
   // Only our own number — another number on the same WABA is not this app's traffic.
   const ownPhoneNumberId = process.env.META_WHATSAPP_PHONE_NUMBER_ID?.trim() || null;
+  const ownWabaId = process.env.META_WHATSAPP_WABA_ID?.trim() || null;
+
+  // Known Phone Number / WABA IDs for DigiConnect Dukan (resilient to environment variable or Meta ID format differences)
+  const KNOWN_PHONE_NUMBER_IDS = new Set(
+    ["1303931342795977", "1500996433093294", ownPhoneNumberId, ownWabaId].filter(Boolean),
+  );
 
   const statuses = parseMetaStatusEvents(payload);
   let statusesUpdated = 0;
@@ -78,18 +85,42 @@ export async function POST(request: Request) {
       errorCode: event.errorCode,
       errorMessage: event.errorMessage,
     });
-    if (result.outboxUpdated || result.otpDeliveryMetaUpdated) statusesUpdated += 1;
+
+    // Shared Inbox: track event deduplication and advance message status
+    const inboxStatusResult = await recordSharedInboxStatusEvent(event);
+    const inboxUpdated = "messageUpdated" in inboxStatusResult && Boolean(inboxStatusResult.messageUpdated);
+    if (result.outboxUpdated || result.otpDeliveryMetaUpdated || inboxUpdated) {
+      statusesUpdated += 1;
+    }
   }
 
-  const inbound = parseMetaInboundMessages(payload).filter(
-    (message) => !ownPhoneNumberId || !message.toPhoneNumberId || message.toPhoneNumberId === ownPhoneNumberId,
-  );
+  const allInbound = parseMetaInboundMessages(payload);
+  const inbound = allInbound.filter((message) => {
+    if (!message.toPhoneNumberId) return true;
+    if (KNOWN_PHONE_NUMBER_IDS.has(message.toPhoneNumberId)) return true;
+    if (!ownPhoneNumberId) return true;
+    return false;
+  });
+
+  console.info("[meta-webhook] received", {
+    statusesCount: statuses.length,
+    inboundTotal: allInbound.length,
+    inboundAccepted: inbound.length,
+    recipientPhoneIds: allInbound.map((m) => m.toPhoneNumberId),
+  });
   const outcomes: Record<string, number> = {};
   let failed = 0;
   for (const message of inbound) {
+    // 1. Existing CRM lead pipeline & timeline activity
     const outcome = await recordInboundWhatsAppMessage(message);
     outcomes[outcome.status] = (outcomes[outcome.status] ?? 0) + 1;
     if (outcome.status === "error") failed += 1;
+
+    // 2. Shared Inbox conversation & message persistence
+    const inboxOutcome = await recordInboundInboxMessage(message);
+    if (!inboxOutcome.ok && inboxOutcome.status === "error") {
+      failed += 1;
+    }
   }
 
   if (statuses.length || inbound.length) {

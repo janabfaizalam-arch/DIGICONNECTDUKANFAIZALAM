@@ -4,12 +4,13 @@ import { type FormEvent, useState, useTransition } from "react";
 import Link from "next/link";
 import { CheckCircle2, UserPlus } from "lucide-react";
 
+import { PARTNER_PASSWORD_MIN_LENGTH } from "@/lib/admin/partner-password-reset";
+import { defaultPartnerPassword } from "@/lib/ap/default-credentials";
 import { useToast } from "@/components/providers/toast-provider";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { FormSubmitButton } from "@/components/ui/loading";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { DIGI_PARTNER_TYPES, DIGI_PARTNER_TYPE_VALUES, partnerTypeSelectOptions } from "@/lib/ap/partner-type";
 
 type CreateAPResult = {
   message?: string;
@@ -17,15 +18,14 @@ type CreateAPResult = {
   partnerCode?: string;
 };
 
-const PARTNER_TYPE_OPTIONS = partnerTypeSelectOptions(DIGI_PARTNER_TYPE_VALUES);
-
 export function CreateAPForm({ defaultPartnerCode }: { defaultPartnerCode: string }) {
   const { success, error: toastError } = useToast();
   const [isPending, startTransition] = useTransition();
   const [mobile, setMobile] = useState("");
   const [whatsapp, setWhatsapp] = useState("");
   const [partnerCode, setPartnerCode] = useState(defaultPartnerCode);
-  const [partnerType, setPartnerType] = useState("business_partner");
+  // Every partner is a DC Partner now (stored as business_partner).
+  const partnerType = "business_partner";
   const [commissionType, setCommissionType] = useState("fixed");
   const [kycStatus, setKycStatus] = useState("pending");
   const [accountStatus, setAccountStatus] = useState("pending");
@@ -56,14 +56,19 @@ export function CreateAPForm({ defaultPartnerCode }: { defaultPartnerCode: strin
     const password = String(formData.get("password") ?? "");
     const commissionValue = Number(formData.get("commissionValue") ?? 0);
 
-    if (!fullName || !username || !mobile || !partnerCode || !password) {
-      const msg = "Name, Username, Mobile, Partner Code, and Temporary Password are required.";
+    /*
+      Username and password are derived from the mobile number when left
+      blank, so neither is required any more. The mobile number is, because
+      without it there is nothing to derive them from.
+    */
+    if (!fullName || !mobile || !partnerCode) {
+      const msg = "Name, Mobile and Partner Code are required.";
       setFormError(msg);
       toastError(msg);
       return;
     }
 
-    if (!/^[a-z0-9._-]{3,64}$/.test(username)) {
+    if (username && !/^[a-z0-9._-]{3,64}$/.test(username)) {
       const msg = "Username: 3-64 chars, letters/numbers/._- only.";
       setFormError(msg);
       toastError(msg);
@@ -77,8 +82,8 @@ export function CreateAPForm({ defaultPartnerCode }: { defaultPartnerCode: strin
       return;
     }
 
-    if (password.length < 8) {
-      const msg = "Temporary password must be at least 8 characters.";
+    if (password && password.length < PARTNER_PASSWORD_MIN_LENGTH) {
+      const msg = `Starting password must be at least ${PARTNER_PASSWORD_MIN_LENGTH} characters, or leave it blank.`;
       setFormError(msg);
       toastError(msg);
       return;
@@ -142,7 +147,7 @@ export function CreateAPForm({ defaultPartnerCode }: { defaultPartnerCode: strin
               <p className="mt-2">DC Partner ID / Code: <span className="font-mono font-bold text-slate-900">{createdAP.partnerCode}</span></p>
               <p className="mt-1">
                 Portal Login:{" "}
-                <Link href="/ap/login" className="font-bold text-emerald-800 underline">
+                <Link href="/dc-partner/login" className="font-bold text-emerald-800 underline">
                   /ap/login
                 </Link>
               </p>
@@ -174,16 +179,30 @@ export function CreateAPForm({ defaultPartnerCode }: { defaultPartnerCode: strin
                 />
               </label>
               <label className="grid gap-1">
-                <span className="text-xs font-bold text-slate-700">Username *</span>
-                <Input name="username" placeholder="ap1001" autoComplete="off" required />
+                <span className="text-xs font-bold text-slate-700">Username</span>
+                <Input
+                  name="username"
+                  placeholder={mobile.length === 10 ? mobile : "Khaali chhodiye — mobile number ban jayega"}
+                  autoComplete="off"
+                />
               </label>
               <label className="grid gap-1">
                 <span className="text-xs font-bold text-slate-700">Email (optional)</span>
                 <Input name="email" placeholder="partner@business.com" type="email" />
               </label>
               <label className="grid gap-1">
-                <span className="text-xs font-bold text-slate-700">Temporary Password *</span>
-                <Input name="password" placeholder="Min 8 chars — must change on first login" type="password" minLength={8} required />
+                <span className="text-xs font-bold text-slate-700">Starting password</span>
+                <Input
+                  name="password"
+                  placeholder={defaultPartnerPassword(mobile) ?? "Khaali chhodiye — number se ban jayega"}
+                  type="text"
+                  autoComplete="off"
+                />
+                <span className="text-[11px] font-medium text-slate-500">
+                  {defaultPartnerPassword(mobile)
+                    ? `Khaali chhodne par ${defaultPartnerPassword(mobile)} rahega — partner ko login par naya banane ko kaha jayega.`
+                    : "Khaali chhodiye to partner ke mobile number se ban jayega."}
+                </span>
               </label>
               <label className="grid gap-1">
                 <span className="text-xs font-bold text-slate-700">KYC Status</span>
@@ -242,24 +261,6 @@ export function CreateAPForm({ defaultPartnerCode }: { defaultPartnerCode: strin
               <label className="grid gap-1">
                 <span className="text-xs font-bold text-slate-700">Business / Shop Name</span>
                 <Input name="businessName" placeholder="Digital center name or enterprise" />
-              </label>
-              <label className="grid gap-1">
-                <span className="text-xs font-bold text-slate-700">Partner Type *</span>
-                <Select value={partnerType} onValueChange={setPartnerType}>
-                  <SelectTrigger aria-label="Partner Type">
-                    <SelectValue placeholder="Select type" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {PARTNER_TYPE_OPTIONS.map((option) => (
-                      <SelectItem key={option.value} value={option.value}>
-                        {option.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <span className="text-[11px] text-slate-500">
-                  {DIGI_PARTNER_TYPES[partnerType as keyof typeof DIGI_PARTNER_TYPES]?.description}
-                </span>
               </label>
               <label className="grid gap-1 sm:col-span-2">
                 <span className="text-xs font-bold text-slate-700">Detailed Address</span>

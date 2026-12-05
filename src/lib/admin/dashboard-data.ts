@@ -7,6 +7,7 @@ import { getPaymentTotals } from "@/lib/admin/payment-totals";
 import { formatDelta, formatInr, formatIstDayLabel, istParts, istMidnightUtcIso, type AdminDateRange } from "@/lib/admin/date-range";
 import { resolveCrmNotificationDeliveryModeDetailed } from "@/lib/automation/delivery-mode";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
+import { customerNameFromApplication } from "@/lib/admin/application-identity";
 
 export type MetricDelta = {
   absolute: number;
@@ -106,9 +107,33 @@ export type AdminDashboardPayload = {
     recentNotifications: DashboardWidgetItem[];
     recentActivity: DashboardWidgetItem[];
   };
+  /**
+   * Whether each widget's query actually succeeded.
+   *
+   * Without this every failure looks like good news: the code reads
+   * `(result.data ?? [])`, a rejected query becomes an empty array, and the
+   * card says "No applications in this period" over a table holding 237 of
+   * them. An empty list and a broken query are different facts and the screen
+   * has to be able to tell them apart.
+   */
+  widgetStatus: Record<keyof AdminDashboardPayload["widgets"], "ok" | "failed">;
   notes: string[];
   generatedAt: string;
 };
+
+/**
+ * Read a PostgREST result's own error, and log it.
+ *
+ * These queries were never error-checked: five of the seven widgets turned a
+ * rejection into an empty list with no trace in the logs, which is how a
+ * missing column went unnoticed on the busiest screen in the panel.
+ */
+function widgetStatusOf(result: { error?: unknown } | null | undefined): "ok" | "failed" {
+  const error = result?.error as { message?: string } | null | undefined;
+  if (!error) return "ok";
+  console.error("[admin-dashboard] widget_query_failed", { message: error.message ?? String(error) });
+  return "failed";
+}
 
 const PENDING_STATUSES = ["pending", "payment_pending", "document_pending", "documents_required", "submitted", "draft"];
 const IN_PROGRESS_STATUSES = [
@@ -299,6 +324,16 @@ export async function getAdminDashboardPayload(range: AdminDateRange): Promise<A
         recentNotifications: [],
         recentActivity: [],
       },
+      // Nothing was asked of the database, so nothing is empty — it all failed.
+      widgetStatus: {
+        recentApplications: "failed",
+        needingAttention: "failed",
+        failedPayments: "failed",
+        pendingPartnerApprovals: "failed",
+        recentCustomers: "failed",
+        recentNotifications: "failed",
+        recentActivity: "failed",
+      },
       notes: ["Supabase admin client is not configured."],
       generatedAt: new Date().toISOString(),
     };
@@ -391,12 +426,12 @@ export async function getAdminDashboardPayload(range: AdminDateRange): Promise<A
     pendingPartnerCommission(),
     supabase
       .from("applications")
-      .select("id, service_name, customer_name, customer_details, form_data, status, payment_status, created_at")
+      .select("id, service_name, status, payment_status, created_at, customer_details, form_data")
       .order("created_at", { ascending: false })
       .limit(8),
     supabase
       .from("applications")
-      .select("id, service_name, status, payment_status, created_at, customer_details, form_data, customer_name")
+      .select("id, service_name, status, payment_status, created_at, customer_details, form_data")
       .in("status", [...PENDING_STATUSES, "documents_required", "payment_failed"])
       .order("created_at", { ascending: false })
       .limit(8),
@@ -641,16 +676,23 @@ export async function getAdminDashboardPayload(range: AdminDateRange): Promise<A
 
   const recentApplications: DashboardWidgetItem[] = ((recentAppsResult.data ?? []) as Array<Record<string, unknown>>).map((app) => ({
     id: String(app.id),
-    title: String(app.service_name ?? "Application"),
-    subtitle: String(app.status ?? ""),
+    // Who, then what. `customer_details` and `form_data` were already being
+    // selected here and thrown away; the name resolves for every application
+    // in production.
+    title: customerNameFromApplication(app),
+    subtitle: [String(app.service_name ?? "Application"), String(app.status ?? "")]
+      .filter(Boolean)
+      .join(" · "),
     meta: String(app.payment_status ?? ""),
     href: `/admin/applications/${app.id}`,
   }));
 
   const needingAttention: DashboardWidgetItem[] = ((attentionAppsResult.data ?? []) as Array<Record<string, unknown>>).map((app) => ({
     id: String(app.id),
-    title: String(app.service_name ?? "Application"),
-    subtitle: String(app.status ?? app.payment_status ?? ""),
+    title: customerNameFromApplication(app),
+    subtitle: [String(app.service_name ?? "Application"), String(app.status ?? app.payment_status ?? "")]
+      .filter(Boolean)
+      .join(" · "),
     meta: "Needs attention",
     href: `/admin/applications/${app.id}`,
     tone: "warning",
@@ -676,7 +718,10 @@ export async function getAdminDashboardPayload(range: AdminDateRange): Promise<A
 
   const recentCustomers: DashboardWidgetItem[] = ((recentCustomersResult.data ?? []) as Array<Record<string, unknown>>).map((c) => ({
     id: String(c.id),
-    title: "Customer record",
+    // Was the literal "Customer record" for every row, while `name` was being
+    // selected two hundred lines up and dropped — five identical lines where
+    // six named customers exist.
+    title: String(c.name ?? "").trim() || "Unnamed customer",
     subtitle: c.created_at ? new Date(String(c.created_at)).toLocaleDateString("en-IN") : "Recent",
     href: `/admin/customers/${c.id}`,
   }));
@@ -706,7 +751,14 @@ export async function getAdminDashboardPayload(range: AdminDateRange): Promise<A
     {
       id: "unassigned",
       title: "Unassigned applications",
-      subtitle: "Assign work queue",
+      /*
+        196 of these sit beside "Pending Applications 189" on the same screen
+        and read like a contradiction. They are not: this counts every open
+        application with no agent on it, pending or not (the 7 extra are
+        further along but still unowned). Both numbers are right; only the
+        labels were vague.
+      */
+      subtitle: "Open, with no agent assigned",
       meta: String(unassignedApplications),
       href: "/admin/applications?agent=unassigned",
       tone: unassignedApplications > 0 ? "warning" : undefined,
@@ -862,6 +914,20 @@ export async function getAdminDashboardPayload(range: AdminDateRange): Promise<A
       recentCustomers,
       recentNotifications,
       recentActivity,
+    },
+    widgetStatus: {
+      recentApplications: widgetStatusOf(recentAppsResult),
+      needingAttention: widgetStatusOf(attentionAppsResult),
+      failedPayments: widgetStatusOf(failedPaymentsResult),
+      pendingPartnerApprovals: widgetStatusOf(pendingPartnersResult),
+      recentCustomers: widgetStatusOf(recentCustomersResult),
+      recentNotifications: alertsSourceError ? "failed" : "ok",
+      // Assembled in memory from the feeds above, so it is only as broken as
+      // they are.
+      recentActivity:
+        widgetStatusOf(recentAppsResult) === "failed" || widgetStatusOf(failedPaymentsResult) === "failed"
+          ? "failed"
+          : "ok",
     },
     notes,
     generatedAt: new Date().toISOString(),

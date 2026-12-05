@@ -14,6 +14,7 @@ import {
   FileCheck
 } from "lucide-react";
 import { useToast } from "@/components/providers/toast-provider";
+import { getCheckoutRazorpayKey } from "@/lib/razorpay-client";
 
 // Pricing rates in INR
 const RATES = {
@@ -36,6 +37,7 @@ export default function PrintPage() {
   const [isUploading, setIsUploading] = useState(false);
   const [uploadedFile, setUploadedFile] = useState<{
     storage_path: string;
+    upload_receipt?: string;
     file_name: string;
     file_size: number;
     mime_type: string;
@@ -185,6 +187,7 @@ export default function PrintPage() {
           file_size: uploadedFile.file_size,
           mime_type: uploadedFile.mime_type,
           storage_path: uploadedFile.storage_path,
+          upload_receipt: uploadedFile.upload_receipt,
           amount: totalPrice,
         }),
       });
@@ -210,8 +213,13 @@ export default function PrintPage() {
       }
 
       // Step 3: Launch Razorpay Modal
+      const razorpayKey = await getCheckoutRazorpayKey(orderData.key_id);
+      if (!razorpayKey) {
+        throw new Error("Razorpay public key is missing. Contact support.");
+      }
+
       const options = {
-        key: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || "",
+        key: razorpayKey,
         amount: orderData.amount,
         currency: orderData.currency,
         name: "DigiConnect Dukan",

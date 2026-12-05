@@ -14,7 +14,7 @@ import { CreditCard, type LucideIcon } from "lucide-react";
 
 import { useToast } from "@/components/providers/toast-provider";
 import { createClient } from "@/lib/supabase/browser";
-import { normalizeAgentService, type AgentService } from "@/lib/agent-services";
+import { customerPricedService, normalizeAgentService, type AgentService } from "@/lib/agent-services";
 import {
   collectApplyAnswers,
   validateApplyFields,
@@ -32,6 +32,7 @@ import {
   type SuccessDetails,
 } from "@/components/apply/shared";
 import { useWizardLayoutMetrics } from "@/lib/layout/use-wizard-layout-metrics";
+import { getCheckoutRazorpayKey } from "@/lib/razorpay-client";
 
 /**
  * Everything the apply flow does, separated from everything it looks like.
@@ -223,10 +224,17 @@ export function useApplyFlow({
           .from("agent_services")
           .select("*")
           .eq("is_active", true)
+          // Only services offered to customers, at the customer price —
+          // customer_fee on the row is the DC Partner rate.
+          .not("public_price", "is", null)
           .order("sort_order", { ascending: true })
           .order("title",      { ascending: true });
         if (!error && data && data.length > 0) {
-          setDbServices(data.map((r: any) => normalizeAgentService(r)));
+          setDbServices(
+            data
+              .map((r: any) => customerPricedService(normalizeAgentService(r)))
+              .filter((service): service is AgentService => Boolean(service)),
+          );
         } else {
           throw new Error(error ? error.message : "Empty services from database");
         }
@@ -675,10 +683,6 @@ export function useApplyFlow({
 
   // Razorpay checkout
   const triggerRazorpayCheckout = useCallback(async () => {
-    if (!process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID) {
-      const msg = "Razorpay key is not configured. Contact support.";
-      setPaymentError(msg); toastError(msg); return;
-    }
     setIsSubmitting(true);
     setPaymentError(null);
 
@@ -741,8 +745,13 @@ export function useApplyFlow({
 
       payLog("RAZORPAY_OPEN", { orderId: orderData.order_id, amountPaise: orderData.amount, amountINR: orderData.amount / 100, stage: "INITIALIZE" });
 
+      const razorpayKey = await getCheckoutRazorpayKey(orderData.key_id);
+      if (!razorpayKey) {
+        throw new Error("Razorpay key is not configured. Contact support.");
+      }
+
       const rzpOptions = {
-        key:         process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID,
+        key:         razorpayKey,
         amount:      orderData.amount,
         currency:    orderData.currency ?? "INR",
         name:        "DigiConnect Dukan",

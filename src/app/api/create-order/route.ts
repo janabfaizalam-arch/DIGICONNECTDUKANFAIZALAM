@@ -6,7 +6,7 @@ import { checkCoupon } from "@/lib/coupons-store";
 import { getRazorpayClient, getRazorpayKeyId, getRazorpayKeySecret } from "@/lib/razorpay";
 import { createWalletIfMissing, redeemWalletForApplication as redeemRewardWalletDirect, processRewardsOnPaymentVerified } from "@/lib/rewards-wallet";
 import { calculateWalletRedeemBreakdown } from "@/lib/reward-rules";
-import { getAgentServiceBySlug, type AgentService } from "@/lib/agent-services";
+import { getAgentServiceBySlug, type AgentService, customerPricedService } from "@/lib/agent-services";
 import { getAgencyPartnerByUserId } from "@/lib/ap-data";
 
 import { resolveCustomerIdForUser } from "@/lib/customer-identity";
@@ -15,6 +15,29 @@ import { checkRateLimit, getClientIp, rateLimitResponse } from "@/lib/rate-limit
 import { resolveApplicationSourceEnum, resolveSourceChannel, rupeesToPaise } from "@/lib/payments/application-source";
 import { getPartnerMembership } from "@/lib/auth/memberships";
 import { scheduleCrmSyncMany } from "@/lib/crmSync";
+import { releaseHoldsForApplications, releaseReserve, releaseUnclaimedReserve, reserveWalletForApplication } from "@/lib/payments/wallet-application-payment";
+
+/**
+ * A DC Partner's wallet hold taken for this request. If the request ends in an
+ * error the hold is given back at once; otherwise it is claimed by the
+ * application (wallet-only) or on payment verification, and an abandoned one
+ * is released by the partner's next checkout.
+ */
+type OrderContext = { partnerReserve: { partnerId: string; id: string; amount: number } | null };
+
+export async function POST(request: Request) {
+  const ctx: OrderContext = { partnerReserve: null };
+  const response = await createOrder(request, ctx);
+  if (ctx.partnerReserve && response.status >= 400) {
+    await releaseReserve(
+      ctx.partnerReserve.partnerId,
+      ctx.partnerReserve.id,
+      ctx.partnerReserve.amount,
+      "Payment taiyaar nahi ho paya — amount wapas wallet mein",
+    );
+  }
+  return response;
+}
 
 type CreateOrderBody = {
   amount?: number;
@@ -23,6 +46,10 @@ type CreateOrderBody = {
   serviceSlug?: string;
   serviceSlugs?: string[];
   walletUseAmount?: number;
+  /** DC Partner checkout: pay what the partner's own wallet holds first. */
+  usePartnerWallet?: boolean;
+  /** The same checkout prepared earlier; its wallet hold is given back. */
+  replacesApplicationIds?: string[];
   couponCode?: string;
   applicationId?: string;
   applicationIds?: string[];
@@ -112,7 +139,7 @@ function getCustomerValidationError(customer: ReturnType<typeof normalizeCustome
 }
 
 
-export async function POST(request: Request) {
+async function createOrder(request: Request, ctx: OrderContext) {
   try {
     const rateLimit = checkRateLimit(`create-order:${getClientIp(request)}`, 20, 60_000);
 
@@ -167,22 +194,32 @@ export async function POST(request: Request) {
       const resolvedReferralToken = body?.applicationDraft?.details?.referralToken || referralTokenFromCookie || null;
       let referrerApId = null;
 
-      if (resolvedReferralToken) {
-        const { data: referralRecord, error: referralErr } = await supabase
-          .from("service_referrals")
-          .select("id, partner_id")
-          .eq("token", resolvedReferralToken)
-          .maybeSingle();
+      /*
+        These three ask different questions of different tables and none of
+        them needs the others' answer, so they go together. Run one after the
+        other they cost three round trips to a database that is not in the same
+        region as this function, which the customer waits through before
+        checkout can even open.
+      */
+      const [referralResult, ap, partnerMembership] = await Promise.all([
+        resolvedReferralToken
+          ? supabase
+              .from("service_referrals")
+              .select("id, partner_id")
+              .eq("token", resolvedReferralToken)
+              .maybeSingle()
+          : Promise.resolve(null),
+        getAgencyPartnerByUserId(user.id).catch(() => null),
+        getPartnerMembership(user.id).catch(() => null),
+      ]);
 
-        if (referralErr) {
-          console.error(`[CREATE-ORDER] Supabase error querying referral token:`, referralErr);
-        } else if (referralRecord) {
-          referrerApId = referralRecord.partner_id;
+      if (referralResult) {
+        if (referralResult.error) {
+          console.error(`[CREATE-ORDER] Supabase error querying referral token:`, referralResult.error);
+        } else if (referralResult.data) {
+          referrerApId = referralResult.data.partner_id;
         }
       }
-
-      const ap = await getAgencyPartnerByUserId(user.id).catch(() => null);
-      const partnerMembership = await getPartnerMembership(user.id).catch(() => null);
       const portalHint = String(body?.applicationDraft?.details?.portal ?? "").toLowerCase();
       const isPartnerPortalRequest = portalHint === "ap" || portalHint === "agency_partner";
 
@@ -240,8 +277,18 @@ export async function POST(request: Request) {
           return jsonError("Package bundle not found.", 400);
         }
       } else {
-        for (const slug of serviceSlugs) {
-          const service = await getAgentServiceBySlug(slug);
+        /*
+          A cart of three services used to cost three round trips, one after
+          the other, because each waited for the last. They are independent
+          lookups, so they go out together and the cart costs one.
+        */
+        const resolved = await Promise.all(serviceSlugs.map((slug) => getAgentServiceBySlug(slug)));
+
+        for (const [index, found] of resolved.entries()) {
+          const slug = serviceSlugs[index];
+          // A partner pays the partner rate (customer_fee); a customer pays
+          // the customer price, and only for services offered to customers.
+          const service = isPartnerFlow ? found : customerPricedService(found);
           if (!service) {
             console.error(`[CREATE-ORDER] Service "${slug}" not found in agent_services.`);
             return jsonError("Service pricing is not configured in Admin Panel.", 400);
@@ -293,15 +340,44 @@ export async function POST(request: Request) {
 
       const finalAmountBeforeWallet = serviceAmount - couponDiscount;
 
-      const requestedWalletAmount = Math.max(0, Math.round(Number(body?.walletUseAmount ?? 0)));
+      /*
+        A DC Partner pays from their own wallet first (ap_wallet_ledger, the
+        scores credited for completed services), then Razorpay for the rest.
+        The wallet share is held now, because the Razorpay amount depends on it.
+      */
+      let partnerWalletAmount = 0;
+      const partnerIdForWallet = ap?.id || partnerIdFromMembership || null;
+      if (isPartnerFlow && Array.isArray(body?.replacesApplicationIds) && body.replacesApplicationIds.length) {
+        await releaseHoldsForApplications(
+          user.id,
+          body.replacesApplicationIds.filter((id): id is string => typeof id === "string"),
+        );
+      }
+      if (body?.usePartnerWallet === true && isPartnerFlow && partnerIdForWallet && finalAmountBeforeWallet > 0) {
+        const reserved = await reserveWalletForApplication({
+          agencyPartnerId: partnerIdForWallet,
+          price: finalAmountBeforeWallet,
+          serviceName: services.map((service) => service.title).join(", "),
+        });
+        if (!reserved.ok) return jsonError(reserved.error, 409, "partner_wallet_reserve_failed");
+        if (reserved.reserveId && reserved.split.fromWallet > 0) {
+          ctx.partnerReserve = { partnerId: partnerIdForWallet, id: reserved.reserveId, amount: reserved.split.fromWallet };
+          partnerWalletAmount = Math.min(reserved.split.fromWallet, finalAmountBeforeWallet);
+        }
+      } else if (isPartnerFlow && partnerIdForWallet && body?.usePartnerWallet === false) {
+        // Wallet switched off: an earlier hold from this checkout goes back.
+        await releaseUnclaimedReserve(partnerIdForWallet);
+      }
+
+      const requestedWalletAmount = partnerWalletAmount > 0 ? 0 : Math.max(0, Math.round(Number(body?.walletUseAmount ?? 0)));
       const wallet = await createWalletIfMissing(user.id);
       const redeem = calculateWalletRedeemBreakdown({
         serviceAmount: finalAmountBeforeWallet,
         walletBalance: Number(wallet.balance ?? 0),
         requestedRedeem: requestedWalletAmount,
       });
-      walletRedeemAmount = redeem.walletRedeem;
-      const freshPayableAmount = redeem.freshPayable;
+      walletRedeemAmount = partnerWalletAmount > 0 ? partnerWalletAmount : redeem.walletRedeem;
+      const freshPayableAmount = partnerWalletAmount > 0 ? finalAmountBeforeWallet - partnerWalletAmount : redeem.freshPayable;
       const expectedAmount = rupeesToPaise(freshPayableAmount);
 
       if (redeem.wasClamped) {
@@ -316,7 +392,7 @@ export async function POST(request: Request) {
       // Always override with authoritative server amount
       amount = expectedAmount;
 
-      if (finalAmountBeforeWallet > 0 && freshPayableAmount < redeem.minimumFreshPayable) {
+      if (partnerWalletAmount === 0 && finalAmountBeforeWallet > 0 && freshPayableAmount < redeem.minimumFreshPayable) {
         return jsonError("Wallet redeem cannot exceed 50% of wallet balance and 50% of service amount", 400);
       }
 
@@ -428,7 +504,7 @@ export async function POST(request: Request) {
           })),
         };
         const metadata = {
-          source: "wallet_only_payment",
+          source: partnerWalletAmount > 0 ? "partner_wallet_payment" : "wallet_only_payment",
           coupon_code: couponCode || null,
           coupon_discount: couponDiscount,
           original_price: serviceAmount,
@@ -443,7 +519,7 @@ export async function POST(request: Request) {
         };
 
         let remainingWalletToAllocate = walletRedeemAmount;
-        const applicationsToInsert = services.map((service) => {
+        const applicationsToInsert = services.map((service, index) => {
           let serviceAmountForRow = Number(service.customer_fee);
           if (service.slug === "cm-yuva-entrepreneur-loan-assistance" && couponDiscount > 0) {
             serviceAmountForRow = serviceAmountForRow - couponDiscount;
@@ -476,6 +552,8 @@ export async function POST(request: Request) {
             customer_details: customerDetails,
             service_snapshot: serviceSnapshot,
             metadata,
+            // The first application claims the partner's wallet hold.
+            ...(index === 0 && ctx.partnerReserve ? { wallet_reserve_id: ctx.partnerReserve.id } : {}),
             status: "submitted",
             payment_status: "verified",
             paid_at: paidAt,
@@ -513,9 +591,13 @@ export async function POST(request: Request) {
 
         const walletAppIds = applications.map((a) => a.id);
         const primaryAppId = walletAppIds[0];
+        // Claimed by the application row: nothing to give back from here on.
+        const paidFromPartnerWallet = Boolean(ctx.partnerReserve);
+        ctx.partnerReserve = null;
 
-        // Debit wallet server-side
-        try {
+        // Debit wallet server-side (the customer's reward wallet; a partner's
+        // wallet was already debited by the hold).
+        if (!paidFromPartnerWallet) try {
           await redeemRewardWalletDirect({
             userId: user.id,
             applicationId: primaryAppId,
@@ -542,7 +624,7 @@ export async function POST(request: Request) {
         });
 
         // Process cashback (will be ₹0 since fresh amount is 0)
-        try {
+        if (!paidFromPartnerWallet) try {
           await processRewardsOnPaymentVerified(primaryAppId, user.id);
         } catch (cashbackError) {
           console.error("[razorpay/create-order] Cashback processing failed for wallet-only order (non-blocking)", cashbackError);
@@ -558,6 +640,7 @@ export async function POST(request: Request) {
           application_ids: walletAppIds,
           wallet_only: true,
           message: "Service paid using DigiWallet. No Razorpay payment required.",
+          partner_wallet_used: paidFromPartnerWallet ? walletRedeemAmount : 0,
           servicePrice: serviceAmount,
           walletUsed: walletRedeemAmount,
           rewardUsed: walletRedeemAmount,
@@ -613,6 +696,7 @@ export async function POST(request: Request) {
             walletUsed: walletRedeemAmount,
             rewardUsed: walletRedeemAmount,
             finalPayable: freshPayableAmount,
+            key_id: getRazorpayKeyId(),
             message: "Mock order created successfully in Local Test Mode.",
           });
         }
@@ -710,7 +794,7 @@ export async function POST(request: Request) {
           },
         };
         let remainingWalletToAllocate = walletRedeemAmount;
-        const applicationsToInsert = services.map((service) => {
+        const applicationsToInsert = services.map((service, index) => {
           let serviceAmountForRow = Number(service.customer_fee);
           if (service.slug === "cm-yuva-entrepreneur-loan-assistance" && couponDiscount > 0) {
             serviceAmountForRow = serviceAmountForRow - couponDiscount;
@@ -743,7 +827,12 @@ export async function POST(request: Request) {
             form_data: formData,
             customer_details: customerDetails,
             service_snapshot: serviceSnapshot,
-            metadata,
+            // The first application carries the partner's wallet hold; it is
+            // claimed when the payment is verified (settleApplicationPayment).
+            metadata:
+              index === 0 && ctx.partnerReserve
+                ? { ...metadata, partner_wallet: { reserve_id: ctx.partnerReserve.id, amount: ctx.partnerReserve.amount } }
+                : metadata,
             status: "payment_pending",
             payment_status: "pending",
             created_by: user.id,
@@ -893,6 +982,22 @@ export async function POST(request: Request) {
       return jsonError("A service or application is required to create a payment order.", 400, "order_target_required");
     }
 
+    /*
+      Orders are created on the live merchant account, so no anonymous caller
+      may reach Razorpay. The branches above authenticate service and
+      application orders; this covers a bare { amount } body, which fell
+      straight through to orders.create with no session at all.
+    */
+    if (!orderUserId) {
+      const user = await getCurrentUser();
+
+      if (!user) {
+        return jsonError("Please login to create a Razorpay order.", 401);
+      }
+
+      orderUserId = user.id;
+    }
+
     if (!Number.isFinite(amount) || amount < 100) {
       return jsonError("Amount must be at least 100 paise.", 400);
     }
@@ -928,23 +1033,34 @@ export async function POST(request: Request) {
         return jsonError("Razorpay order was created, but application could not be linked. Please contact support.", 500);
       }
 
-      const { error: applicationUpdateError } = await supabase
-        .from("applications")
-        .update({
+      /*
+        The link-up and the pending payment row touch different tables and the
+        CRM enqueue needs neither, so all three go together. Sequentially they
+        were three more round trips the customer waited through with the
+        checkout still closed.
+      */
+      const [{ error: applicationUpdateError }, { error: paymentInsertError }] = await Promise.all([
+        supabase
+          .from("applications")
+          .update({
+            razorpay_order_id: order.id,
+            updated_at: new Date().toISOString(),
+          })
+          .in("id", applicationIds),
+        supabase.from("payments").insert({
+          application_id: primaryApplicationId,
+          user_id: orderUserId,
+          amount: amount / 100,
+          wallet_used_amount: walletRedeemAmount,
+          real_payment_amount: amount / 100,
+          status: "pending",
           razorpay_order_id: order.id,
-          updated_at: new Date().toISOString(),
-        })
-        .in("id", applicationIds);
-
-      const { error: paymentInsertError } = await supabase.from("payments").insert({
-        application_id: primaryApplicationId,
-        user_id: orderUserId,
-        amount: amount / 100,
-        wallet_used_amount: walletRedeemAmount,
-        real_payment_amount: amount / 100,
-        status: "pending",
-        razorpay_order_id: order.id,
-      });
+        }),
+        // Unpaid / payment-pending applications must still appear in office CRM.
+        // Awaited (inside this group) so Vercel cannot freeze before the
+        // crm_sync_jobs insert lands.
+        scheduleCrmSyncMany(applicationIds, "application_created"),
+      ]);
 
       if (applicationUpdateError || paymentInsertError) {
         console.error("[razorpay/create-order] Razorpay order link failed", {
@@ -963,12 +1079,6 @@ export async function POST(request: Request) {
       receipt,
     });
 
-    if (applicationIds.length) {
-      // Unpaid / payment-pending applications must still appear in office CRM.
-      // Await enqueue so Vercel cannot freeze before crm_sync_jobs insert.
-      await scheduleCrmSyncMany(applicationIds, "application_created");
-    }
-
     return NextResponse.json({
       order_id: order.id,
       amount: order.amount,
@@ -979,6 +1089,8 @@ export async function POST(request: Request) {
       walletUsed,
       rewardUsed,
       finalPayable,
+      partner_wallet_used: ctx.partnerReserve ? ctx.partnerReserve.amount : 0,
+      key_id: getRazorpayKeyId(),
     });
   } catch (error) {
     const status = getRazorpayErrorStatus(error);

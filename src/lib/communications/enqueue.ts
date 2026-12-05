@@ -28,6 +28,8 @@ export type EnqueueCommunicationInput = {
   templateParams?: string[];
   userName?: string;
   templateName?: string | null;
+  /** Needed only when the template is not one the registry knows by name. */
+  templateLanguage?: string | null;
   classification?: CommunicationClassification;
   consentBasis?: string | null;
   correlationId?: string | null;
@@ -159,6 +161,7 @@ export async function enqueueCommunication(input: EnqueueCommunicationInput): Pr
       payload: {
         user_name: input.userName ?? null,
         template_params: input.templateParams ?? [],
+        ...(input.templateLanguage?.trim() ? { template_language: input.templateLanguage.trim() } : {}),
         ...(input.safePayload ?? {}),
       },
       safe_metadata: {

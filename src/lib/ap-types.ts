@@ -55,6 +55,15 @@ export type AgencyPartner = {
   user_id: string;
   partner_code: string;
 
+  /** What the partner types at /ap/login. It is their mobile number. */
+  username?: string | null;
+  /**
+   * True while the partner is still on the password we gave them, which is
+   * built from their own mobile number and therefore guessable. Cleared when
+   * they set one of their own.
+   */
+  must_change_password?: boolean | null;
+
   // Personal / Business
   full_name: string;
   business_name: string | null;
@@ -257,7 +266,13 @@ export type APWalletEntryType =
   | "adjustment"
   | "reversal"
   | "bonus"
-  | "penalty";
+  | "penalty"
+  /* The partner spending their wallet on a new application. Added with
+     20261113090000, which widened the database's own check constraint. */
+  | "application_spend"
+  /* A customer paid for a print at this partner's Digi Print counter.
+     Added with 20261124090000. */
+  | "print_earning";
 
 export type APWalletEntry = {
   id: string;
@@ -431,6 +446,18 @@ export type APListItem = AgencyPartner & {
   totalPaidCommission: number;
   customerCount: number;
   tier?: APTier | null;
+
+  /** Spendable wallet money right now. */
+  walletBalance?: number;
+  /** What the wallet has already paid towards applications. */
+  walletSpent?: number;
+  /** The most recent application and what it was for -- the real activity signal. */
+  lastApplicationAt?: string | null;
+  lastServiceName?: string | null;
+  /** Every service this partner has used, most-used first. */
+  servicesUsed?: { name: string; count: number }[];
+  /** Null for anyone who has not signed in since logins started being recorded. */
+  lastLoginAt?: string | null;
 };
 
 // ── Helper constants ───────────────────────────────────────────────────────
@@ -482,7 +509,7 @@ export const AP_COMMISSION_STATUS_LABELS: Record<APCommissionStatus, string> = {
 };
 
 export const AP_WALLET_ENTRY_TYPE_LABELS: Record<APWalletEntryType, string> = {
-  commission_credit: "Commission Credit",
+  commission_credit: "Score Credit",
   manual_credit: "Manual Credit",
   manual_debit: "Manual Debit",
   payout_deduction: "Payout Deduction",
@@ -490,6 +517,8 @@ export const AP_WALLET_ENTRY_TYPE_LABELS: Record<APWalletEntryType, string> = {
   reversal: "Reversal",
   bonus: "Bonus",
   penalty: "Penalty",
+  application_spend: "Service Liya",
+  print_earning: "Digi Print Kamai",
 };
 
 export const AP_PAYOUT_STATUS_LABELS: Record<APPayoutStatus, string> = {

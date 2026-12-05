@@ -11,7 +11,7 @@ import { readCode } from "@/lib/testing/source";
   the page renders does not retire any of them, so they follow it here rather
   than being deleted with the file they were written against.
 */
-const flow = readCode("src/components/print/smart-print-flow.tsx");
+const flow = readCode("src/components/print/digi-print-flow.tsx");
 const printable = readCode("src/lib/print/printable-image.ts");
 const create = readCode("src/app/api/print/jobs/create/route.ts");
 const upload = readCode("src/app/api/print/jobs/upload/route.ts");
@@ -53,8 +53,9 @@ describe("the pay button", () => {
     // Closed counter, unreachable printer, no file, no number, and no
     // checkout script yet — each one of these has been a real incident.
     expect(flow).toContain(
-      "disabled={!enough || closed || offline || mobile.length < 10 || !payReady}",
+      "const canPay = enough && !closed && !offline && cleanMobile.length === 10 && payReady",
     );
+    expect(flow).toContain("disabled={!canPay || offline}");
   });
 
   it("loads the payment script the page depends on", () => {
@@ -143,23 +144,19 @@ describe("who decides the price", () => {
 describe("where the payment key comes from", () => {
   const order = readCode("src/app/api/print/payment/create-order/route.ts");
 
-  it("reads the publishable key the way every other payment on this site does", () => {
+  it("resolves the publishable key dynamically without frontend NEXT_PUBLIC dependency", () => {
     /*
-      I invented a `key_id` field on the order response and required it. The
-      route has never returned one, so a counter that was configured perfectly
-      well told its customer "Payment is not configured for this counter."
+      The site has moved away from build-time NEXT_PUBLIC_RAZORPAY_KEY_ID
+      to dynamic server-side retrieval via getCheckoutRazorpayKey.
     */
-    expect(flow).toContain("process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID");
-    expect(flow).not.toContain("order.key_id");
+    expect(flow).not.toContain("process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID");
+    expect(flow).toContain("getCheckoutRazorpayKey");
   });
 
-  it("expects only the fields the order route actually returns", () => {
-    // The guard against repeating that mistake: what the client reads must
-    // be something the server sends.
-    for (const field of ["order_id", "amount", "currency"]) {
+  it("expects all required fields that the order route returns", () => {
+    for (const field of ["order_id", "amount", "currency", "key_id"]) {
       expect(order, `create-order does not return ${field}`).toContain(`${field}:`);
     }
-    expect(order).not.toContain("key_id");
   });
 
   it("reads the amount as a number whatever type the SDK hands back", () => {
@@ -188,8 +185,9 @@ describe("a photo the printer can actually read", () => {
   });
 
   it("converts before uploading, not after", () => {
-    expect(flow).toContain("sending = await toPrintableImage(original)");
-    expect(flow).toContain('form.append("file", sending)');
+    expect(flow).toContain("const sending = await toPrintableImage(original)");
+    expect(flow).toContain("await upload(sending)");
+    expect(flow).toContain('form.append("file", file)');
   });
 
   it("leaves every other format exactly as the customer chose it", () => {
@@ -248,5 +246,36 @@ describe("a counter that cannot print does not get to charge", () => {
   it("puts that number where the shop will see it", () => {
     expect(panel).toContain("waitingJobs > 0");
     expect(panel).toMatch(/paid \{waitingJobs === 1 \? "job" : "jobs"\} waiting to print/);
+  });
+});
+
+describe("the ID card flow", () => {
+  const capture = readCode("src/components/print/card-capture.tsx");
+
+  it("opens the camera straight from the ID card choice", () => {
+    expect(flow).toContain("onClick={chooseIdCard}");
+    expect(flow).toMatch(/if \(!sides\[0\]\) setCamera\(0\)/);
+  });
+
+  it("asks for the back right after the front, and lets it be skipped", () => {
+    expect(flow).toContain("if (side === 0 && !sides[1]) setCamera(1)");
+    expect(flow).toContain("onSkip={camera === 1 ? () => setCamera(null) : undefined}");
+  });
+
+  it("offers the gallery and a no-camera fallback", () => {
+    expect(capture).toContain('accept="image/*"');
+    expect(capture).toContain('capture="environment"');
+    expect(capture).toContain('setState("unavailable")');
+  });
+
+  it("crops automatically, falls back to the on-screen guide, and allows manual corners", () => {
+    expect(capture).toContain("detectCardQuad(canvas, canvas.width, canvas.height)");
+    expect(capture).toContain("found ?? guideQuad");
+    expect(capture).toContain("onPointerDown(index)");
+  });
+
+  it("prints the sides at true ID-1 size with cut lines", () => {
+    expect(flow).toContain('idCardPlan(PAPER_SIZES.A4, "stacked"');
+    expect(flow).toContain("cutMarks: true");
   });
 });

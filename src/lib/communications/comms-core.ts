@@ -149,13 +149,18 @@ export const COMMUNICATION_PURPOSES = [
   "staff_alert",
   "failed_message_alert",
   "manual_resend",
+  // A broadcast is split by what governs consent, not by what it says: a
+  // marketing blast is suppressed for anyone who opted out of offers, while a
+  // utility notice still reaches them.
+  "broadcast_marketing",
+  "broadcast_utility",
 ] as const;
 
 export type CommunicationPurpose = (typeof COMMUNICATION_PURPOSES)[number];
 
 /** Server-side only — never accept browser-supplied classification for known purposes. */
 export function purposeClassification(purpose: string): CommunicationClassification {
-  if (["feedback_request", "customer_welcome"].includes(purpose)) return "promotional";
+  if (["feedback_request", "customer_welcome", "broadcast_marketing"].includes(purpose)) return "promotional";
   return "transactional";
 }
 

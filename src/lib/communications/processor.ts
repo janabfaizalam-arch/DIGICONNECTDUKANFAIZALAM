@@ -144,6 +144,9 @@ export async function processCommunicationOutbox(input?: {
       ? (payload.template_params as string[])
       : [];
     const templateName = String(fresh.template_name ?? "").trim();
+    // Only a broadcast sets this; everything else leaves the registry to decide.
+    const templateLanguage =
+      typeof payload.template_language === "string" ? payload.template_language.trim() : "";
 
     if (!templateName) {
       await finalize(supabase, id, workerId, {
@@ -161,6 +164,7 @@ export async function processCommunicationOutbox(input?: {
       templateName,
       destination: String(fresh.recipient),
       templateParams,
+      templateLanguage: templateLanguage || null,
       source: `digiconnect-outbox:${String(fresh.purpose ?? fresh.event_type)}`,
       correlationId: fresh.correlation_id ? String(fresh.correlation_id) : undefined,
     });

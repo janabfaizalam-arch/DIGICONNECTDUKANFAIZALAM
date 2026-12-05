@@ -80,6 +80,8 @@ export function lpArgs({ filePath, printerName, job, duplex = false }) {
   args.push("-o", `media=${String(job.paper_size ?? "A4").toUpperCase() === "A3" ? "A3" : "A4"}`);
   args.push("-o", job.color_mode === "color" ? "ColorModel=RGB" : "ColorModel=Gray");
   if (duplex) args.push("-o", "sides=two-sided-long-edge");
+  // True-size sheets are 300 dpi; print them pixel-for-pixel, not scaled to fit.
+  if (isTrueSizeJob(job)) args.push("-o", "ppi=300");
   args.push(filePath);
   return args;
 }
@@ -169,6 +171,21 @@ export function isImageFile(filePath) {
  * properly, which the shell verb never could. Photos and screenshots are most
  * of what a counter prints, so this is the path that matters most.
  */
+/**
+ * Jobs whose image is already a full page at true size.
+ *
+ * An ID card sheet is drawn by the customer's browser as a whole A4 at 300 dpi
+ * with the card at exactly 85.6 x 53.98 mm. Shrinking that sheet to fit the
+ * printer's margins — what every other photo needs — printed the card at
+ * about three quarters of its real size. These jobs are laid onto the whole
+ * sheet instead, so a millimetre on screen is a millimetre on paper.
+ */
+export const TRUE_SIZE_SERVICES = new Set(["id_copy", "passport_photo"]);
+
+export function isTrueSizeJob(job) {
+  return TRUE_SIZE_SERVICES.has(String(job?.service_type ?? ""));
+}
+
 export function imagePrintScript({ filePath, printerName, job }) {
   const copies = Math.max(1, Math.min(99, Math.round(Number(job?.copies) || 1)));
   const paper = String(job?.paper_size ?? "A4").toUpperCase() === "A3" ? "A3" : "A4";
@@ -191,15 +208,26 @@ export function imagePrintScript({ filePath, printerName, job }) {
     "  $doc.DocumentName = 'DigiConnect print'",
     "  $doc.add_PrintPage({",
     "    param($sender, $e)",
-    // Fit inside the printable area without distorting it: a customer's
-    // photo stretched to the page edges is a wasted sheet they paid for.
-    "    $area = $e.MarginBounds",
-    "    $scale = [Math]::Min($area.Width / $script:img.Width, $area.Height / $script:img.Height)",
-    "    $w = [int]($script:img.Width * $scale)",
-    "    $h = [int]($script:img.Height * $scale)",
-    "    $x = $area.X + [int](($area.Width - $w) / 2)",
-    "    $y = $area.Y + [int](($area.Height - $h) / 2)",
-    "    $e.Graphics.DrawImage($script:img, $x, $y, $w, $h)",
+    ...(isTrueSizeJob(job)
+      ? [
+          // True size: the image is the whole sheet. Graphics starts at the
+          // printer's hard margin, so step back by it and cover the paper.
+          "    $pb = $e.PageBounds",
+          "    $hx = $e.PageSettings.HardMarginX",
+          "    $hy = $e.PageSettings.HardMarginY",
+          "    $e.Graphics.DrawImage($script:img, [single](-$hx), [single](-$hy), [single]$pb.Width, [single]$pb.Height)",
+        ]
+      : [
+          // Fit inside the printable area without distorting it: a customer's
+          // photo stretched to the page edges is a wasted sheet they paid for.
+          "    $area = $e.MarginBounds",
+          "    $scale = [Math]::Min($area.Width / $script:img.Width, $area.Height / $script:img.Height)",
+          "    $w = [int]($script:img.Width * $scale)",
+          "    $h = [int]($script:img.Height * $scale)",
+          "    $x = $area.X + [int](($area.Width - $w) / 2)",
+          "    $y = $area.Y + [int](($area.Height - $h) / 2)",
+          "    $e.Graphics.DrawImage($script:img, $x, $y, $w, $h)",
+        ]),
     "    $e.HasMorePages = $false",
     "  })",
     "  $doc.Print()",
@@ -353,6 +381,53 @@ export async function listPrinters() {
     // take the whole setup page down with it.
     return [];
   }
+}
+
+/**
+ * The computer's own default printer, or null.
+ *
+ * Used once, at start-up, when no printer has been chosen yet: the program
+ * starts printing to what the shop already prints to, so a fresh install
+ * needs no setup page at all.
+ */
+export async function defaultPrinter() {
+  try {
+    if (IS_WINDOWS) {
+      const stdout = await run(
+        "powershell.exe",
+        [
+          "-NoProfile",
+          "-NonInteractive",
+          "-Command",
+          "Get-CimInstance Win32_Printer -Filter 'Default=True' | Select-Object -ExpandProperty Name",
+        ],
+        20_000,
+      );
+      return parseWindowsPrinters(stdout)[0] ?? null;
+    }
+    return parseCupsDefault(await run("lpstat", ["-d"], 20_000));
+  } catch {
+    return null;
+  }
+}
+
+/** `lpstat -d` → "system default destination: Name". */
+export function parseCupsDefault(stdout) {
+  const match = /destination:\s*(\S+)/i.exec(String(stdout));
+  return match ? match[1] : null;
+}
+
+/**
+ * The printer to start with when none is configured.
+ *
+ * The OS default when it is a real printer; otherwise the first physical one,
+ * skipping the virtual "printers" every Windows has, which would swallow a
+ * paying customer's job into a PDF file or OneNote.
+ */
+export function pickStartupPrinter(printers, systemDefault) {
+  const virtual = /(pdf|xps|onenote|fax|send to|microsoft print)/i;
+  if (systemDefault && printers.includes(systemDefault) && !virtual.test(systemDefault)) return systemDefault;
+  return printers.find((name) => !virtual.test(name)) ?? null;
 }
 
 /**
