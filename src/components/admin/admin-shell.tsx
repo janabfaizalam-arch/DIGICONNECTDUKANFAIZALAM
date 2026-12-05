@@ -35,8 +35,10 @@ import {
   getAdminWorkspace,
   isAdminNavActive,
   navigableGroups,
+  pinnedAdminItems,
   workspaceForPath,
   type AdminNavGroup,
+  type AdminNavItem,
 } from "@/lib/admin/nav";
 import { isAuthRoutePath } from "@/lib/auth/auth-routes";
 import { cn } from "@/lib/utils";
@@ -56,6 +58,119 @@ const GROUP_COLLAPSE_KEY = "dcd_admin_nav_groups";
  * they were open, and the group holding the current page opens itself, so
  * arriving from a link never leaves you looking at a collapsed list.
  */
+/**
+ * One row of the nav.
+ *
+ * Extracted so the pinned list and the grouped list are the same thing — the
+ * active bar, the loading spinner and the unread badge included. A pinned
+ * screen that looked subtly different from the same screen in its group would
+ * read as a different screen.
+ */
+function NavItem({
+  item,
+  pathname,
+  collapsed,
+  loadingHref,
+  setLoadingHref,
+  onNavigate,
+  whatsAppUnreadCount,
+}: {
+  item: AdminNavItem;
+  pathname: string;
+  collapsed?: boolean;
+  loadingHref: string | null;
+  setLoadingHref: (href: string | null) => void;
+  onNavigate?: () => void;
+  whatsAppUnreadCount: number;
+}) {
+                const active = isAdminNavActive(pathname, item.href);
+                const Icon = item.icon;
+                const isWhatsAppInbox = item.href === "/admin/whatsapp-inbox";
+                const badgeCount = isWhatsAppInbox && whatsAppUnreadCount > 0 ? whatsAppUnreadCount : null;
+
+                return (
+                  <li key={item.href}>
+                    <Link
+                      href={item.href}
+                      title={collapsed ? `${item.label} — ${item.description}` : undefined}
+                      onClick={() => {
+                        if (!active) setLoadingHref(item.href);
+                        onNavigate?.();
+                      }}
+                      aria-current={active ? "page" : undefined}
+                      className={cn(
+                        "group relative flex items-center gap-2.5 rounded-xl px-2.5 py-2 transition",
+                        collapsed && "justify-center px-0",
+                        active
+                          ? "bg-[var(--dc-sky-soft)] text-[var(--dc-blue-deep)]"
+                          : "text-[var(--dc-ink)] hover:bg-[var(--dc-sky-soft)]",
+                      )}
+                    >
+                      {/* The active marker is a bar, not a colour change:
+                          colour alone is not a signal everybody receives. */}
+                      {active ? (
+                        <span
+                          className="absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-full"
+                          style={{ background: "var(--dc-grad-flame)" }}
+                          aria-hidden="true"
+                        />
+                      ) : null}
+                      <span
+                        className={cn(
+                          "relative flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition",
+                          active
+                            ? "text-white"
+                            : "bg-[var(--dc-ink)]/5 text-[var(--dc-blue-mid)] group-hover:bg-[var(--dc-ink)]/8",
+                        )}
+                        style={active ? { background: "var(--dc-grad-blue)" } : undefined}
+                      >
+                        {loadingHref === item.href ? (
+                          <DigiConnectLoader className="h-3.5 w-3.5" />
+                        ) : (
+                          <Icon className="h-[15px] w-[15px]" aria-hidden="true" />
+                        )}
+                        {collapsed && badgeCount ? (
+                          <span
+                            className="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-emerald-600 px-1 text-[11px] font-bold text-white shadow-xs"
+                            aria-label={`${badgeCount} unread WhatsApp messages`}
+                          >
+                            {badgeCount > 99 ? "99+" : badgeCount}
+                          </span>
+                        ) : null}
+                      </span>
+                      {!collapsed ? (
+                        <span className="flex min-w-0 flex-1 items-center justify-between gap-1.5">
+                          <span
+                            className={cn(
+                              "block truncate text-[13px] leading-tight",
+                              active ? "font-extrabold" : "font-bold",
+                            )}
+                          >
+                            {item.label}
+                          </span>
+                          {badgeCount ? (
+                            <span
+                              className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-emerald-600 px-1.5 text-[11px] font-bold text-white shadow-xs shrink-0"
+                              aria-label={`${badgeCount} unread WhatsApp messages`}
+                            >
+                              {badgeCount > 99 ? "99+" : badgeCount}
+                            </span>
+                          ) : null}
+                        </span>
+                      ) : null}
+                      {!collapsed && item.emphasis && !badgeCount ? (
+                        <span
+                          className="h-1.5 w-1.5 shrink-0 rounded-full"
+                          style={{ background: "var(--dc-grad-flame)" }}
+                          aria-hidden="true"
+                        />
+                      ) : null}
+                    </Link>
+                  </li>
+                );
+
+}
+
 function AdminNav({
   groups,
   collapsed,
@@ -68,6 +183,7 @@ function AdminNav({
   whatsAppUnreadCount?: number;
 }) {
   const pathname = usePathname() || "/admin";
+  const pinned = useMemo(() => pinnedAdminItems(), []);
   const [loadingHref, setLoadingHref] = useState<string | null>(null);
   const [groupOpen, setGroupOpen] = useState<Record<string, boolean>>({});
 
@@ -118,6 +234,40 @@ function AdminNav({
 
   return (
     <nav className="space-y-1 px-1" aria-label="Admin sections">
+      {/*
+        The six screens this shop opens every day, above everything.
+
+        They sit in five different groups and two different workspaces — DC
+        Partners is on the partner side — so reaching them daily meant opening
+        five groups, or switching workspace for the sixth. They are the same
+        NavItem as in their groups, so nothing here is a second version of a
+        screen; it is the same row, reachable without hunting.
+      */}
+      {pinned.length ? (
+        <div className="pb-1">
+          {!collapsed ? (
+            <p className="px-2.5 pb-1 text-[11px] font-bold uppercase tracking-[0.14em] text-ds-text-muted">
+              Daily
+            </p>
+          ) : null}
+          <ul className="space-y-0.5">
+            {pinned.map((item) => (
+              <NavItem
+                key={`pinned-${item.href}`}
+                item={item}
+                pathname={pathname}
+                collapsed={collapsed}
+                loadingHref={loadingHref}
+                setLoadingHref={setLoadingHref}
+                onNavigate={onNavigate}
+                whatsAppUnreadCount={whatsAppUnreadCount}
+              />
+            ))}
+          </ul>
+          <div className="mx-2.5 mt-1.5 h-px bg-ds-border" aria-hidden="true" />
+        </div>
+      ) : null}
+
       {groups.map((group) => {
         const open = collapsed ? true : Boolean(groupOpen[group.id] ?? !group.defaultCollapsed);
         const groupHasActive = group.items.some((item) => isAdminNavActive(pathname, item.href));
@@ -156,93 +306,18 @@ function AdminNav({
 
             {open ? (
               <ul className="space-y-0.5">
-                {group.items.map((item) => {
-                  const active = isAdminNavActive(pathname, item.href);
-                  const Icon = item.icon;
-                  const isWhatsAppInbox = item.href === "/admin/whatsapp-inbox";
-                  const badgeCount = isWhatsAppInbox && whatsAppUnreadCount > 0 ? whatsAppUnreadCount : null;
-
-                  return (
-                    <li key={item.href}>
-                      <Link
-                        href={item.href}
-                        title={collapsed ? `${item.label} — ${item.description}` : undefined}
-                        onClick={() => {
-                          if (!active) setLoadingHref(item.href);
-                          onNavigate?.();
-                        }}
-                        aria-current={active ? "page" : undefined}
-                        className={cn(
-                          "group relative flex items-center gap-2.5 rounded-xl px-2.5 py-2 transition",
-                          collapsed && "justify-center px-0",
-                          active
-                            ? "bg-[var(--dc-sky-soft)] text-[var(--dc-blue-deep)]"
-                            : "text-[var(--dc-ink)] hover:bg-[var(--dc-sky-soft)]",
-                        )}
-                      >
-                        {/* The active marker is a bar, not a colour change:
-                            colour alone is not a signal everybody receives. */}
-                        {active ? (
-                          <span
-                            className="absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-full"
-                            style={{ background: "var(--dc-grad-flame)" }}
-                            aria-hidden="true"
-                          />
-                        ) : null}
-                        <span
-                          className={cn(
-                            "relative flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition",
-                            active
-                              ? "text-white"
-                              : "bg-[var(--dc-ink)]/5 text-[var(--dc-blue-mid)] group-hover:bg-[var(--dc-ink)]/8",
-                          )}
-                          style={active ? { background: "var(--dc-grad-blue)" } : undefined}
-                        >
-                          {loadingHref === item.href ? (
-                            <DigiConnectLoader className="h-3.5 w-3.5" />
-                          ) : (
-                            <Icon className="h-[15px] w-[15px]" aria-hidden="true" />
-                          )}
-                          {collapsed && badgeCount ? (
-                            <span
-                              className="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-emerald-600 px-1 text-[11px] font-bold text-white shadow-xs"
-                              aria-label={`${badgeCount} unread WhatsApp messages`}
-                            >
-                              {badgeCount > 99 ? "99+" : badgeCount}
-                            </span>
-                          ) : null}
-                        </span>
-                        {!collapsed ? (
-                          <span className="flex min-w-0 flex-1 items-center justify-between gap-1.5">
-                            <span
-                              className={cn(
-                                "block truncate text-[13px] leading-tight",
-                                active ? "font-extrabold" : "font-bold",
-                              )}
-                            >
-                              {item.label}
-                            </span>
-                            {badgeCount ? (
-                              <span
-                                className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-emerald-600 px-1.5 text-[11px] font-bold text-white shadow-xs shrink-0"
-                                aria-label={`${badgeCount} unread WhatsApp messages`}
-                              >
-                                {badgeCount > 99 ? "99+" : badgeCount}
-                              </span>
-                            ) : null}
-                          </span>
-                        ) : null}
-                        {!collapsed && item.emphasis && !badgeCount ? (
-                          <span
-                            className="h-1.5 w-1.5 shrink-0 rounded-full"
-                            style={{ background: "var(--dc-grad-flame)" }}
-                            aria-hidden="true"
-                          />
-                        ) : null}
-                      </Link>
-                    </li>
-                  );
-                })}
+                {group.items.map((item) => (
+                  <NavItem
+                    key={item.href}
+                    item={item}
+                    pathname={pathname}
+                    collapsed={collapsed}
+                    loadingHref={loadingHref}
+                    setLoadingHref={setLoadingHref}
+                    onNavigate={onNavigate}
+                    whatsAppUnreadCount={whatsAppUnreadCount}
+                  />
+                ))}
               </ul>
             ) : null}
           </div>
