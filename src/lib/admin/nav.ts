@@ -766,6 +766,40 @@ export function getAdminWorkspace(id: AdminWorkspaceId): AdminWorkspace {
 }
 
 /** Every nav item across both workspaces, finished or not. */
+/**
+ * The screens this shop opens every day, in the order its owner named them.
+ *
+ * Asked which six he opens daily, the answer was: dashboard, applications,
+ * customers, DC partners, payments, WhatsApp inbox. Those six sit in FIVE
+ * different groups and TWO different workspaces — DC Partners is on the
+ * partner side, everything else on the customer side.
+ *
+ * So the daily cost of the nav was five groups to open, or a workspace switch
+ * to reach the sixth. That is what this fixes: they are pinned above
+ * everything, in both workspaces, so the switcher is for browsing the other
+ * fifty-six screens rather than something you touch before you have started
+ * work.
+ *
+ * This is a list of hrefs rather than duplicated items on purpose — the label,
+ * icon and description still come from the one definition below, so a screen
+ * renamed there is renamed here, and a typo fails a test instead of silently
+ * pinning nothing.
+ */
+export const ADMIN_PINNED_ROUTES = [
+  "/admin",
+  "/admin/applications",
+  "/admin/customers",
+  "/admin/agency-partners",
+  "/admin/payments",
+  "/admin/whatsapp-inbox",
+] as const;
+
+/** The pinned screens, resolved against the nav, in the order above. */
+export function pinnedAdminItems(): AdminNavItem[] {
+  const byHref = new Map(flattenAdminNav().map((item) => [item.href, item]));
+  return ADMIN_PINNED_ROUTES.map((href) => byHref.get(href)).filter(Boolean) as AdminNavItem[];
+}
+
 export function flattenAdminNav(): AdminNavItem[] {
   return ADMIN_WORKSPACES.flatMap((workspace) =>
     workspace.groups.flatMap((group) => group.items),
