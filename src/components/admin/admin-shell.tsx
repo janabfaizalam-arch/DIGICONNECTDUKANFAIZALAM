@@ -317,7 +317,17 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   return (
     <div
       data-admin-chrome
-      className="dc-ambient relative min-h-screen overflow-x-hidden bg-[var(--dc-sky-soft)] font-sans text-[var(--dc-ink)] antialiased"
+      /*
+        `overflow-x-clip`, not `overflow-x-hidden`. `hidden` makes this element
+        a scroll container, and a scroll container is what `position: sticky`
+        sticks to — so the sidebar below scrolled away with the page and left
+        its footer floating mid-air. `clip` clips identically and creates no
+        scroll container. Measured both in Chromium before changing it.
+
+        The decorative orbs are clipped by `.dc-ambient-layer`, which has its
+        own `overflow: hidden`, so nothing here depends on this for them.
+      */
+      className="dc-ambient relative min-h-screen overflow-x-clip bg-[var(--dc-sky-soft)] font-sans text-[var(--dc-ink)] antialiased"
     >
       <div className="dc-ambient-layer" aria-hidden="true">
         <div className="dc-orb dc-orb-blue -left-[18%] -top-[22%] h-[30rem] w-[30rem] opacity-30" />
@@ -368,13 +378,20 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
               <ExternalLink className="h-4 w-4 shrink-0" aria-hidden="true" />
               {collapsed ? null : "View website"}
             </Link>
-            {/* The ramp is painted, not inherited: the label is white, and a
-                white label on the default surface is an invisible button. */}
+            {/*
+              A quiet row, like the one above it.
+
+              This was a full-width navy slab with a drop shadow — the largest,
+              darkest, highest-contrast element on the entire panel, given to
+              the least-used action in the product. On a scrolled sidebar it
+              was also the only thing left on screen. Signing out is not the
+              thing you came here to do.
+            */}
             <LogoutButton
               portal="admin"
               className={cn(
-                "h-10 w-full justify-center rounded-xl border-0 bg-[var(--dc-blue-deep)] text-[13px] font-bold text-white shadow-[0_10px_22px_-14px_rgba(0,29,95,0.9)] hover:bg-[var(--dc-blue-mid)]",
-                collapsed && "px-0",
+                "h-9 w-full justify-start gap-2 rounded-xl border-0 bg-transparent px-2.5 text-[12.5px] font-bold text-ds-text-muted shadow-none hover:bg-ds-danger-soft hover:text-ds-danger",
+                collapsed && "justify-center px-0",
               )}
             />
           </div>
@@ -444,7 +461,8 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         </AnimatePresence>
 
         {/* Content */}
-        <div className="flex min-w-0 flex-1 flex-col overflow-x-hidden">
+        {/* clip, not hidden — the header below is sticky; see the note above. */}
+        <div className="flex min-w-0 flex-1 flex-col overflow-x-clip">
           <header className="sticky top-0 z-40 border-b border-[var(--dc-ink)]/8 bg-white/80 px-3.5 py-2.5 backdrop-blur-xl lg:px-6 lg:py-3">
             <div className="flex min-w-0 items-center gap-2 sm:gap-3">
               <button
@@ -483,7 +501,12 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
             ) : null}
           </header>
 
-          <main className="min-w-0 flex-1 overflow-x-hidden px-3.5 py-4 md:px-6 md:py-6">{children}</main>
+          {/*
+            clip, not hidden. Every page rendered here is a descendant, so this
+            decided whether any of their sticky elements could stick — the
+            dashboard's own header among them. It could not.
+          */}
+          <main className="min-w-0 flex-1 overflow-x-clip px-3.5 py-4 md:px-6 md:py-6">{children}</main>
         </div>
       </div>
     </div>

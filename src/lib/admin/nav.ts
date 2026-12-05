@@ -163,6 +163,7 @@ const CUSTOMER_GROUPS: AdminNavGroup[] = [
     label: "WhatsApp",
     blurb: "Every WhatsApp conversation, template and send, in one place.",
     icon: MessagesSquare,
+    defaultCollapsed: true,
     items: [
       {
         href: "/admin/whatsapp-inbox",
@@ -202,6 +203,7 @@ const CUSTOMER_GROUPS: AdminNavGroup[] = [
     label: "Customers",
     blurb: "Everyone who has walked in or signed up.",
     icon: UsersRound,
+    defaultCollapsed: true,
     items: [
       {
         href: "/admin/customers",
@@ -231,6 +233,7 @@ const CUSTOMER_GROUPS: AdminNavGroup[] = [
     label: "Leads & Sales",
     blurb: "People who asked but have not yet paid.",
     icon: TrendingUp,
+    defaultCollapsed: true,
     items: [
       {
         href: "/admin/leads",
@@ -258,6 +261,7 @@ const CUSTOMER_GROUPS: AdminNavGroup[] = [
     label: "Work in progress",
     blurb: "Everything currently being filed.",
     icon: ClipboardList,
+    defaultCollapsed: true,
     items: [
       {
         href: "/admin/applications",
@@ -292,6 +296,7 @@ const CUSTOMER_GROUPS: AdminNavGroup[] = [
     label: "Services",
     blurb: "What you sell, what it costs, and what you ask for it.",
     icon: ListChecks,
+    defaultCollapsed: true,
     items: [
       {
         href: ADMIN_SERVICES_ROUTE,
@@ -319,6 +324,7 @@ const CUSTOMER_GROUPS: AdminNavGroup[] = [
     label: "Website",
     blurb: "Everything a visitor sees on rnos.in, editable here.",
     icon: Globe,
+    defaultCollapsed: true,
     items: [
       {
         href: ADMIN_HOMEPAGE_CMS_ROUTE,
@@ -401,6 +407,7 @@ const CUSTOMER_GROUPS: AdminNavGroup[] = [
     label: "Money",
     blurb: "What came in, what is owed, and what was discounted.",
     icon: WalletCards,
+    defaultCollapsed: true,
     items: [
       {
         href: "/admin/payments",
@@ -457,6 +464,7 @@ const CUSTOMER_GROUPS: AdminNavGroup[] = [
     label: "Messages",
     blurb: "What the system sends, and whether it arrived.",
     icon: MessageSquare,
+    defaultCollapsed: true,
     items: [
       {
         href: "/admin/renewals",
@@ -594,6 +602,7 @@ const PARTNER_GROUPS: AdminNavGroup[] = [
     label: "DC Partners",
     blurb: "The people selling on your behalf.",
     icon: UserCheck,
+    defaultCollapsed: true,
     items: [
       {
         href: ADMIN_DIGI_PARTNERS_ROUTE,
@@ -636,6 +645,7 @@ const PARTNER_GROUPS: AdminNavGroup[] = [
     label: "Commissions & Payouts",
     blurb: "What partners earn and how it reaches them.",
     icon: Percent,
+    defaultCollapsed: true,
     items: [
       {
         href: "/admin/commission-rules",
@@ -668,6 +678,7 @@ const PARTNER_GROUPS: AdminNavGroup[] = [
     label: "Network",
     blurb: "Where your people are.",
     icon: Building2,
+    defaultCollapsed: true,
     items: [
       {
         href: "/admin/branches",
