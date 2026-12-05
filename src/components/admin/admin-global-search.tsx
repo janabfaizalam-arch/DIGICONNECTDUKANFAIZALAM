@@ -2,18 +2,33 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { LoaderCircle, Search, X } from "lucide-react";
-import { useEffect, useId, useRef, useState, useTransition } from "react";
+import { CornerDownLeft, LoaderCircle, Search, X } from "lucide-react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useTransition } from "react";
 
+import { searchScreens } from "@/lib/admin/screen-search";
 import { cn } from "@/lib/utils";
 
 type SearchResult = { id: string; title: string; subtitle: string; href: string };
 type SearchGroup = { type: string; label: string; results: SearchResult[] };
 
+/**
+ * One box for both questions: which record, and which screen.
+ *
+ * It used to answer only the first. It searched applications, customers,
+ * partners, payments and invoices and knew nothing about the 62 screens, so
+ * typing what you wanted to DO returned records that happened to contain the
+ * word, or nothing at all. With 97 routes in this panel, finding beats
+ * browsing — and there was no way to find a screen.
+ *
+ * Screens are resolved in the browser from the nav, so they appear on the
+ * first keystroke while the record search is still in flight. They are listed
+ * first for the same reason: an answer you already have beats one you are
+ * waiting for.
+ */
 export function AdminGlobalSearch({
   className,
   autoFocus,
-  placeholder = "Search applications, customers, partners…",
+  placeholder = "Search screens, applications, customers…",
 }: {
   className?: string;
   autoFocus?: boolean;
@@ -31,6 +46,9 @@ export function AdminGlobalSearch({
   const inputRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
 
+  /* No network call, so this is ready before the first response arrives. */
+  const screens = useMemo(() => (query.trim().length >= 2 ? searchScreens(query) : []), [query]);
+
   useEffect(() => {
     if (autoFocus) inputRef.current?.focus();
   }, [autoFocus]);
@@ -41,6 +59,29 @@ export function AdminGlobalSearch({
     }
     document.addEventListener("mousedown", onDocClick);
     return () => document.removeEventListener("mousedown", onDocClick);
+  }, []);
+
+  /*
+    Ctrl/Cmd+K from anywhere, and Escape to leave. The panel has 97 screens
+    and the search sits in a header that scrolls; reaching for it with the
+    mouse every time is the difference between a search people use and one
+    they forget is there.
+  */
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        inputRef.current?.focus();
+        inputRef.current?.select();
+        return;
+      }
+      if (event.key === "Escape" && document.activeElement === inputRef.current) {
+        setOpen(false);
+        inputRef.current?.blur();
+      }
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
   }, []);
 
   useEffect(() => {
@@ -79,14 +120,19 @@ export function AdminGlobalSearch({
     return () => window.clearTimeout(handle);
   }, [query]);
 
-  const total = groups.reduce((n, g) => n + g.results.length, 0);
+  const close = useCallback(() => setOpen(false), []);
+  const records = groups.reduce((n, g) => n + g.results.length, 0);
+  const total = records + screens.length;
 
   return (
     <div ref={rootRef} className={cn("relative w-full max-w-md", className)}>
       <label htmlFor={inputId} className="sr-only">
-        Search CRM
+        Search screens and records
       </label>
-      <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" aria-hidden />
+      <Search
+        className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ds-text-muted"
+        aria-hidden
+      />
       <input
         ref={inputRef}
         id={inputId}
@@ -94,14 +140,14 @@ export function AdminGlobalSearch({
         onChange={(e) => setQuery(e.target.value)}
         onFocus={() => query.trim().length >= 2 && setOpen(true)}
         placeholder={placeholder}
-        className="h-10 w-full truncate rounded-full border border-slate-200 bg-slate-50 pl-9 pr-9 text-xs font-medium text-slate-700 outline-none transition placeholder:truncate focus:border-blue-300 focus:bg-white focus:ring-2 focus:ring-blue-100"
+        className="h-10 w-full truncate rounded-full bg-ds-surface-sunken pl-9 pr-16 text-xs font-medium text-ds-text-secondary outline-none ring-1 ring-ds-border transition placeholder:truncate focus:bg-ds-surface focus:ring-2 focus:ring-ds-primary"
         autoComplete="off"
       />
       {query ? (
         <button
           type="button"
           aria-label="Clear search"
-          className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+          className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-ds-text-muted hover:bg-ds-surface-sunken hover:text-ds-text-primary"
           onClick={() => {
             setQuery("");
             setGroups([]);
@@ -110,44 +156,91 @@ export function AdminGlobalSearch({
         >
           <X className="h-3.5 w-3.5" />
         </button>
-      ) : null}
+      ) : (
+        // Only when the box is empty, so it never covers what is being typed.
+        <kbd
+          aria-hidden
+          className="pointer-events-none absolute right-3 top-1/2 hidden -translate-y-1/2 rounded bg-ds-surface px-1.5 py-0.5 text-[10px] font-bold text-ds-text-muted ring-1 ring-ds-border sm:block"
+        >
+          ⌘K
+        </kbd>
+      )}
 
       {open && query.trim().length >= 2 ? (
-        <div className="absolute left-0 right-0 top-[calc(100%+0.4rem)] z-50 max-h-[min(28rem,70vh)] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-2 shadow-xl">
-          {loading ? (
-            <div className="flex items-center gap-2 px-3 py-4 text-xs font-semibold text-slate-500">
-              <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> Searching…
-            </div>
-          ) : error ? (
-            <p className="px-3 py-4 text-xs font-semibold text-rose-600">{error}</p>
-          ) : total === 0 ? (
-            <p className="px-3 py-4 text-xs font-semibold text-slate-500">No matches for “{query.trim()}”.</p>
-          ) : (
-            <div className="space-y-2">
-              {groups.map((group) => (
+        <div className="absolute left-0 right-0 top-[calc(100%+0.4rem)] z-50 max-h-[min(28rem,70vh)] overflow-y-auto rounded-2xl bg-ds-surface p-2 ring-1 ring-ds-border shadow-ds-lg">
+          <div className="space-y-2">
+            {screens.length ? (
+              <div>
+                <p className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-ds-text-muted">
+                  Screens
+                </p>
+                <ul className="space-y-0.5">
+                  {screens.map((screen) => (
+                    <li key={screen.href}>
+                      <Link
+                        href={screen.href}
+                        className="group flex items-center gap-2 rounded-xl px-3 py-2 hover:bg-ds-surface-sunken"
+                        onClick={() => {
+                          close();
+                          startTransition(() => router.push(screen.href));
+                        }}
+                      >
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-xs font-bold text-ds-text-primary">
+                            {screen.label}
+                          </span>
+                          <span className="block truncate text-[11px] text-ds-text-muted">
+                            {screen.description}
+                          </span>
+                        </span>
+                        <CornerDownLeft
+                          className="h-3 w-3 shrink-0 text-ds-text-muted opacity-0 transition group-hover:opacity-100"
+                          aria-hidden
+                        />
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+
+            {loading ? (
+              <div className="flex items-center gap-2 px-3 py-4 text-xs font-semibold text-ds-text-muted">
+                <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> Searching records…
+              </div>
+            ) : error ? (
+              <p className="px-3 py-4 text-xs font-semibold text-ds-danger">{error}</p>
+            ) : total === 0 ? (
+              <p className="px-3 py-4 text-xs font-semibold text-ds-text-muted">
+                No matches for “{query.trim()}”.
+              </p>
+            ) : (
+              groups.map((group) => (
                 <div key={group.type}>
-                  <p className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">{group.label}</p>
+                  <p className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-ds-text-muted">
+                    {group.label}
+                  </p>
                   <ul className="space-y-0.5">
                     {group.results.map((item) => (
                       <li key={`${group.type}-${item.id}`}>
                         <Link
                           href={item.href}
-                          className="block rounded-xl px-3 py-2 hover:bg-slate-50"
+                          className="block rounded-xl px-3 py-2 hover:bg-ds-surface-sunken"
                           onClick={() => {
-                            setOpen(false);
+                            close();
                             startTransition(() => router.push(item.href));
                           }}
                         >
-                          <p className="truncate text-xs font-bold text-slate-900">{item.title}</p>
-                          <p className="truncate text-[11px] text-slate-500">{item.subtitle}</p>
+                          <p className="truncate text-xs font-bold text-ds-text-primary">{item.title}</p>
+                          <p className="truncate text-[11px] text-ds-text-muted">{item.subtitle}</p>
                         </Link>
                       </li>
                     ))}
                   </ul>
                 </div>
-              ))}
-            </div>
-          )}
+              ))
+            )}
+          </div>
         </div>
       ) : null}
     </div>
