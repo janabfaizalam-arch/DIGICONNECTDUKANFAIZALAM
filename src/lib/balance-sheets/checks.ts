@@ -73,6 +73,7 @@ export const FIELD_LABELS: Record<FieldKey, string> = {
   "actual.cashAndBank": "Cash and bank balances",
   "actual.otherCurrentAssets": "Other current assets",
   "actual.termLoan": "Term loan outstanding",
+  "actual.ccLoan": "Bank CC / OD used",
   "actual.unsecuredLoans": "Unsecured loans",
   "actual.creditors": "Sundry creditors",
   "actual.otherCurrentLiabilities": "Other current liabilities",
@@ -86,6 +87,7 @@ export const FIELD_LABELS: Record<FieldKey, string> = {
   "projection.depreciationPct": "Depreciation rate",
   "projection.taxPct": "Income tax",
   "projection.drawingsPerYear": "Drawings per year",
+  "projection.drawingsGrowthPct": "Drawings growth per year",
   "projection.capitalIntroducedYear1": "Own capital introduced, first year",
   "projection.newFixedAssets": "New fixed assets / machinery",
   "projection.newTermLoan": "New term loan",
@@ -93,6 +95,7 @@ export const FIELD_LABELS: Record<FieldKey, string> = {
   "projection.loanTenureYears": "Loan tenure",
   "projection.existingLoanRepaymentPerYear": "Existing loan repaid per year",
   "projection.existingLoanInterestPct": "Existing loan interest",
+  "projection.existingCcLimit": "Existing CC limit",
   "projection.debtorDays": "Debtors (days)",
   "projection.creditorDays": "Creditors (days)",
   "projection.stockDays": "Stock (days)",
@@ -243,7 +246,7 @@ function checkActual({ actualText, statements }: CheckInput, error: Report, warn
     else if (a.tax > pbt) error("actual.tax", `Income tax (${rs(a.tax)}) profit before tax (${rs(pbt)}) se zyada hai.`);
   }
 
-  if (a.interest > 0 && a.termLoan + a.unsecuredLoans <= 0) {
+  if (a.interest > 0 && a.termLoan + a.ccLoan + a.unsecuredLoans <= 0) {
     warn("actual.interest", "Byaaj bhara hai par balance sheet mein koi loan baaki nahi hai. Loan bharein, ya ye figure check karein.");
   } else if (a.termLoan > 0 && a.interest <= 0) {
     warn("actual.interest", `${rs(a.termLoan)} ka term loan baaki hai par saal ka koi byaaj nahi bhara.`);
@@ -266,7 +269,7 @@ function checkActual({ actualText, statements }: CheckInput, error: Report, warn
     );
   }
 
-  const bsFilled = a.fixedAssets + a.debtors + a.cashAndBank + a.creditors + a.termLoan > 0;
+  const bsFilled = a.fixedAssets + a.debtors + a.cashAndBank + a.creditors + a.termLoan + a.ccLoan > 0;
   if (bsFilled && a.openingCapital <= 0 && a.capitalIntroduced <= 0) {
     warn("actual.openingCapital", "Koi capital nahi bhari. Pichhle saal ki balance sheet se saal ki shuruat ki capital bharein.");
   }

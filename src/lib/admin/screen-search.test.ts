@@ -55,7 +55,7 @@ describe("words people actually use", () => {
   it("prefers the screen that does the work over the one that reports on it", () => {
     // "dpr" is a prefix of "DPR Analytics" but an exact alias of Project
     // Reports, which is where a DPR is actually made.
-    expect(labelsFor("dpr")[0]).toBe("Project Reports (DPR)");
+    expect(labelsFor("dpr")[0]).toBe("DPR");
   });
 
   it("sends whatsapp to the inbox, the screen used every day", () => {

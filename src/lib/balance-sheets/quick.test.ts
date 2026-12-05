@@ -40,7 +40,8 @@ describe("quick balance sheet", () => {
     expect(actual.pl.sales).toBe(2500000);
     expect(actual.pl.profitBeforeTax).toBe(210000);
     for (const [key, value] of Object.entries(result.actual)) expect(value, key).toBeGreaterThanOrEqual(0);
-    expect(statements.periods.filter((p) => p.kind === "projected")).toHaveLength(5);
+    // As the CA's file has it: the closed year, the estimated year and one projected year.
+    expect(statements.periods.filter((p) => p.kind === "projected")).toHaveLength(2);
     for (const p of statements.periods) expect(Math.abs(p.bs.difference), p.label).toBeLessThanOrEqual(1);
   });
 
@@ -48,6 +49,22 @@ describe("quick balance sheet", () => {
     const { result, statements } = statementsFor({ ...base, closingStock: 400000, cashAndBank: 60000, fixedAssets: 300000, loanOutstanding: 150000 });
     expect(result.actual).toMatchObject({ closingStock: 400000, cashAndBank: 60000, fixedAssets: 300000, termLoan: 150000 });
     expect(statements.tallies).toBe(true);
+  });
+
+  it("projects over the repayment period when there is a new term loan", () => {
+    const { statements } = statementsFor({ ...base, machineryCost: 300000, tenureYears: 5 });
+    expect(statements.periods.filter((p) => p.kind === "projected")).toHaveLength(5);
+  });
+
+  it("carries the bank CC at its limit and raises drawings each year", () => {
+    const { result, statements } = statementsFor({ ...base, workingCapital: 0, ccOutstanding: 171958, ccLimitExisting: 180000 });
+    expect(result.actual.ccLoan).toBe(171958);
+    const [actual, estimated, projected] = statements.periods;
+    expect(statements.tallies).toBe(true);
+    expect(actual.bs.ccLoan).toBe(171958);
+    expect(estimated.bs.ccLoan).toBe(180000);
+    expect(projected.bs.ccLoan).toBe(180000);
+    expect(projected.bs.drawings).toBeGreaterThan(estimated.bs.drawings);
   });
 
   it("puts the margin on both parts of the new loan", () => {

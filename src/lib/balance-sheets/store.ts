@@ -1,5 +1,6 @@
 import "server-only";
 
+import { EMPTY_SIGNATORY } from "@/lib/balance-sheets/ca-format";
 import { buildStatements, defaultProjection, emptyActual, type Constitution } from "@/lib/balance-sheets/engine";
 import { figuresOf, type BalanceSheetInput } from "@/lib/balance-sheets/schema";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
@@ -32,7 +33,11 @@ export function referenceFor(serial: unknown) {
 }
 
 function rowToRecord(row: Row): BalanceSheetRecord {
-  const figures = (row.figures ?? {}) as { actual?: Partial<BalanceSheetInput["actual"]>; projection?: Partial<BalanceSheetInput["projection"]> };
+  const figures = (row.figures ?? {}) as {
+    actual?: Partial<BalanceSheetInput["actual"]>;
+    projection?: Partial<BalanceSheetInput["projection"]>;
+    signatory?: Partial<NonNullable<BalanceSheetInput["signatory"]>> | null;
+  };
   return {
     id: String(row.id),
     reference: referenceFor(row.serial_no),
@@ -56,6 +61,7 @@ function rowToRecord(row: Row): BalanceSheetRecord {
     hasActual: Boolean(row.has_actual),
     actual: { ...emptyActual(), ...(figures.actual ?? {}) },
     projection: { ...defaultProjection(), ...(figures.projection ?? {}) },
+    signatory: figures.signatory ? { ...EMPTY_SIGNATORY, ...figures.signatory } : null,
     status: row.status === "final" ? "final" : "draft",
     createdAt: String(row.created_at ?? ""),
     updatedAt: String(row.updated_at ?? ""),
@@ -82,7 +88,8 @@ function inputToRow(input: BalanceSheetInput) {
     loan_amount: input.loanAmount,
     base_year: input.baseYear,
     has_actual: input.hasActual,
-    figures: { version: 1, actual: input.actual, projection: input.projection },
+    // The CA's details ride in the same JSON column: no migration for four optional strings.
+    figures: { version: 1, actual: input.actual, projection: input.projection, signatory: input.signatory },
     status: input.status,
   };
 }

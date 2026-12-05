@@ -59,6 +59,8 @@ export type ActualFigures = {
   cashAndBank: number;
   otherCurrentAssets: number;
   termLoan: number;
+  /** Cash credit / overdraft from the bank used at year end. */
+  ccLoan: number;
   unsecuredLoans: number;
   creditors: number;
   otherCurrentLiabilities: number;
@@ -88,6 +90,8 @@ export type ProjectionAssumptions = {
   depreciationPct: number;
   taxPct: number;
   drawingsPerYear: number;
+  /** Drawings rise this much a year, as a family's expenses do. */
+  drawingsGrowthPct: number;
   capitalIntroducedYear1: number;
   newFixedAssets: number;
   newTermLoan: number;
@@ -95,6 +99,11 @@ export type ProjectionAssumptions = {
   loanTenureYears: number;
   existingLoanRepaymentPerYear: number;
   existingLoanInterestPct: number;
+  /**
+   * The CC limit the business already has. A running limit is shown fully
+   * used in every projected year. Null: the balance used at the last year end.
+   */
+  existingCcLimit: number | null;
   debtorDays: number | null;
   creditorDays: number | null;
   stockDays: number | null;
@@ -287,6 +296,7 @@ export function emptyActual(): ActualFigures {
     cashAndBank: 0,
     otherCurrentAssets: 0,
     termLoan: 0,
+    ccLoan: 0,
     unsecuredLoans: 0,
     creditors: 0,
     otherCurrentLiabilities: 0,
@@ -305,6 +315,7 @@ export function defaultProjection(): ProjectionAssumptions {
     depreciationPct: 15,
     taxPct: 0,
     drawingsPerYear: 0,
+    drawingsGrowthPct: 0,
     capitalIntroducedYear1: 0,
     newFixedAssets: 0,
     newTermLoan: 0,
@@ -312,6 +323,7 @@ export function defaultProjection(): ProjectionAssumptions {
     loanTenureYears: 5,
     existingLoanRepaymentPerYear: 0,
     existingLoanInterestPct: 0,
+    existingCcLimit: null,
     debtorDays: null,
     creditorDays: null,
     stockDays: null,
@@ -370,7 +382,7 @@ function actualPeriod(figures: BalanceSheetFigures): Period {
 
   const closingCapital = num(a.openingCapital) + num(a.capitalIntroduced) + netProfit - num(a.drawings);
   const totalLiabilities =
-    closingCapital + num(a.termLoan) + num(a.unsecuredLoans) + num(a.creditors) + num(a.otherCurrentLiabilities);
+    closingCapital + num(a.termLoan) + num(a.ccLoan) + num(a.unsecuredLoans) + num(a.creditors) + num(a.otherCurrentLiabilities);
   const totalAssets =
     num(a.fixedAssets) +
     num(a.investments) +
@@ -387,7 +399,7 @@ function actualPeriod(figures: BalanceSheetFigures): Period {
     closingCapital: round(closingCapital),
     subsidyReserve: 0,
     termLoan: round(num(a.termLoan)),
-    ccLoan: 0,
+    ccLoan: round(num(a.ccLoan)),
     unsecuredLoans: round(num(a.unsecuredLoans)),
     creditors: round(num(a.creditors)),
     otherCurrentLiabilities: round(num(a.otherCurrentLiabilities)),
@@ -486,6 +498,9 @@ type Carry = {
   sales: number;
   existingLoan: number;
   newLoan: number;
+  /** The CC the business already has, carried at its limit. */
+  existingCc: number;
+  drawings: number;
   unsecuredLoans: number;
   investments: number;
   otherCurrentAssets: number;
@@ -508,7 +523,12 @@ function projectedPeriods(figures: BalanceSheetFigures, assumptions: EffectiveAs
   const newLoanInstalment = num(p.loanTenureYears) > 0 ? num(p.newTermLoan) / num(p.loanTenureYears) : num(p.newTermLoan);
 
   const periods: Period[] = [];
-  let carry: Carry = { ...start, newLoan: start.newLoan + num(p.newTermLoan) };
+  let carry: Carry = {
+    ...start,
+    newLoan: start.newLoan + num(p.newTermLoan),
+    existingCc: p.existingCcLimit !== null && Number.isFinite(p.existingCcLimit) ? num(p.existingCcLimit) : start.existingCc,
+    drawings: num(p.drawingsPerYear),
+  };
 
   for (let index = 0; index < years; index += 1) {
     const fyStart = figures.baseYear + 1 + index;
@@ -530,9 +550,11 @@ function projectedPeriods(figures: BalanceSheetFigures, assumptions: EffectiveAs
 
     const newLoanInterest = carry.newLoan * (num(p.loanInterestPct) / 100);
     const termLoanInterest = newLoanInterest + carry.existingLoan * (num(p.existingLoanInterestPct) / 100);
-    const ccLoan = num(p.ccLimit);
-    const ccInterest = ccLoan * (num(p.ccInterestPct) / 100);
-    const interest = termLoanInterest + ccInterest;
+    const newCc = num(p.ccLimit);
+    const ccLoan = carry.existingCc + newCc;
+    const ccInterest = newCc * (num(p.ccInterestPct) / 100);
+    const existingCcInterest = carry.existingCc * (num(p.ccInterestPct) / 100);
+    const interest = termLoanInterest + ccInterest + existingCcInterest;
     // Subvention covers the new facilities only, for the years the scheme says.
     const subventionPct = Math.min(100, Math.max(0, num(p.interestSubventionPct)));
     const interestSubvention =
@@ -548,7 +570,8 @@ function projectedPeriods(figures: BalanceSheetFigures, assumptions: EffectiveAs
     const netProfit = profitBeforeTax - tax;
 
     const capitalIntroduced = index === 0 ? num(p.capitalIntroducedYear1) : 0;
-    const closingCapital = carry.capital + capitalIntroduced + netProfit - num(p.drawingsPerYear);
+    const drawings = index === 0 ? carry.drawings : carry.drawings * (1 + num(p.drawingsGrowthPct) / 100);
+    const closingCapital = carry.capital + capitalIntroduced + netProfit - drawings;
     const newLoan = carry.newLoan - newRepayment;
     const existingLoan = carry.existingLoan - existingRepayment;
     const termLoan = newLoan + existingLoan;
@@ -590,7 +613,7 @@ function projectedPeriods(figures: BalanceSheetFigures, assumptions: EffectiveAs
       openingCapital: round(carry.capital),
       capitalIntroduced: round(capitalIntroduced),
       netProfit: round(netProfit),
-      drawings: round(num(p.drawingsPerYear)),
+      drawings: round(drawings),
       closingCapital: round(closingCapital),
       subsidyReserve: round(subsidy),
       termLoan: round(termLoan),
@@ -631,6 +654,8 @@ function projectedPeriods(figures: BalanceSheetFigures, assumptions: EffectiveAs
       sales,
       existingLoan,
       newLoan,
+      existingCc: carry.existingCc,
+      drawings,
       unsecuredLoans: carry.unsecuredLoans,
       investments: carry.investments,
       otherCurrentAssets: carry.otherCurrentAssets,
@@ -689,6 +714,8 @@ export function buildStatements(figures: BalanceSheetFigures): Statements {
       sales: actual.pl.sales,
       existingLoan: actual.bs.termLoan,
       newLoan: 0,
+      existingCc: actual.bs.ccLoan,
+      drawings: 0,
       unsecuredLoans: actual.bs.unsecuredLoans,
       investments: actual.bs.investments,
       otherCurrentAssets: actual.bs.otherCurrentAssets,
@@ -702,6 +729,8 @@ export function buildStatements(figures: BalanceSheetFigures): Statements {
       sales: 0,
       existingLoan: 0,
       newLoan: 0,
+      existingCc: 0,
+      drawings: 0,
       unsecuredLoans: 0,
       investments: 0,
       otherCurrentAssets: 0,
