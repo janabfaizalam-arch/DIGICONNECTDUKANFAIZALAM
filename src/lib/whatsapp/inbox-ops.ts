@@ -1,6 +1,7 @@
 import "server-only";
 
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
+import { readAdSource, type AdSource } from "@/lib/whatsapp/ad-source";
 import { checkServiceWindow, type ServiceWindowStatus } from "@/lib/whatsapp/inbox-send";
 
 export type InboxFilter = "all" | "unread" | "open" | "pending" | "resolved" | "archived" | "mine";
@@ -17,6 +18,8 @@ export type InboxConversationSummary = {
   status: "open" | "pending" | "resolved" | "archived";
   assignedTo: string | null;
   assignedStaffName?: string | null;
+  /** Set when the chat started from a Click-to-WhatsApp ad. */
+  adSource?: AdSource | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -38,6 +41,11 @@ export type InboxMessageItem = {
   timestamp: string;
   rawMetadata: Record<string, unknown> | null;
 };
+
+function adSourceOf(metadata: unknown): AdSource | null {
+  if (!metadata || typeof metadata !== "object") return null;
+  return readAdSource((metadata as Record<string, unknown>).ad_source);
+}
 
 export async function listInboxConversations(options: {
   filter?: InboxFilter | string | null;
@@ -131,6 +139,7 @@ export async function listInboxConversations(options: {
       unreadCount: Number(r.unread_count ?? 0),
       status: (r.status as InboxConversationSummary["status"]) || "open",
       assignedTo: r.assigned_to ? String(r.assigned_to) : null,
+      adSource: adSourceOf(r.metadata),
       createdAt: String(r.created_at ?? ""),
       updatedAt: String(r.updated_at ?? ""),
     }));
@@ -226,6 +235,7 @@ export async function getInboxConversation(conversationId: string): Promise<{
       status: (conv.status as InboxConversationSummary["status"]) || "open",
       assignedTo: conv.assigned_to ? String(conv.assigned_to) : null,
       metadata: (conv.metadata && typeof conv.metadata === "object" ? conv.metadata : {}) as Record<string, unknown>,
+      adSource: adSourceOf(conv.metadata),
       customer: customerData,
       serviceWindow,
       createdAt: String(conv.created_at),
@@ -348,6 +358,7 @@ export async function updateInboxConversation(
       lastMessageAt: String(updated.last_message_at ?? updated.created_at),
       unreadCount: Number(updated.unread_count ?? 0),
       status: updated.status as InboxConversationSummary["status"],
+      adSource: adSourceOf(updated.metadata),
       assignedTo: updated.assigned_to ? String(updated.assigned_to) : null,
       createdAt: String(updated.created_at),
       updatedAt: String(updated.updated_at),

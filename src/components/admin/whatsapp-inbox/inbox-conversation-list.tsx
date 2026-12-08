@@ -226,6 +226,14 @@ export function InboxConversationList({
                     <span className="text-[11px] text-slate-500 font-mono">
                       +91 {conv.phoneNumber.slice(-10)}
                     </span>
+                    {conv.adSource && (
+                      <span
+                        className="truncate rounded bg-fuchsia-100 px-1 text-[10px] font-semibold text-fuchsia-800"
+                        title={`Ad se aaya: ${conv.adSource.adName}`}
+                      >
+                        📢 Ad: {conv.adSource.adName}
+                      </span>
+                    )}
                     {conv.status !== "open" && (
                       <span
                         className={cn(

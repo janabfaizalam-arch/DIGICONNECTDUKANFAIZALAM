@@ -225,6 +225,30 @@ export async function recordInboundInboxMessage(
     }
   }
 
+  // 2b. Chat started from a Click-to-WhatsApp ad: remember which ad on the
+  // conversation, so the inbox list and header can show it. The latest ad wins.
+  if (message.referral && conversationId) {
+    try {
+      const { data: convMeta } = await supabase
+        .from("whatsapp_conversations")
+        .select("metadata")
+        .eq("id", conversationId)
+        .maybeSingle();
+      const currentMeta = (convMeta?.metadata && typeof convMeta.metadata === "object"
+        ? convMeta.metadata
+        : {}) as Record<string, unknown>;
+      await supabase
+        .from("whatsapp_conversations")
+        .update({ metadata: { ...currentMeta, ad_source: { ...message.referral, received_at: receivedAt } } })
+        .eq("id", conversationId);
+    } catch (err) {
+      // Non-fatal: the message itself still carries the referral.
+      console.error("[inbox-storage] Failed to save ad source on conversation", {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
   // 3. Process WhatsApp Flow (nfm_reply) if present
   let flowSubmitted = false;
   let flowData: Record<string, unknown> | null = null;
