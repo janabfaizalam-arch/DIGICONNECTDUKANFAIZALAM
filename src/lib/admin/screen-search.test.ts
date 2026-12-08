@@ -58,8 +58,16 @@ describe("words people actually use", () => {
     expect(labelsFor("dpr")[0]).toBe("DPR");
   });
 
-  it("sends whatsapp to the inbox, the screen used every day", () => {
-    expect(labelsFor("whatsapp")[0]).toBe("Inbox");
+  it("sends whatsapp to the workspace, the screen used every day", () => {
+    // It said "Inbox" when the inbox was its own screen. The inbox is the
+    // workspace's first pane now, so this one door is where chats, broadcast,
+    // outbox and templates all are.
+    expect(labelsFor("whatsapp")[0]).toBe("Open WhatsApp");
+  });
+
+  it("sends broadcast and outbox to the same door", () => {
+    expect(labelsFor("broadcast")[0]).toBe("Open WhatsApp");
+    expect(labelsFor("outbox")[0]).toBe("Open WhatsApp");
   });
 });
 

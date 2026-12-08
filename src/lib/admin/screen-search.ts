@@ -60,8 +60,26 @@ const ALIASES: Record<string, readonly string[]> = {
   "/admin/offline-invoices": ["bill", "invoice", "receipt", "cash bill"],
   "/admin/diagnostics/otp": ["otp", "code nahi aaya", "sms", "verification"],
   "/admin/diagnostics/payments": ["payment stuck", "order stuck", "gateway"],
-  "/admin/whatsapp": ["sender", "number", "waba", "whatsapp setup", "phone number"],
-  "/admin/whatsapp-inbox": ["whatsapp", "chat", "message", "reply", "customer message"],
+  // One screen, so one entry — searching "broadcast" or "outbox" should land
+  // on the workspace that holds them rather than on a redirect.
+  "/admin/whatsapp": [
+    "whatsapp",
+    "chat",
+    "message",
+    "reply",
+    "customer message",
+    "inbox",
+    "broadcast",
+    "outbox",
+    "template",
+    // The health pane's words, which used to be this route's whole entry
+    // back when /admin/whatsapp was the health report.
+    "sender",
+    "number",
+    "waba",
+    "whatsapp setup",
+    "phone number",
+  ],
   "/admin/customers": ["walk-in", "walkin", "naya customer", "new customer", "pin"],
   "/admin/applications": ["filing", "status", "assign", "agent", "unassigned"],
   "/admin/project-reports": ["dpr", "project report", "pmfme", "dscr", "bank report"],

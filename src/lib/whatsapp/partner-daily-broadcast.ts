@@ -5,6 +5,7 @@ import { isValidLeadMobile, normalizeLeadMobile } from "@/lib/crm/leads-core";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { consentScopesFor } from "@/lib/whatsapp/broadcast-core";
 import { loadMetaConfig } from "@/lib/whatsapp/meta-cloud";
+import { partnerGreetingName } from "@/lib/whatsapp/partner-greeting-template";
 import { listAllTemplates } from "@/lib/whatsapp/template-admin";
 
 /**
@@ -54,6 +55,8 @@ export type PartnerDailyOutcome =
       suppressed: number;
       optedOut: number;
       unreachable: number;
+      /** Had no name on file, so would have been greeted "Hello" and a gap. */
+      unnamed: number;
       failed: number;
     }
   | { ok: false; error: string; code: string };
@@ -67,6 +70,66 @@ export type PartnerDailyOutcome =
  */
 export function istDay(now: Date = new Date()): string {
   return new Date(now.getTime() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+/** One partner, ready to be messaged. */
+export type Recipient = { local: string; name: string };
+
+export type PartnerAudience = {
+  recipients: Recipient[];
+  /** Active partners the query returned, before any were set aside. */
+  partners: number;
+  /** No WhatsApp number and no mobile. */
+  unreachable: number;
+  /** A second record for a number already in the list. */
+  duplicates: number;
+  /** No name on file, so the greeting would open "Hello" and a gap. */
+  unnamed: number;
+};
+
+/**
+ * Every active partner who can actually be sent a greeting.
+ *
+ * Shared by the 9am run and by the Broadcast panel's "All DC Partners"
+ * audience, so the count the operator is shown before pressing send is
+ * produced by the same code that decides who the scheduled run reaches. Two
+ * implementations of "who is a partner" would drift, and the difference would
+ * only ever show up as somebody not receiving something.
+ */
+export function selectPartnerAudience(
+  partners: Array<{ full_name?: unknown; mobile?: unknown; whatsapp?: unknown }>,
+): PartnerAudience {
+  const recipients: Recipient[] = [];
+  const seen = new Set<string>();
+  let unreachable = 0;
+  let duplicates = 0;
+  let unnamed = 0;
+
+  for (const partner of partners) {
+    const local = partnerDestination(partner);
+    if (!local) {
+      unreachable += 1;
+      continue;
+    }
+    // Two partner records sharing a number is one person, messaged once.
+    if (seen.has(local)) {
+      duplicates += 1;
+      continue;
+    }
+    seen.add(local);
+
+    // The greeting opens "Hello {{1}}". A partner with no name on file would
+    // receive "Hello" and a gap, every morning, so they are reported instead.
+    const name = partnerGreetingName(partner.full_name);
+    if (!name) {
+      unnamed += 1;
+      continue;
+    }
+
+    recipients.push({ local, name });
+  }
+
+  return { recipients, partners: partners.length, unreachable, duplicates, unnamed };
 }
 
 /** A partner is reached on their WhatsApp number, or their mobile if that is all there is. */
@@ -142,27 +205,17 @@ export async function runPartnerDailyBroadcast(options?: {
 
   const blocked = new Set((consents ?? []).map((row) => normalizeLeadMobile(String(row.phone_number ?? ""))));
 
-  const recipients: string[] = [];
-  const seen = new Set<string>();
-  let unreachable = 0;
+  const audience = selectPartnerAudience(partners ?? []);
+  const { unreachable, unnamed } = audience;
   let optedOut = 0;
 
-  for (const partner of partners ?? []) {
-    const local = partnerDestination(partner);
-    if (!local) {
-      unreachable += 1;
-      continue;
-    }
-    // Two partner records sharing a number is one person, messaged once.
-    if (seen.has(local)) continue;
-    seen.add(local);
-
-    if (blocked.has(local)) {
+  const recipients = audience.recipients.filter((recipient) => {
+    if (blocked.has(recipient.local)) {
       optedOut += 1;
-      continue;
+      return false;
     }
-    recipients.push(local);
-  }
+    return true;
+  });
 
   const day = istDay(options?.now);
   let queued = 0;
@@ -170,7 +223,8 @@ export async function runPartnerDailyBroadcast(options?: {
   let suppressed = 0;
   let failed = 0;
 
-  for (const phoneLocal of recipients) {
+  for (const recipient of recipients) {
+    const phoneLocal = recipient.local;
     const result = await enqueueCommunication({
       purpose: PARTNER_DAILY_PURPOSE,
       recipientMobile: phoneLocal,
@@ -179,7 +233,8 @@ export async function runPartnerDailyBroadcast(options?: {
       eventKeyParts: ["partner-daily", day, phoneLocal],
       templateName,
       templateLanguage: language,
-      templateParams: [],
+      // Each partner greeted by their own name, not the list's.
+      templateParams: [recipient.name],
       correlationId: `partner-daily:${day}`,
       consentBasis: "partner_daily_not_opted_out",
       safePayload: { run: "partner-daily", day, template: templateName, language },
@@ -203,6 +258,7 @@ export async function runPartnerDailyBroadcast(options?: {
     suppressed,
     optedOut,
     unreachable,
+    unnamed,
     failed,
   };
 }

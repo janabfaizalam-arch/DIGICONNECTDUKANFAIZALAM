@@ -13,6 +13,7 @@ import {
   FolderCheck,
   ListChecks,
   Menu,
+  MessageCircle,
   ReceiptText,
   Search,
   UserCheck,
@@ -29,6 +30,7 @@ import { AdminGlobalSearch } from "@/components/admin/admin-global-search";
 import { AdminNotificationsBell } from "@/components/admin/admin-notifications-bell";
 import { AdminWorkspaceSwitch } from "@/components/admin/admin-workspace-switch";
 import { useWhatsAppInboxRealtime } from "@/components/admin/whatsapp-inbox/use-whatsapp-inbox-realtime";
+import { isWhatsAppWorkspacePath, WHATSAPP_WORKSPACE_PATH } from "@/lib/admin/whatsapp-workspace";
 import { DigiConnectLoader } from "@/components/ui/digiconnect-loader";
 import { LogoutButton } from "@/components/auth/logout-button";
 import {
@@ -85,7 +87,7 @@ function NavItem({
 }) {
                 const active = isAdminNavActive(pathname, item.href);
                 const Icon = item.icon;
-                const isWhatsAppInbox = item.href === "/admin/whatsapp-inbox";
+                const isWhatsAppInbox = item.href === WHATSAPP_WORKSPACE_PATH;
                 const badgeCount = isWhatsAppInbox && whatsAppUnreadCount > 0 ? whatsAppUnreadCount : null;
 
                 return (
@@ -337,6 +339,10 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const isAuthPage = isAuthRoutePath(pathname);
+  // The WhatsApp workspace is a screen the way the desktop app is a screen:
+  // it takes the viewport, and the panel's sidebar and header would be a
+  // second set of chrome around something that already has its own rail.
+  const isFullScreen = isWhatsAppWorkspacePath(pathname);
 
   const workspaceId = workspaceForPath(pathname);
   const workspace = getAdminWorkspace(workspaceId);
@@ -377,6 +383,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
   // Signed-out pages own the full viewport — no sidebar, header or logout.
   if (isAuthPage) return <>{children}</>;
+  if (isFullScreen) return <>{children}</>;
 
   const brand = (
     <Link href="/admin" className="min-w-0">
@@ -552,6 +559,28 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
               <div className="min-w-0 flex-1 overflow-hidden">
                 <AdminBreadcrumbs />
               </div>
+
+              {/*
+                WhatsApp is the one place in this panel somebody sits in all
+                day, so it gets a door from every screen rather than a trip
+                through the sidebar. The badge is the unread count the
+                sidebar already computes.
+              */}
+              <Link
+                href={WHATSAPP_WORKSPACE_PATH}
+                title="Open WhatsApp"
+                className="relative flex h-10 shrink-0 items-center gap-2 rounded-xl border border-[var(--dc-ink)]/10 bg-white px-2.5 text-[var(--dc-ink)] transition hover:bg-[var(--dc-sky-soft)]"
+              >
+                <MessageCircle className="h-4 w-4" aria-hidden="true" />
+                <span className="hidden text-sm font-bold sm:inline">WhatsApp</span>
+                {whatsAppUnreadCount > 0 ? (
+                  <span className="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 text-[11px] font-bold text-white"
+                    style={{ background: "var(--dc-grad-flame)" }}
+                  >
+                    {whatsAppUnreadCount > 99 ? "99+" : whatsAppUnreadCount}
+                  </span>
+                ) : null}
+              </Link>
 
               <AdminGlobalSearch className="hidden lg:block" />
               <button

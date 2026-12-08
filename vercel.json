@@ -30,7 +30,7 @@
     },
     {
       "path": "/api/cron/comms-outbox",
-      "schedule": "*/10 * * * *"
+      "schedule": "* * * * *"
     }
   ]
 }

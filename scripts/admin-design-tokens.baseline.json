@@ -251,14 +251,6 @@
     "palette": 37,
     "hex": 0
   },
-  "src/app/admin/whatsapp/broadcast/page.tsx": {
-    "palette": 4,
-    "hex": 0
-  },
-  "src/app/admin/whatsapp/page.tsx": {
-    "palette": 49,
-    "hex": 0
-  },
   "src/components/admin/admin-agent-services-manager.tsx": {
     "palette": 129,
     "hex": 0
