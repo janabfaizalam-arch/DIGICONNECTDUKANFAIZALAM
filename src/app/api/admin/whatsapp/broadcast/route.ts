@@ -3,11 +3,14 @@ import { NextResponse } from "next/server";
 import { getCurrentUser, getCurrentUserRole, isAdminRole } from "@/lib/auth";
 import { getClientIp } from "@/lib/auth/request-meta";
 import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
+import { drainOutboxAfterResponse } from "@/lib/communications/drain-now";
 import { fixedParam, type ParamSource } from "@/lib/whatsapp/broadcast-core";
 import { runBroadcast } from "@/lib/whatsapp/broadcast-send";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
+// `after` borrows the route's remaining runtime to send what was just queued.
+export const maxDuration = 300;
 
 /**
  * Queue a template to a list of numbers.
@@ -63,6 +66,11 @@ export async function POST(request: Request) {
     dryRun,
     createdBy: user.id,
   });
+
+  // A real send leaves immediately rather than waiting for the next cron tick.
+  if (result.ok && !dryRun && (result.queued ?? 0) > 0) {
+    drainOutboxAfterResponse(`broadcast:${result.broadcastId ?? "unknown"}`);
+  }
 
   return NextResponse.json(result, { status: result.ok ? 200 : 400 });
 }

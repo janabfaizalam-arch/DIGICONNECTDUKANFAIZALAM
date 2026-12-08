@@ -61,7 +61,9 @@ describe("admin nav IA", () => {
     expect(sidebar).toContain("/admin/agency-partners");
     expect(sidebar).toContain("/admin/payment-reconciliation");
     expect(sidebar).toContain("/admin/homepage");
-    expect(sidebar).toContain("/admin/communications");
+    // The outbox left the sidebar when WhatsApp became one screen; it is a
+    // declared child of /admin/whatsapp, reached from its Outbox pane.
+    expect(sidebar).not.toContain("/admin/communications");
   });
 
   it("uses DC Partners label", () => {

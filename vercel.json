@@ -23,6 +23,14 @@
     {
       "path": "/api/cron/reconcile-payments",
       "schedule": "17 1 * * *"
+    },
+    {
+      "path": "/api/cron/partner-daily-greeting",
+      "schedule": "30 3 * * *"
+    },
+    {
+      "path": "/api/cron/comms-outbox",
+      "schedule": "* * * * *"
     }
   ]
 }

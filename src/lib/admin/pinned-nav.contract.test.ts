@@ -10,7 +10,7 @@
  *   /admin/customers         customer / Customers
  *   /admin/agency-partners   PARTNER  / DC Partners
  *   /admin/payments          customer / Money
- *   /admin/whatsapp-inbox    customer / WhatsApp
+ *   /admin/whatsapp          customer / WhatsApp
  *
  * So the daily cost of this nav was five groups to open, or a workspace
  * switch to reach the sixth — before any work had started. Pinning them is
@@ -33,7 +33,9 @@ describe("what is pinned", () => {
       "/admin/customers",
       "/admin/agency-partners",
       "/admin/payments",
-      "/admin/whatsapp-inbox",
+      // The inbox is the workspace's first pane now, so the pinned shortcut
+      // is the workspace. Opening it still lands on chats.
+      "/admin/whatsapp",
     ]);
   });
 

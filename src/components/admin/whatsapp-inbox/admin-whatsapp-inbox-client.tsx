@@ -32,7 +32,24 @@ import {
   dispatchBrowserNotification,
 } from "@/lib/whatsapp/inbox-notifications";
 
-export function AdminWhatsAppInboxClient({ currentUserId }: { currentUserId: string }) {
+/**
+ * Where this inbox is mounted.
+ *
+ * "page" is the standalone screen, inside the panel's chrome, which sizes
+ * itself against the viewport minus that chrome. "workspace" is the full-screen
+ * WhatsApp screen, where the pane is already the right size and the live-feed
+ * strip would be a second toolbar under the one the workspace draws.
+ */
+export type InboxVariant = "page" | "workspace";
+
+export function AdminWhatsAppInboxClient({
+  currentUserId,
+  variant = "page",
+}: {
+  currentUserId: string;
+  variant?: InboxVariant;
+}) {
+  const embedded = variant === "workspace";
   const [conversations, setConversations] = useState<InboxConversationSummary[]>([]);
   const [activeConversation, setActiveConversation] = useState<InboxConversationDetail | null>(null);
   const [messages, setMessages] = useState<InboxMessageItem[]>([]);
@@ -387,9 +404,16 @@ export function AdminWhatsAppInboxClient({ currentUserId }: { currentUserId: str
   }, [loadConversations, loadMessages, isMuted]);
 
   return (
-    <div className="space-y-2.5">
+    <div className={cn(embedded ? "flex h-full min-h-0 flex-col" : "space-y-2.5")}>
       {/* Top Toolbar: Audio Mute & Notification controls */}
-      <div className="flex items-center justify-between text-xs text-slate-500 bg-white border border-slate-200/80 rounded-xl px-3.5 py-2 shadow-2xs">
+      <div
+        className={cn(
+          "flex items-center justify-between text-xs text-slate-500",
+          embedded
+            ? "shrink-0 border-b border-ds-border bg-ds-surface px-3.5 py-2"
+            : "bg-white border border-slate-200/80 rounded-xl px-3.5 py-2 shadow-2xs",
+        )}
+      >
         <div className="flex items-center gap-2">
           <span className="flex h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
           <span className="font-semibold text-slate-700">Live Inbox Feed</span>
@@ -448,7 +472,16 @@ export function AdminWhatsAppInboxClient({ currentUserId }: { currentUserId: str
       </div>
 
       {/* Main Inbox Responsive Shell */}
-      <div className="relative flex h-[calc(100vh-210px)] min-h-[580px] w-full overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <div
+        className={cn(
+          "relative flex w-full overflow-hidden bg-ds-surface",
+          embedded
+            ? // The workspace pane is already the right size; measuring against
+              // the viewport here would subtract chrome that is not there.
+              "min-h-0 flex-1"
+            : "h-[calc(100vh-210px)] min-h-[580px] rounded-2xl border border-slate-200 shadow-sm",
+        )}
+      >
         {/* Left Column: Conversation List */}
         <div
           className={cn(
