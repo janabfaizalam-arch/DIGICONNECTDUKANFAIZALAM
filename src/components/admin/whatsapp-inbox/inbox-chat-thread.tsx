@@ -144,7 +144,7 @@ export function InboxChatThread({
                 </h3>
                 {conversation.adSource && (
                   <span
-                    className="inline-flex max-w-[16rem] items-center gap-1 truncate rounded bg-fuchsia-100 px-1.5 py-0.5 text-[10px] font-bold text-fuchsia-800"
+                    className="inline-flex max-w-[16rem] items-center gap-1 truncate rounded bg-ds-accent-soft px-1.5 py-0.5 text-[10px] font-bold text-ds-accent"
                     title={`Ad se aaya: ${conversation.adSource.adName}${conversation.adSource.adId ? ` (Ad ID ${conversation.adSource.adId})` : ""}`}
                   >
                     <Megaphone className="h-3 w-3 flex-shrink-0" />
@@ -327,23 +327,23 @@ export function InboxChatThread({
                       const ad = readAdSource(msg.rawMetadata?.ad_referral);
                       if (!ad) return null;
                       return (
-                        <div className="rounded-lg border border-fuchsia-200 bg-fuchsia-50 p-2 text-[11px] space-y-0.5">
-                          <div className="flex items-center gap-1.5 font-bold text-fuchsia-900">
-                            <Megaphone className="h-3.5 w-3.5 flex-shrink-0 text-fuchsia-600" />
+                        <div className="rounded-lg border border-ds-accent-border bg-ds-accent-soft p-2 text-[11px] space-y-0.5">
+                          <div className="flex items-center gap-1.5 font-bold text-ds-accent">
+                            <Megaphone className="h-3.5 w-3.5 flex-shrink-0 text-ds-accent" />
                             <span>Ad se aaya: {ad.adName}</span>
                           </div>
                           {ad.headline && ad.headline !== ad.adName && (
-                            <p className="font-semibold text-slate-800">{ad.headline}</p>
+                            <p className="font-semibold text-ds-text-primary">{ad.headline}</p>
                           )}
-                          {ad.body && <p className="line-clamp-3 text-slate-600">{ad.body}</p>}
-                          <div className="flex flex-wrap items-center gap-x-2 text-[10px] text-slate-500">
+                          {ad.body && <p className="line-clamp-3 text-ds-text-secondary">{ad.body}</p>}
+                          <div className="flex flex-wrap items-center gap-x-2 text-[10px] text-ds-text-muted">
                             {ad.adId && <span className="font-mono">Ad ID {ad.adId}</span>}
                             {ad.sourceUrl && (
                               <a
                                 href={ad.sourceUrl}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="inline-flex items-center gap-0.5 text-fuchsia-700 hover:underline"
+                                className="inline-flex items-center gap-0.5 text-ds-accent hover:underline"
                               >
                                 Ad dekhein <ExternalLink className="h-3 w-3" />
                               </a>

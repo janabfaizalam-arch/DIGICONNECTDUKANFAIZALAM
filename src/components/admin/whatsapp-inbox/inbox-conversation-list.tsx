@@ -228,7 +228,7 @@ export function InboxConversationList({
                     </span>
                     {conv.adSource && (
                       <span
-                        className="truncate rounded bg-fuchsia-100 px-1 text-[10px] font-semibold text-fuchsia-800"
+                        className="truncate rounded bg-ds-accent-soft px-1 text-[10px] font-semibold text-ds-accent"
                         title={`Ad se aaya: ${conv.adSource.adName}`}
                       >
                         📢 Ad: {conv.adSource.adName}
