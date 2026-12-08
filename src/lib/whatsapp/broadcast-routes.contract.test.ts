@@ -11,8 +11,8 @@ import { readCode } from "@/lib/testing/source";
 
 const send = readCode("src/lib/whatsapp/broadcast-send.ts");
 const route = readCode("src/app/api/admin/whatsapp/broadcast/route.ts");
-const composer = readCode("src/components/admin/whatsapp/broadcast-composer.tsx");
-const page = readCode("src/app/admin/whatsapp/broadcast/page.tsx");
+const composer = readCode("src/components/admin/whatsapp/workspace/broadcast-panel.tsx");
+const workspacePage = readCode("src/app/admin/whatsapp/page.tsx");
 
 describe("before anything is queued", () => {
   it("reads the template's status from Meta rather than trusting the form", () => {
@@ -111,13 +111,16 @@ describe("the endpoint", () => {
 
 describe("the screen", () => {
   it("offers only approved templates", () => {
-    expect(page).toMatch(/status === "APPROVED"/);
+    // Read once by the workspace page and handed to both the broadcast panel
+    // and the template manager, so the two cannot disagree about what Meta
+    // has approved.
+    expect(workspacePage).toMatch(/status === "APPROVED"/);
   });
 
   it("shows the plan before the send button exists at all", () => {
     // The send control is rendered inside the plan block, so there is no way
     // to send without having seen who it reaches.
-    const planBlockAt = composer.indexOf("{plan && (");
+    const planBlockAt = composer.indexOf("{plan ? (");
     const sendButtonAt = composer.indexOf("Send to {plan.total}");
     expect(planBlockAt).toBeGreaterThan(-1);
     expect(sendButtonAt).toBeGreaterThan(planBlockAt);
@@ -139,13 +142,22 @@ describe("the screen", () => {
     // With a column mapping, a wrong column is otherwise invisible until the
     // whole list has been messaged. Seeing the first row's own name is what
     // catches it.
-    expect(composer).toContain("resolveParams(firstRow, sources)");
+    expect(composer).toContain("resolveParams(first, sources)");
     expect(composer).toContain("parsed.rows[0]");
   });
 
-  it("warns before a list bigger than one broadcast", () => {
-    expect(composer).toMatch(/localCount > BATCH_SIZE/);
-    expect(composer).toContain("24 hours");
+  it("offers the partner list instead of asking for 98 numbers by hand", () => {
+    // Pasting them, with each name beside each number, is most of why the
+    // old screen went unused.
+    expect(composer).toContain("/api/admin/whatsapp/audiences");
+    expect(composer).toContain("pickAudience");
+  });
+
+  it("puts the steps in an order and says what each is waiting for", () => {
+    expect(composer).toContain("Who is it going to?");
+    expect(composer).toContain("What does it say?");
+    expect(composer).toContain("This is what arrives");
+    expect(composer).toContain("Check, then send");
   });
 
   it("names the rows it is about to leave out of the send", () => {

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { drainOutboxAfterResponse } from "@/lib/communications/drain-now";
 import { secretsEqual } from "@/lib/communications/secrets";
 import { runPartnerDailyBroadcast } from "@/lib/whatsapp/partner-daily-broadcast";
 
@@ -38,5 +39,9 @@ export async function GET(request: Request) {
   }
 
   console.info("[partner-daily] queued", summary);
+
+  // 9am means 9am, not 9am plus however long until the next drain.
+  if (summary.queued > 0) drainOutboxAfterResponse(`partner-daily:${summary.day}`);
+
   return NextResponse.json(summary);
 }

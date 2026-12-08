@@ -24,6 +24,9 @@ import { describe, expect, it } from "vitest";
 import { readCode } from "@/lib/testing/source";
 
 const route = readCode("src/app/api/cron/comms-outbox/route.ts");
+const broadcastRoute = readCode("src/app/api/admin/whatsapp/broadcast/route.ts");
+const dailyRoute = readCode("src/app/api/cron/partner-daily-greeting/route.ts");
+const drainNow = readCode("src/lib/communications/drain-now.ts");
 const vercel = JSON.parse(readFileSync("vercel.json", "utf8")) as {
   crons: Array<{ path: string; schedule: string }>;
 };
@@ -35,15 +38,53 @@ describe("the outbox drain is scheduled", () => {
     expect(entry, "without this entry nothing ever sends a queued message").toBeTruthy();
   });
 
-  it("runs often enough that a message is not left for an hour", () => {
+  it("runs every minute, because it is the safety net and not the delivery", () => {
+    // Sending is immediate now; this catches what a bounded `after` left
+    // behind, and retries. A ten-minute tick used to BE the delivery, which
+    // is why pressing Send looked like nothing happening.
     const minute = String(entry?.schedule).split(" ")[0];
-    expect(minute).toMatch(/^\*\/(\d+)$/);
-    expect(Number(/^\*\/(\d+)$/.exec(minute)?.[1])).toBeLessThanOrEqual(15);
+    expect(minute === "*" || /^\*\/[1-5]$/.test(minute), `minute was ${minute}`).toBe(true);
   });
 
   it("runs every hour of every day, not on a daily schedule", () => {
     const [, hour, dom, month, dow] = String(entry?.schedule).split(" ");
     expect([hour, dom, month, dow]).toEqual(["*", "*", "*", "*"]);
+  });
+});
+
+describe("a queued message leaves at once, not on the next tick", () => {
+  it("drains after the response rather than inside it", () => {
+    // Inside the request it would hold the screen for as long as sending
+    // takes; on the next cron tick the operator watches nothing happen and
+    // cannot tell a slow queue from a broken one.
+    expect(drainNow).toContain('import { after } from "next/server"');
+    expect(drainNow).toContain("after(async () => {");
+  });
+
+  it("is bounded, so one broadcast cannot eat the whole runtime", () => {
+    expect(drainNow).toContain("batchSize: options?.batchSize ?? 30");
+    expect(drainNow).toContain("timeBudgetMs: options?.timeBudgetMs ?? 20_000");
+  });
+
+  it("swallows its own failure, because the response has already gone", () => {
+    // The rows stay queued and the cron comes for them: a delay, not a loss.
+    expect(drainNow).toMatch(/catch \(error\)[\s\S]{0,300}console\.error/);
+  });
+
+  it("fires on a real broadcast and not on a dry run", () => {
+    expect(broadcastRoute).toContain("drainOutboxAfterResponse(");
+    expect(broadcastRoute).toMatch(/result\.ok && !dryRun/);
+  });
+
+  it("fires on the 9am run, so 9am means 9am", () => {
+    expect(dailyRoute).toContain("drainOutboxAfterResponse(");
+  });
+
+  it("gives both routes the runtime `after` borrows", () => {
+    // Without maxDuration the callback is cut off at the platform default and
+    // the send is silently truncated.
+    expect(broadcastRoute).toContain("export const maxDuration = 300");
+    expect(dailyRoute).toContain("export const maxDuration = 300");
   });
 });
 

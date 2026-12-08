@@ -48,8 +48,11 @@ describe("what stops a double send", () => {
     expect(lib).toContain("5.5 * 60 * 60 * 1000");
   });
 
-  it("messages one person once when two partner records share a number", () => {
-    expect(lib).toContain("if (seen.has(local)) continue");
+  it("picks its audience with the same function the Broadcast panel shows", () => {
+    // Two implementations of "who is a partner" would drift, and the
+    // difference would only ever surface as somebody not receiving something.
+    // The behaviour itself is covered in partner-daily-broadcast.test.ts.
+    expect(lib).toContain("selectPartnerAudience(partners ?? [])");
   });
 });
 

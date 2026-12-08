@@ -166,35 +166,19 @@ const CUSTOMER_GROUPS: AdminNavGroup[] = [
     defaultCollapsed: true,
     items: [
       {
-        href: "/admin/whatsapp-inbox",
-        label: "Inbox",
-        description: "Customer WhatsApp chats, live inbound messages and your replies",
+        /*
+          One door, not five.
+
+          The inbox, broadcast, templates, outbox and health were five sidebar
+          entries in four corners of the panel, and answering "did that
+          message go" meant moving between three of them. They are now panes
+          of one full-screen workspace, so the sidebar needs one line.
+        */
+        href: "/admin/whatsapp",
+        label: "Open WhatsApp",
+        description: "Chats, broadcast, outbox, templates and health in one full-screen workspace",
         icon: MessagesSquare,
         emphasis: true,
-      },
-      {
-        href: "/admin/whatsapp/templates",
-        label: "Templates",
-        description: "Create and remove the approved messages you are allowed to send",
-        icon: FileText,
-      },
-      {
-        href: "/admin/whatsapp/broadcast",
-        label: "Broadcast",
-        description: "Send one approved template to a list, with opt-outs removed first",
-        icon: Megaphone,
-      },
-      {
-        href: "/admin/communications",
-        label: "Outbox",
-        description: "Messages sent to customers and their delivery state",
-        icon: MessageSquare,
-      },
-      {
-        href: "/admin/whatsapp",
-        label: "Health",
-        description: "Which account sends your messages, and whether every flow is working",
-        icon: Stethoscope,
       },
     ],
   },
@@ -735,6 +719,17 @@ export const ADMIN_WORKSPACES: AdminWorkspace[] = [
  */
 export const ADMIN_CHILD_ROUTES: { href: string; reachedFrom: string }[] = [
   { href: "/admin/login", reachedFrom: "signed out" },
+
+  /*
+    WhatsApp is one screen now. These four were its sidebar entries; three of
+    them redirect into the workspace so old bookmarks still land somewhere
+    sensible, and the outbox keeps its own screen because retry and cancel
+    live there and the workspace pane only lists.
+  */
+  { href: "/admin/whatsapp-inbox", reachedFrom: "/admin/whatsapp — redirects to its Chats pane" },
+  { href: "/admin/whatsapp/broadcast", reachedFrom: "/admin/whatsapp — redirects to its Broadcast pane" },
+  { href: "/admin/whatsapp/templates", reachedFrom: "/admin/whatsapp — redirects to its Templates pane" },
+  { href: "/admin/communications", reachedFrom: "/admin/whatsapp — the Outbox pane links to it for retry and cancel" },
   { href: "/admin/customers/new", reachedFrom: "/admin/customers" },
   { href: "/admin/customers/walk-in", reachedFrom: "/admin/customers" },
   { href: "/admin/services/dpr", reachedFrom: "/admin/services — the DPR service's page content" },
@@ -791,7 +786,7 @@ export const ADMIN_PINNED_ROUTES = [
   "/admin/customers",
   "/admin/agency-partners",
   "/admin/payments",
-  "/admin/whatsapp-inbox",
+  "/admin/whatsapp",
 ] as const;
 
 /** The pinned screens, resolved against the nav, in the order above. */
