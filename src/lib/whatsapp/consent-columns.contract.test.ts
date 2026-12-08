@@ -57,11 +57,20 @@ function filesTouching(dir: string, needle: string): string[] {
   return out;
 }
 
-/** Every application file that queries the consent table. */
+/**
+ * Every application file that queries the consent table.
+ *
+ * `partner-daily-broadcast.ts` is here because this test refused to pass
+ * without it — which is the whole point of listing them. It reads opt-outs the
+ * same way the hand-driven broadcast does, and it matters more there: it runs
+ * unattended every morning, so an opt-out it failed to see would be ignored
+ * again tomorrow and the day after.
+ */
 const CALLERS = [
   "src/lib/whatsapp/broadcast-send.ts",
   "src/lib/whatsapp/inbox-send.ts",
   "src/lib/whatsapp/inbox-storage.ts",
+  "src/lib/whatsapp/partner-daily-broadcast.ts",
 ];
 
 const code = Object.fromEntries(CALLERS.map((path) => [path, readCode(path)]));
@@ -77,7 +86,17 @@ describe("the consent table's columns", () => {
   it("no longer uses the hand-made table's names", () => {
     for (const path of CALLERS) {
       expect(code[path], `${path} must not read consent_type`).not.toContain("consent_type");
-      expect(code[path], `${path} must not read a bare status column`).not.toContain('"status"');
+
+      // Only the consent table's own `status` is wrong. A bare "status" is
+      // checked by the filter it is used in, not by the word appearing in the
+      // file: agency_partners really does have a status column, and banning
+      // the string outright failed partner-daily-broadcast.ts for reading it.
+      expect(code[path], `${path} must not filter consents on a bare status`).not.toMatch(
+        /\.eq\("status", *"opted_(out|in)"\)/,
+      );
+      expect(code[path], `${path} must not select a bare status from consents`).not.toMatch(
+        /select\([^)]*\bstatus\b[^)]*\)[\s\S]{0,80}consent_scope/,
+      );
     }
   });
 
@@ -85,6 +104,8 @@ describe("the consent table's columns", () => {
     expect(code["src/lib/whatsapp/broadcast-send.ts"]).toContain('.in("consent_scope"');
     expect(code["src/lib/whatsapp/broadcast-send.ts"]).toContain('.eq("consent_status", "opted_out")');
     expect(code["src/lib/whatsapp/inbox-send.ts"]).toContain('.eq("consent_scope", "marketing")');
+    expect(code["src/lib/whatsapp/partner-daily-broadcast.ts"]).toContain('.in("consent_scope"');
+    expect(code["src/lib/whatsapp/partner-daily-broadcast.ts"]).toContain('.eq("consent_status", "opted_out")');
   });
 
   it("upserts an opt-out on the pair the table is unique over", () => {

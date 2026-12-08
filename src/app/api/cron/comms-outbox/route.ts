@@ -11,9 +11,28 @@ export const runtime = "nodejs";
  * Protected outbox processor.
  * Auth: Authorization: Bearer <COMMS_CRON_SECRET|CRON_SECRET> only.
  * Rejects query/body/cookie secrets. No default secret.
- * NOT registered in vercel.json — do not activate without approval.
+ *
+ * Registered in vercel.json at every 10 minutes, on the owner's instruction.
+ *
+ * It was not registered before, and nothing else drains the outbox: the only
+ * other caller is the one-at-a-time Retry on /admin/communications. So every
+ * queued message simply waited. Three were still waiting when this was turned
+ * on — an invoice notice from 1 October among them — and they were cancelled
+ * rather than delivered two months late.
+ *
+ * GET is what Vercel Cron issues, and it sends CRON_SECRET as the bearer. POST
+ * stays for any external scheduler already pointed at it. Both do the same
+ * work and take the same secret; the method is not the authorisation.
  */
+export async function GET(request: Request) {
+  return drain(request);
+}
+
 export async function POST(request: Request) {
+  return drain(request);
+}
+
+async function drain(request: Request) {
   const rate = checkRateLimit(`comms-cron:${getClientIp(request)}`, 30, 60_000);
   if (!rate.ok) return rateLimitResponse(rate.retryAfter);
 
