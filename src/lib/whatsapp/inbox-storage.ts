@@ -246,6 +246,9 @@ export async function recordInboundInboxMessage(
   if (message.mediaId) safeMeta.media_id = message.mediaId;
   if (message.mimeType) safeMeta.mime_type = message.mimeType;
   if (message.filename) safeMeta.filename = message.filename;
+  if (message.referral) safeMeta.ad_referral = message.referral;
+  if (message.errorCode) safeMeta.meta_error_code = message.errorCode;
+  if (message.errorTitle) safeMeta.meta_error_title = message.errorTitle;
   if (flowSubmitted) {
     safeMeta.flow_name = message.flowResponse?.name ?? "DigiConnect Customer Support";
     safeMeta.flow_id = FLOW_CUSTOMER_SUPPORT_ID;

@@ -476,9 +476,29 @@ export type MetaInboundMessage = {
     responseJson: string | null;
     body: string | null;
   } | null;
+  /** Click-to-WhatsApp ad that started the chat, when Meta includes `referral`. */
+  referral?: MetaAdReferral | null;
+  /** Meta's error on an `unsupported` message (e.g. 131051), when present. */
+  errorCode?: string | null;
+  errorTitle?: string | null;
   /** Sanitized safe metadata without credentials. */
   rawPayloadSafe?: Record<string, unknown> | null;
 };
+
+/** The `referral` object Meta adds to the first message sent from a Click-to-WhatsApp ad. */
+export type MetaAdReferral = {
+  sourceType: string | null;
+  sourceId: string | null;
+  sourceUrl: string | null;
+  headline: string | null;
+  body: string | null;
+  mediaType: string | null;
+  ctwaClid: string | null;
+};
+
+/** Short readable line for message types that carry no text of their own. */
+export const UNSUPPORTED_MESSAGE_TEXT =
+  "[Unsupported message: WhatsApp Cloud API is message ko nahi dikhata (jaise kisi doosri company ka OTP, poll ya view-once). Customer se text mein bhejne ko kahein.]";
 
 type ChangeValue = {
   metadata?: { phone_number_id?: unknown };
@@ -571,6 +591,60 @@ export function parseMetaInboundMessages(payload: unknown): MetaInboundMessage[]
       const filename = str(media?.filename);
       const caption = str(media?.caption);
 
+      const location = m.location as
+        | { name?: unknown; address?: unknown; latitude?: unknown; longitude?: unknown }
+        | undefined;
+      const contactCards = Array.isArray(m.contacts) ? (m.contacts as Array<Record<string, unknown>>) : [];
+      const reaction = m.reaction as { emoji?: unknown } | undefined;
+      const order = m.order as { product_items?: unknown } | undefined;
+      const system = m.system as { body?: unknown } | undefined;
+      const errors = Array.isArray(m.errors) ? (m.errors as Array<{ code?: unknown; title?: unknown }>) : [];
+      const errorCode = errors[0]?.code != null ? String(errors[0].code) : null;
+      const errorTitle = str(errors[0]?.title);
+
+      const ref = m.referral as Record<string, unknown> | undefined;
+      const referral: MetaAdReferral | null =
+        ref && typeof ref === "object"
+          ? {
+              sourceType: str(ref.source_type),
+              sourceId: str(ref.source_id),
+              sourceUrl: str(ref.source_url),
+              headline: str(ref.headline),
+              body: str(ref.body)?.slice(0, 300) ?? null,
+              mediaType: str(ref.media_type),
+              ctwaClid: str(ref.ctwa_clid),
+            }
+          : null;
+
+      const coords =
+        typeof location?.latitude === "number" && typeof location?.longitude === "number"
+          ? `${location.latitude},${location.longitude}`
+          : null;
+      const locationText =
+        type === "location"
+          ? `[Location: ${[str(location?.name), str(location?.address), coords].filter(Boolean).join(" | ") || "shared"}]`
+          : null;
+      const contactText =
+        type === "contacts" && contactCards.length
+          ? `[Contact: ${contactCards
+              .slice(0, 5)
+              .map((c) => {
+                const name = str((c.name as { formatted_name?: unknown } | undefined)?.formatted_name);
+                const phones = Array.isArray(c.phones) ? (c.phones as Array<{ phone?: unknown }>) : [];
+                return [name, str(phones[0]?.phone)].filter(Boolean).join(" ");
+              })
+              .filter(Boolean)
+              .join(", ")}]`
+          : null;
+      const otherText =
+        (type === "reaction" ? `[Reaction: ${str(reaction?.emoji) ?? "removed"}]` : null) ??
+        (type === "order"
+          ? `[Order: ${Array.isArray(order?.product_items) ? order.product_items.length : 0} item(s)]`
+          : null) ??
+        (type === "system" ? str(system?.body) ?? "[System update]" : null) ??
+        (type === "request_welcome" ? "[Customer ne chat shuru ki]" : null) ??
+        (type === "unsupported" || type === "unknown" ? UNSUPPORTED_MESSAGE_TEXT : null);
+
       const nfm = m.interactive?.nfm_reply;
       const flowResponse = nfm
         ? {
@@ -592,7 +666,11 @@ export function parseMetaInboundMessages(payload: unknown): MetaInboundMessage[]
         (type === "audio" ? "[Voice message]" : null) ??
         (type === "video" ? "[Video]" : null) ??
         (type === "document" ? "[Document]" : null) ??
-        (type === "sticker" ? "[Sticker]" : null);
+        (type === "sticker" ? "[Sticker]" : null) ??
+        locationText ??
+        contactText ??
+        otherText ??
+        (referral ? "[Ad se chat shuru]" : null);
 
       const contact = contacts.find((c) => str(c?.wa_id) === from) ?? contacts[0];
 
@@ -606,6 +684,9 @@ export function parseMetaInboundMessages(payload: unknown): MetaInboundMessage[]
       if (mimeType) rawPayloadSafe.mimeType = mimeType;
       if (filename) rawPayloadSafe.filename = filename;
       if (flowResponse) rawPayloadSafe.flowResponse = flowResponse;
+      if (referral) rawPayloadSafe.referral = referral;
+      if (errorCode) rawPayloadSafe.errorCode = errorCode;
+      if (errorTitle) rawPayloadSafe.errorTitle = errorTitle;
 
       out.push({
         messageId: id,
@@ -619,6 +700,9 @@ export function parseMetaInboundMessages(payload: unknown): MetaInboundMessage[]
         mimeType,
         filename,
         flowResponse,
+        referral,
+        errorCode,
+        errorTitle,
         rawPayloadSafe,
       });
     }

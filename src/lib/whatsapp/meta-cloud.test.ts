@@ -9,6 +9,7 @@ import {
   interpretMetaResponse,
   loadMetaConfig,
   parseMetaInboundMessages,
+  UNSUPPORTED_MESSAGE_TEXT,
   parseMetaStatusEvents,
   sanitizeMetaTextParam,
   verifyMetaSignature,
@@ -281,5 +282,66 @@ describe("which account and number we are pointed at", () => {
 
     expect(report.waba).toMatchObject({ ok: false, configuredId: null });
     expect(report.waba.ok === false && report.waba.error).toContain("META_WHATSAPP_WABA_ID");
+  });
+});
+
+describe("Meta webhook parsing: ad chats and messages without text", () => {
+  const wrap = (message: Record<string, unknown>) => ({
+    object: "whatsapp_business_account",
+    entry: [
+      {
+        changes: [
+          {
+            value: {
+              metadata: { phone_number_id: "1500996433093294" },
+              contacts: [{ wa_id: "919876543210", profile: { name: "Ravi" } }],
+              messages: [{ id: "wamid.X", from: "919876543210", timestamp: "1700000000", ...message }],
+            },
+          },
+        ],
+      },
+    ],
+  });
+
+  it("keeps the Click-to-WhatsApp ad that started the chat", () => {
+    const [m] = parseMetaInboundMessages(
+      wrap({
+        type: "text",
+        text: { body: "Hello! Can I get more info on this?" },
+        referral: {
+          source_url: "https://fb.me/abc",
+          source_id: "120253546545790116",
+          source_type: "ad",
+          headline: "35+ Digital & Government Services",
+          media_type: "image",
+          ctwa_clid: "ARAk",
+        },
+      }),
+    );
+    expect(m.text).toBe("Hello! Can I get more info on this?");
+    expect(m.referral).toMatchObject({ sourceType: "ad", sourceId: "120253546545790116", ctwaClid: "ARAk" });
+    expect(m.rawPayloadSafe?.referral).toBeTruthy();
+  });
+
+  it("gives an unsupported message (e.g. another company's OTP) a readable line and Meta's error", () => {
+    const [m] = parseMetaInboundMessages(
+      wrap({ type: "unsupported", errors: [{ code: 131051, title: "Message type unknown" }] }),
+    );
+    expect(m.text).toBe(UNSUPPORTED_MESSAGE_TEXT);
+    expect(m.errorCode).toBe("131051");
+    expect(m.errorTitle).toBe("Message type unknown");
+  });
+
+  it("describes location, contact and reaction messages", () => {
+    expect(
+      parseMetaInboundMessages(wrap({ type: "location", location: { latitude: 26.8, longitude: 80.9, name: "Shop" } }))[0]
+        .text,
+    ).toBe("[Location: Shop | 26.8,80.9]");
+    expect(
+      parseMetaInboundMessages(
+        wrap({ type: "contacts", contacts: [{ name: { formatted_name: "Amit" }, phones: [{ phone: "+91 98765 43210" }] }] }),
+      )[0].text,
+    ).toBe("[Contact: Amit +91 98765 43210]");
+    expect(parseMetaInboundMessages(wrap({ type: "reaction", reaction: { emoji: "👍" } }))[0].text).toBe("[Reaction: 👍]");
   });
 });
