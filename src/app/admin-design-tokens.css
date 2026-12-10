@@ -51,14 +51,27 @@
 
   /* ── 2. Semantic tokens ───────────────────────────────────────────────── */
 
-  /* Surfaces, lightest to most raised. */
-  --ds-background: #f6f8fb; /* the page behind everything */
+  /*
+    Surfaces, lightest to most raised.
+
+    WARM, not blue-grey. Decided 10 December 2026, after "colours bahut hi
+    bekar hain". These were slate — #F6F8FB, #F1F5F9, #E2E8F0 — which is the
+    same hue family as the brand blue, so every panel read as a weaker,
+    washed-out version of the buttons on it and the whole surface went cold
+    and flat. Pulling the neutrals to a warm grey (hue ~35°, saturation under
+    12%) puts them in a different family from the blue, so the blue reads as
+    the one deliberate colour and the paper behind it reads as paper.
+
+    The text stays navy. Warm paper under cool ink is the pairing that makes
+    print look expensive; warming both would have turned the panel sepia.
+  */
+  --ds-background: #f7f5f1; /* the page behind everything */
   --ds-surface: #ffffff; /* cards, tables, panels */
   --ds-surface-elevated: #ffffff; /* dialogs, popovers, dropdowns */
-  --ds-surface-sunken: #f1f5f9; /* inset wells, toolbars, table headers */
+  --ds-surface-sunken: #f2efe9; /* inset wells, toolbars, table headers */
 
-  --ds-border: #e2e8f0; /* default hairline */
-  --ds-border-strong: #cbd5e1; /* inputs, dividers that must read */
+  --ds-border: #e7e1d7; /* default hairline */
+  --ds-border-strong: #d2cabb; /* inputs, dividers that must read */
 
   /* Text, strongest to faintest. Contrast against --ds-surface:
      primary 14.8:1, secondary 8.1:1, muted 4.8:1 — all above WCAG AA. */
@@ -182,6 +195,14 @@
   --ds-motion-base: 180ms;
   --ds-motion-slow: 240ms;
   --ds-ease: cubic-bezier(0.2, 0, 0, 1);
+  /*
+    The press curve. Decided 10 December 2026 — "button animation like apple
+    uiux". Apple's own interface curve: almost all of the movement happens in
+    the first third, then it settles. Against `--ds-ease` it is the difference
+    between a control that slides and one that answers, which is what makes a
+    press feel physical rather than animated.
+  */
+  --ds-ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
 
   /* Focus ring, as one value so every control gets the same one. */
   --ds-focus-ring: 0 0 0 2px var(--ds-surface), 0 0 0 4px var(--ds-focus);
@@ -217,13 +238,15 @@
   untouched — a brand colour is the same colour in either theme.
 */
 :root[data-theme="dark"] {
-  --ds-background: #0a1628;
-  --ds-surface: #111f35;
-  --ds-surface-elevated: #16263f;
-  --ds-surface-sunken: #0d1b2f;
+  /* Dark gets the same treatment in reverse: a touch of warmth in the
+     greys so the surface is not a second shade of the brand blue. */
+  --ds-background: #0f1623;
+  --ds-surface: #181f2d;
+  --ds-surface-elevated: #1f2736;
+  --ds-surface-sunken: #121926;
 
-  --ds-border: #1f334f;
-  --ds-border-strong: #2d4566;
+  --ds-border: #2a3140;
+  --ds-border-strong: #3c4454;
 
   --ds-text-primary: #e8eef7;
   --ds-text-secondary: #b3c2d6;
@@ -337,4 +360,67 @@
   --transition-duration-ds-base: var(--ds-motion-base);
   --transition-duration-ds-slow: var(--ds-motion-slow);
   --ease-ds: var(--ds-ease);
+  --ease-ds-spring: var(--ds-ease-spring);
+}
+
+/* ─────────────────────────────────────────────────────────────────────────
+   The older `--dc-*` surfaces, warmed for the admin only
+
+   The panel still writes `bg-[var(--dc-sky-soft)]` in a few hundred places —
+   nav hovers, page backgrounds, inset wells — and those values are shared
+   with rnos.in itself, where the cool blue wash is correct and wanted. So
+   they are re-pointed HERE, inside `[data-admin-chrome]`, which is the shell
+   root: every admin screen picks up the warm value with no class touched, and
+   the public site is not changed by a single pixel.
+
+   This is a bridge, not a layer. Each screen that migrates to `ds-` tokens
+   takes its classes out of this block's reach on its own.
+   ───────────────────────────────────────────────────────────────────────── */
+
+[data-admin-chrome] {
+  --dc-sky-soft: #f3efe7; /* was #F1F8FF — nav hover, inset wells */
+  --dc-blue-soft: #eef4fb; /* was #EAF4FF — kept blue, pulled off neon */
+  --dc-cream: #fdf9f2;
+}
+
+/* ─────────────────────────────────────────────────────────────────────────
+   Texture
+
+   "kuchh texture deo". A flat fill at this size reads as unprinted plastic,
+   and gradients were already tried on this panel — they are what made it
+   look loud. Grain is the quiet version: one tileable SVG of fractal noise
+   at 2.5% opacity, which at normal viewing distance is not visible as a
+   pattern but stops a large surface from looking like nothing.
+
+   It is one data URI rather than an image request, and it is switched off for
+   anyone who has asked for reduced motion — a texture nobody can see is not
+   worth a repaint.
+
+   WHERE IT GOES MATTERS. This class belongs on `.dc-ambient-layer`, the
+   element that already sits at `z-index: -1` behind the whole shell and
+   already clips its own overflow for the orbs. Painting it anywhere else —
+   the shell root, the sidebar — puts an absolutely-positioned pseudo-element
+   in the same stacking context as the content, where it lands ABOVE every
+   child that is not itself positioned. At 2.5% that is a grey veil nobody
+   can see but everybody renders. Verified in Chromium against the compiled
+   stylesheet: text measures the same ink with the grain on and off.
+   ───────────────────────────────────────────────────────────────────────── */
+
+.ds-grain::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.025;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+:root[data-theme="dark"] .ds-grain::before {
+  opacity: 0.045;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ds-grain::before {
+    display: none;
+  }
 }

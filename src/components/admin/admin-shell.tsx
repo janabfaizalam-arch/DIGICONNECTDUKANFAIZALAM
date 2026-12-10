@@ -28,17 +28,14 @@ import { AnimatePresence, motion } from "framer-motion";
 import { AdminBreadcrumbs } from "@/components/admin/admin-breadcrumbs";
 import { AdminGlobalSearch } from "@/components/admin/admin-global-search";
 import { AdminNotificationsBell } from "@/components/admin/admin-notifications-bell";
-import { AdminWorkspaceSwitch } from "@/components/admin/admin-workspace-switch";
 import { useWhatsAppInboxRealtime } from "@/components/admin/whatsapp-inbox/use-whatsapp-inbox-realtime";
 import { isWhatsAppWorkspacePath, WHATSAPP_WORKSPACE_PATH } from "@/lib/admin/whatsapp-workspace";
 import { DigiConnectLoader } from "@/components/ui/digiconnect-loader";
 import { LogoutButton } from "@/components/auth/logout-button";
 import {
-  getAdminWorkspace,
   isAdminNavActive,
   navigableGroups,
   pinnedAdminItems,
-  workspaceForPath,
   type AdminNavGroup,
   type AdminNavItem,
 } from "@/lib/admin/nav";
@@ -52,14 +49,6 @@ const GROUP_COLLAPSE_KEY = "dcd_admin_nav_groups";
    Navigation
    ───────────────────────────────────────────────────────────────────────── */
 
-/**
- * The sidebar for whichever workspace you are in.
- *
- * Only that workspace's groups render, which is the point of having two: the
- * customer list is no longer half partner screens. Groups remember whether
- * they were open, and the group holding the current page opens itself, so
- * arriving from a link never leaves you looking at a collapsed list.
- */
 /**
  * One row of the nav.
  *
@@ -101,19 +90,36 @@ function NavItem({
                       }}
                       aria-current={active ? "page" : undefined}
                       className={cn(
-                        "group relative flex items-center gap-2.5 rounded-xl px-2.5 py-2 transition",
+                        /*
+                          The press is the animation, not a hover glow: 200ms
+                          on Apple's own curve, and the row gives a little
+                          under the finger and comes back. Transform is listed
+                          explicitly so the colour change and the squash share
+                          one timing rather than two.
+                        */
+                        "group relative flex items-center gap-2.5 rounded-xl px-2.5 py-2",
+                        "transition-[background-color,color,transform,box-shadow] duration-200 ease-ds-spring",
+                        "active:scale-[0.978] motion-reduce:transition-none motion-reduce:active:scale-100",
                         collapsed && "justify-center px-0",
                         active
                           ? "bg-[var(--dc-sky-soft)] text-[var(--dc-blue-deep)]"
                           : "text-[var(--dc-ink)] hover:bg-[var(--dc-sky-soft)]",
                       )}
                     >
-                      {/* The active marker is a bar, not a colour change:
-                          colour alone is not a signal everybody receives. */}
+                      {/*
+                        The active marker is a bar, not a colour change:
+                        colour alone is not a signal everybody receives.
+
+                        Blue, not the brand orange it used to be. #201 decided
+                        that anything a person clicks, focuses or is currently
+                        on is blue and orange is brand only — an orange bar
+                        marking the open screen is a control painted in the
+                        logo's colour, which is the exact confusion that
+                        decision removed everywhere else.
+                      */}
                       {active ? (
                         <span
-                          className="absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-full"
-                          style={{ background: "var(--dc-grad-flame)" }}
+                          className="absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-full bg-ds-primary"
                           aria-hidden="true"
                         />
                       ) : null}
@@ -173,6 +179,15 @@ function NavItem({
 
 }
 
+/**
+ * The whole sidebar: the day's six screens, then the sections.
+ *
+ * One list. There is no workspace to be in and nothing to switch between —
+ * the owner said to end the Customer / Partners split, so partner screens are
+ * sections here like any other. Sections remember whether they were open, and
+ * the one holding the current page opens itself, so arriving from a link never
+ * leaves you looking at a collapsed list.
+ */
 function AdminNav({
   groups,
   collapsed,
@@ -239,16 +254,17 @@ function AdminNav({
       {/*
         The six screens this shop opens every day, above everything.
 
-        They sit in five different groups and two different workspaces — DC
-        Partners is on the partner side — so reaching them daily meant opening
-        five groups, or switching workspace for the sixth. They are the same
-        NavItem as in their groups, so nothing here is a second version of a
-        screen; it is the same row, reachable without hunting.
+        They sat in five different groups, all closed, so starting work meant
+        opening five headings. `navigableGroups()` now takes these six out of
+        their own groups, because leaving them in both places is what put
+        Dashboard, Customers and Open WhatsApp in the sidebar twice. The row
+        here is built from the same one definition in `nav.ts`, so a screen
+        renamed there is renamed here.
       */}
       {pinned.length ? (
         <div className="pb-1">
           {!collapsed ? (
-            <p className="px-2.5 pb-1 text-[11px] font-bold uppercase tracking-[0.14em] text-ds-text-muted">
+            <p className="px-2.5 pb-1 text-[11px] font-extrabold uppercase tracking-[0.14em] text-ds-text-muted">
               Daily
             </p>
           ) : null}
@@ -282,14 +298,17 @@ function AdminNav({
                 onClick={() => toggleGroup(group.id)}
                 aria-expanded={open}
                 className={cn(
-                  "mb-0.5 flex h-8 w-full items-center justify-between rounded-lg px-2.5 text-left transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--dc-blue-bright)]",
+                  "mb-0.5 flex h-8 w-full items-center justify-between rounded-lg px-2.5 text-left",
+                  "transition-[background-color,color] duration-200 ease-ds-spring",
+                  "focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--dc-blue-bright)]",
                   groupHasActive ? "bg-[var(--dc-sky-soft)]" : "hover:bg-[var(--dc-sky-soft)]",
                 )}
               >
                 <span
                   className={cn(
                     "text-[11px] font-extrabold uppercase tracking-[0.13em]",
-                    groupHasActive ? "text-[var(--dc-flame)]" : "text-[var(--dc-body)]",
+                    // Blue for the same reason as the active bar above.
+                    groupHasActive ? "text-ds-primary" : "text-ds-text-muted",
                   )}
                 >
                   {group.label}
@@ -303,7 +322,7 @@ function AdminNav({
                 />
               </button>
             ) : (
-              <div className="my-1.5 h-px bg-[var(--dc-ink)]/8" aria-hidden="true" />
+              <div className="my-1.5 h-px bg-ds-border" aria-hidden="true" />
             )}
 
             {open ? (
@@ -344,11 +363,10 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   // second set of chrome around something that already has its own rail.
   const isFullScreen = isWhatsAppWorkspacePath(pathname);
 
-  const workspaceId = workspaceForPath(pathname);
-  const workspace = getAdminWorkspace(workspaceId);
-  // Half-built screens are listed on the workspace home with a label, never
-  // offered here as though they worked.
-  const groups = navigableGroups(workspace);
+  // One list: no workspace to be in, nothing to switch between. Half-built
+  // screens and the pinned six are taken out by `navigableGroups` — the first
+  // because they do not work yet, the second because they are drawn above.
+  const groups = navigableGroups();
   const { unreadCount: whatsAppUnreadCount } = useWhatsAppInboxRealtime();
 
   useEffect(() => {
@@ -409,9 +427,9 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         The decorative orbs are clipped by `.dc-ambient-layer`, which has its
         own `overflow: hidden`, so nothing here depends on this for them.
       */
-      className="dc-ambient relative min-h-screen overflow-x-clip bg-[var(--dc-sky-soft)] font-sans text-[var(--dc-ink)] antialiased"
+      className="dc-ambient relative min-h-screen overflow-x-clip bg-ds-background font-sans text-[var(--dc-ink)] antialiased"
     >
-      <div className="dc-ambient-layer" aria-hidden="true">
+      <div className="dc-ambient-layer ds-grain" aria-hidden="true">
         <div className="dc-orb dc-orb-blue -left-[18%] -top-[22%] h-[30rem] w-[30rem] opacity-30" />
         <div className="dc-orb dc-orb-flame -right-[16%] top-[38%] h-[26rem] w-[26rem] opacity-20" />
       </div>
@@ -420,7 +438,15 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         {/* Desktop sidebar */}
         <aside
           className={cn(
-            "sticky top-0 hidden h-screen shrink-0 flex-col justify-between border-r border-[var(--dc-ink)]/8 bg-white/70 px-2.5 py-4 backdrop-blur-xl transition-[width] duration-300 lg:flex",
+            /*
+              `ring-1 ring-inset` on the right edge, not `border-r`:
+              globals.css:157 sets `* { border-color: var(--border) }`
+              unlayered, which outranks every Tailwind border-colour utility,
+              so a bordered edge in here renders in a colour nobody chose.
+              A ring is a shadow and is unaffected.
+            */
+            "sticky top-0 hidden h-screen shrink-0 flex-col justify-between bg-ds-surface/80 px-2.5 py-4 backdrop-blur-xl lg:flex",
+            "shadow-[inset_-1px_0_0_var(--ds-border)] transition-[width] duration-300 ease-ds-spring",
             collapsed ? "w-[4.75rem]" : "w-[17.5rem]",
           )}
         >
@@ -431,14 +457,10 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                 type="button"
                 onClick={toggleCollapsed}
                 aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-                className="ml-auto flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--dc-ink)]/10 bg-white/70 text-[var(--dc-body)] transition hover:text-[var(--dc-ink)]"
+                className="ml-auto flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ring-1 ring-[var(--dc-ink)]/10 bg-white/70 text-[var(--dc-body)] transition-[color,background-color,transform] duration-200 ease-ds-spring hover:text-[var(--dc-ink)] active:scale-90 motion-reduce:active:scale-100"
               >
                 {collapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
               </button>
-            </div>
-
-            <div className={cn(collapsed ? "px-0" : "px-1")}>
-              <AdminWorkspaceSwitch active={workspaceId} collapsed={collapsed} />
             </div>
 
             <div className="min-h-0 flex-1 overflow-y-auto pb-3">
@@ -510,7 +532,6 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                 </div>
 
                 <div className="mb-3">
-                  <AdminWorkspaceSwitch active={workspaceId} onNavigate={() => setMobileOpen(false)} />
                 </div>
 
                 <div className="min-h-0 flex-1 overflow-y-auto">
