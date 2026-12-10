@@ -20,7 +20,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { ADMIN_PINNED_ROUTES, ADMIN_WORKSPACES, flattenAdminNav, pinnedAdminItems } from "./nav";
+import { ADMIN_NAV_GROUPS, ADMIN_PINNED_ROUTES, flattenAdminNav, navigableGroups, pinnedAdminItems } from "./nav";
 import { readCode } from "@/lib/testing/source";
 
 const shell = readCode("src/components/admin/admin-shell.tsx");
@@ -48,17 +48,31 @@ describe("what is pinned", () => {
     expect(pinnedAdminItems()).toHaveLength(ADMIN_PINNED_ROUTES.length);
   });
 
-  it("crosses the workspace boundary, which is the reason it exists", () => {
-    // If every pinned screen were in one workspace, the switcher would not be
-    // in the way and this whole section would be decoration.
-    const workspaceOf = (href: string) =>
-      ADMIN_WORKSPACES.find((workspace) =>
-        workspace.groups.some((group) => group.items.some((item) => item.href === href)),
-      )?.id;
+  it("spans sections, which is the reason it exists", () => {
+    /*
+      If all six lived in one section, opening that section would do the same
+      job and this whole block would be decoration. They are spread across
+      five, every one of them collapsed by default — that is the five headings
+      a day used to start with.
+    */
+    const sectionOf = (href: string) =>
+      ADMIN_NAV_GROUPS.find((group) => group.items.some((item) => item.href === href))?.id;
 
-    const workspaces = new Set(ADMIN_PINNED_ROUTES.map((href) => workspaceOf(href)));
-    expect(workspaces.size).toBeGreaterThan(1);
-    expect(workspaceOf("/admin/agency-partners")).toBe("partner");
+    const sections = new Set(ADMIN_PINNED_ROUTES.map((href) => sectionOf(href)));
+    expect(sections.size).toBeGreaterThanOrEqual(5);
+    expect(sectionOf("/admin/agency-partners")).toBe("partners");
+  });
+
+  it("is taken out of its own section, so nothing is listed twice", () => {
+    /*
+      This is the bug the owner caught in the first pinned build: Dashboard in
+      Daily AND in Overview, Customers in Daily AND in Customers, Open
+      WhatsApp in Daily AND in WhatsApp — "1 hi data kai jagah dikhra".
+    */
+    const sections = navigableGroups().flatMap((group) => group.items.map((item) => item.href));
+    for (const href of ADMIN_PINNED_ROUTES) {
+      expect(sections, `${href} is drawn pinned AND inside its section`).not.toContain(href);
+    }
   });
 
   it("pins screens that are really in the nav", () => {

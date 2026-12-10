@@ -80,3 +80,32 @@ describe("the sidebar stops shouting", () => {
     expect(footer).toContain("hover:text-ds-danger");
   });
 });
+
+describe("the texture sits behind the panel, not over it", () => {
+  /*
+    "kuchh texture deo". The grain is one `::before` of fractal noise at 2.5%
+    opacity, and WHERE it is attached is the whole of whether it works.
+
+    `.dc-ambient-layer` is already `position: absolute; z-index: -1` with its
+    own `overflow: hidden` — a layer behind the entire shell. Attached there,
+    the noise paints under everything. Attached to the shell root or the
+    sidebar instead, the same pseudo-element lands in the same stacking
+    context as the content, where an absolutely-positioned box paints ABOVE
+    every sibling that is not itself positioned: a grey film over half the
+    panel that is too faint to notice and impossible to explain later.
+
+    Measured in Chromium against the compiled stylesheet: with the grain on
+    the ambient layer, an empty background goes from 1 flat colour to 35 and
+    the darkest pixel of a paragraph stays at exactly 31 — the texture is
+    visible and the ink is untouched. Moved to the root, the ink changes.
+  */
+  it("attaches the grain to the ambient layer and nowhere else", () => {
+    expect(shell).toContain('className="dc-ambient-layer ds-grain"');
+    expect(shell.match(/ds-grain/g) ?? [], "the grain is attached in more than one place").toHaveLength(1);
+  });
+
+  it("keeps it off the shell root, where it would paint over the page", () => {
+    const root = shell.slice(shell.indexOf("data-admin-chrome"), shell.indexOf("dc-ambient-layer"));
+    expect(root).not.toContain("ds-grain");
+  });
+});

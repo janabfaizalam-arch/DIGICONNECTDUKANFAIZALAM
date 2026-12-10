@@ -61,7 +61,6 @@ describe("admin typography floor", () => {
       "src/components/admin/primitives/controls-ui.tsx",
       "src/components/admin/primitives/layout.tsx",
       "src/components/admin/primitives/states.tsx",
-      "src/components/admin/admin-workspace-switch.tsx",
     ].map((relative) => join(ROOT, relative));
 
     const offenders = foundation.flatMap((file) =>

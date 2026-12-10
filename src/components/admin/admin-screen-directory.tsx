@@ -4,37 +4,50 @@ import Link from "next/link";
 import { ArrowUpRight, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 
-import { getAdminWorkspace, type AdminWorkspaceId } from "@/lib/admin/nav";
+import { ADMIN_NAV_GROUPS } from "@/lib/admin/nav";
 import { cn } from "@/lib/utils";
 
 /**
- * Everything in this workspace, on one screen, with a search box.
+ * A list of screens on one page, grouped, with a search box.
  *
  * The panel's real problem was never a missing feature — it was that
  * twenty-five screens had no link anywhere and the rest were spread over a
- * sidebar you had to already know. This is the answer to "yeh kahan hai": one
- * page listing every screen in the workspace, grouped, each with a line saying
- * what it is for, and a filter that searches those lines as well as the names.
+ * sidebar you had to already know. This is the answer to "yeh kahan hai": a
+ * page listing the screens, each with a line saying what it is for, and a
+ * filter that searches those lines as well as the names.
  *
- * It is generated from the same `ADMIN_WORKSPACES` map the sidebar uses, so a
- * screen added to the nav appears here automatically and one that is missing
- * from the nav fails the contract test before it can hide.
+ * `groupIds` picks which sections to list, in the order given; omitted, it
+ * lists the whole panel. Either way it is generated from the same
+ * `ADMIN_NAV_GROUPS` map the sidebar uses, so a screen added to the nav
+ * appears here automatically and one that is missing from the nav fails the
+ * contract test before it can hide.
  */
-export function AdminWorkspaceDirectory({
-  workspace: workspaceId,
+export function AdminScreenDirectory({
+  groupIds,
+  label = "Admin",
   className,
 }: {
-  workspace: AdminWorkspaceId;
+  groupIds?: string[];
+  /** Used for the region's accessible name. */
+  label?: string;
   className?: string;
 }) {
-  const workspace = getAdminWorkspace(workspaceId);
+  const allGroups = useMemo(
+    () =>
+      groupIds
+        ? (groupIds
+            .map((id) => ADMIN_NAV_GROUPS.find((group) => group.id === id))
+            .filter(Boolean) as typeof ADMIN_NAV_GROUPS)
+        : ADMIN_NAV_GROUPS,
+    [groupIds],
+  );
   const [query, setQuery] = useState("");
 
   const groups = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    if (!needle) return workspace.groups;
+    if (!needle) return allGroups;
 
-    return workspace.groups
+    return allGroups
       .map((group) => ({
         ...group,
         items: group.items.filter((item) =>
@@ -42,12 +55,12 @@ export function AdminWorkspaceDirectory({
         ),
       }))
       .filter((group) => group.items.length);
-  }, [workspace, query]);
+  }, [allGroups, query]);
 
-  const total = workspace.groups.reduce((count, group) => count + group.items.length, 0);
+  const total = allGroups.reduce((count, group) => count + group.items.length, 0);
 
   return (
-    <section className={cn("space-y-4", className)} aria-label={`${workspace.label} sections`}>
+    <section className={cn("space-y-4", className)} aria-label={`${label} sections`}>
       <div className="relative">
         <Search
           className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--dc-body)]"

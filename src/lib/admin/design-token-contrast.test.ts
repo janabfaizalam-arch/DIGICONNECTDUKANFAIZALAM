@@ -45,7 +45,7 @@ describe("the resolver agrees with the browser", () => {
   });
 
   it("layers the dark block over the light one, rather than replacing it", () => {
-    expect(resolve("--ds-surface", tokens.dark)).toBe("#111f35");
+    expect(resolve("--ds-surface", tokens.dark)).toBe("#181f2d");
     expect(resolve("--ds-text-primary", tokens.dark)).toBe("#e8eef7");
     // Not overridden in the dark block, so it must come through unchanged.
     // Compared raw rather than through resolve(), which only returns colours —

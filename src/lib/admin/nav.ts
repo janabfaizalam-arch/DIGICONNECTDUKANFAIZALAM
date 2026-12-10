@@ -10,19 +10,17 @@
  *
  * Two things fix it and both live in this file.
  *
- * **Every screen is placed.** `ADMIN_WORKSPACES` below is the complete map of
+ * **Every screen is placed.** `ADMIN_NAV_GROUPS` below is the complete map of
  * the panel. A screen is either in a group here or named in
  * `ADMIN_CHILD_ROUTES` as something reached from its parent — and a contract
  * test walks `src/app/admin` and fails the build if a screen is in neither.
  * A new screen cannot become invisible the way these did.
  *
- * **Customer work and partner work are separated.** They were interleaved in
- * one list, so running the customer business meant reading past partner
- * payouts and commission rules to find the applications queue. There are two
- * workspaces now with a toggle between them: `customer`, which is the whole
- * customer-facing business, and `partner`, which is the DC Partner and staff
- * side. The partner workspace is a move, not a build — the same screens as
- * before, gathered where they belong.
+ * **The day's six screens come first.** The rest is one ordered list of
+ * sections, closed by default. There was a Customer / Partners-&-Staff
+ * switcher here; the owner said to end that split, so partner work is now
+ * sections of the same nav rather than a side you have to be on. Nothing was
+ * built or deleted to do it — the same screens, in one order.
  */
 
 import type { LucideIcon } from "lucide-react";
@@ -75,7 +73,6 @@ import {
    Types
    ───────────────────────────────────────────────────────────────────────── */
 
-export type AdminWorkspaceId = "customer" | "partner";
 
 export type AdminNavItem = {
   href: string;
@@ -83,7 +80,7 @@ export type AdminNavItem = {
   /** One line, in plain words, saying what the screen is for. */
   description: string;
   icon: LucideIcon;
-  /** Emphasised in the nav and on the workspace home. */
+  /** Emphasised in the nav and on the directory page. */
   emphasis?: boolean;
   /**
    * A screen that exists but is not wired to the database yet.
@@ -92,7 +89,7 @@ export type AdminNavItem = {
    * ended up with screens nobody could find. Hiding a half-built feature and
    * linking to it as though it worked are both wrong: the support ticket desk
    * saves to `localStorage`, so answering a customer there loses the answer on
-   * the next device. Marked ones are listed on the workspace home with a plain
+   * the next device. Marked ones are listed on the directory page with a plain
    * "not connected yet" label and kept out of the sidebar, so you know it
    * exists, know not to rely on it, and are not led into it by accident.
    */
@@ -112,23 +109,13 @@ export type AdminNavItem = {
 export type AdminNavGroup = {
   id: string;
   label: string;
-  /** One line describing the group, shown on the workspace home. */
+  /** One line describing the group, shown on the directory page. */
   blurb: string;
   icon: LucideIcon;
   defaultCollapsed?: boolean;
   items: AdminNavItem[];
 };
 
-export type AdminWorkspace = {
-  id: AdminWorkspaceId;
-  label: string;
-  /** Shown under the label in the workspace switcher. */
-  tagline: string;
-  icon: LucideIcon;
-  /** Where the toggle lands when this workspace is chosen. */
-  home: string;
-  groups: AdminNavGroup[];
-};
 
 /* ─────────────────────────────────────────────────────────────────────────
    Canonical routes
@@ -139,11 +126,19 @@ export const ADMIN_SERVICES_ROUTE = "/admin/services";
 export const ADMIN_HOMEPAGE_CMS_ROUTE = "/admin/homepage";
 export const ADMIN_PARTNER_HOME = "/admin/partners";
 
+
 /* ─────────────────────────────────────────────────────────────────────────
-   Workspace 1 — the customer business
+   The nav
+
+   One list. There was a Customer / Partners-&-Staff switcher here until the
+   owner said to end the split: a DC partner's payout and the customer who
+   paid for the work are the same business on two screens, and making him
+   choose a side before navigating cost a click on every crossing. Both
+   halves are now sections of one nav, ordered by how often this shop opens
+   them rather than by which half of the company they belong to.
    ───────────────────────────────────────────────────────────────────────── */
 
-const CUSTOMER_GROUPS: AdminNavGroup[] = [
+export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
   {
     id: "overview",
     label: "Overview",
@@ -161,9 +156,8 @@ const CUSTOMER_GROUPS: AdminNavGroup[] = [
   {
     id: "whatsapp",
     label: "WhatsApp",
-    blurb: "Every WhatsApp conversation, template and send, in one place.",
+    blurb: "Every chat, template and broadcast in one screen.",
     icon: MessagesSquare,
-    defaultCollapsed: true,
     items: [
       {
         /*
@@ -184,8 +178,8 @@ const CUSTOMER_GROUPS: AdminNavGroup[] = [
   },
   {
     id: "customers",
-    label: "Customers",
-    blurb: "Everyone who has walked in or signed up.",
+    label: "Customers & Leads",
+    blurb: "Everyone you file for, and everyone who has asked.",
     icon: UsersRound,
     defaultCollapsed: true,
     items: [
@@ -210,15 +204,6 @@ const CUSTOMER_GROUPS: AdminNavGroup[] = [
         icon: LifeBuoy,
         unfinished: "Saves to this browser only — not to the database yet.",
       },
-    ],
-  },
-  {
-    id: "leads",
-    label: "Leads & Sales",
-    blurb: "People who asked but have not yet paid.",
-    icon: TrendingUp,
-    defaultCollapsed: true,
-    items: [
       {
         href: "/admin/leads",
         label: "Leads",
@@ -243,8 +228,8 @@ const CUSTOMER_GROUPS: AdminNavGroup[] = [
   {
     id: "work",
     label: "Work in progress",
-    blurb: "Everything currently being filed.",
-    icon: ClipboardList,
+    blurb: "What is open on the counter right now.",
+    icon: FileText,
     defaultCollapsed: true,
     items: [
       {
@@ -276,10 +261,143 @@ const CUSTOMER_GROUPS: AdminNavGroup[] = [
     ],
   },
   {
+    id: "partners",
+    label: "DC Partners",
+    blurb: "The people selling on your behalf, and their branches.",
+    icon: UserCheck,
+    defaultCollapsed: true,
+    items: [
+      {
+        href: ADMIN_PARTNER_HOME,
+        label: "Partner Home",
+        description: "Every partner and commission screen, in one list",
+        icon: Gauge,
+      },
+      {
+        href: ADMIN_DIGI_PARTNERS_ROUTE,
+        label: "DC Partners",
+        description: "Every partner, their KYC and their performance",
+        icon: UserCheck,
+        emphasis: true,
+      },
+      {
+        href: "/admin/partner-applications",
+        label: "Applications to Join",
+        description: "New partner signups waiting to be approved",
+        icon: UserPlus,
+      },
+      {
+        href: "/admin/partner-banners",
+        label: "Partner Banners",
+        description: "The slider on the partner app's home screen",
+        icon: Image,
+      },
+      {
+        // Belongs with the partners who sell from it, not with the customer
+        // catalogue — it carries their pricing, not the shop's.
+        //
+        // Called "Agent Catalogue" until now, from when partners were called
+        // agents. Nobody looking for where partner services are created was
+        // going to find it under that name, and the screen it opens is titled
+        // "Agent Services" on a page headed "Agent Controls" — three names for
+        // one thing, none of them the word somebody searches for.
+        href: "/admin/agent-services",
+        label: "Services & Prices",
+        description: "Add services; set customer and DC Partner prices",
+        icon: IdCard,
+        emphasis: true,
+      },
+      {
+        href: "/admin/branches",
+        label: "Branches",
+        description: "Regional offices and who runs each",
+        icon: Building2,
+      },
+    ],
+  },
+  {
+    id: "earnings",
+    label: "Commissions & Payouts",
+    blurb: "What they earned and what you owe.",
+    icon: Percent,
+    defaultCollapsed: true,
+    items: [
+      {
+        href: "/admin/commission-rules",
+        label: "Commission Rules",
+        description: "What a partner earns on each service",
+        icon: Percent,
+      },
+      {
+        href: "/admin/ap-commissions",
+        label: "Partner Commissions",
+        description: "Approve earnings to credit a partner's wallet",
+        icon: ShieldCheck,
+      },
+      {
+        href: "/admin/ap-payouts",
+        label: "Partner Payouts",
+        description: "Pay or reject withdrawal requests",
+        icon: BanknoteArrowUp,
+      },
+      {
+        href: "/admin/commissions",
+        label: "Agent Commissions",
+        description: "The older agent commission ledger, kept for history",
+        icon: ReceiptText,
+      },
+    ],
+  },
+  {
+    id: "money",
+    label: "Money",
+    blurb: "What came in and what went out.",
+    icon: WalletCards,
+    defaultCollapsed: true,
+    items: [
+      {
+        href: "/admin/payments",
+        label: "Payments",
+        description: "Every payment taken, online and at the counter",
+        icon: ReceiptText,
+      },
+      {
+        href: "/admin/offline-invoices",
+        label: "Offline Invoices",
+        description: "Bills raised by hand for walk-in work",
+        icon: FileSpreadsheet,
+      },
+      {
+        href: "/admin/wallet",
+        label: "Wallet & Cashback",
+        description: "Customer wallet balances and the cashback you owe",
+        icon: WalletCards,
+      },
+      {
+        href: "/admin/coupons",
+        label: "Coupons",
+        description: "Discount codes and how often each has been used",
+        icon: BadgePercent,
+      },
+      {
+        href: "/admin/referrals",
+        label: "Referrals & Pay Links",
+        description: "Referral codes and one-off payment links",
+        icon: Share2,
+      },
+      {
+        href: "/admin/payment-reconciliation",
+        label: "Reconciliation",
+        description: "Match what Razorpay says against what you recorded",
+        icon: Sheet,
+      },
+    ],
+  },
+  {
     id: "catalogue",
-    label: "Services",
-    blurb: "What you sell, what it costs, and what you ask for it.",
-    icon: ListChecks,
+    label: "Services & Documents",
+    blurb: "What you sell, and the papers you produce.",
+    icon: Package,
     defaultCollapsed: true,
     items: [
       {
@@ -301,12 +419,26 @@ const CUSTOMER_GROUPS: AdminNavGroup[] = [
         description: "Monthly plans, prices, features and add-ons shown on /packages",
         icon: Package,
       },
+      {
+        href: "/admin/project-reports",
+        label: "DPR",
+        description: "Bank-ready DPR for a new project: cost, finance, projections, DSCR, break-even",
+        icon: ClipboardList,
+        emphasis: true,
+      },
+      {
+        href: "/admin/balance-sheets",
+        label: "Balance Sheet",
+        description: "Bank-ready balance sheets and P&L for a customer's loan file",
+        icon: Landmark,
+        emphasis: true,
+      },
     ],
   },
   {
     id: "website",
     label: "Website",
-    blurb: "Everything a visitor sees on rnos.in, editable here.",
+    blurb: "Everything a visitor to rnos.in sees.",
     icon: Globe,
     defaultCollapsed: true,
     items: [
@@ -387,79 +519,10 @@ const CUSTOMER_GROUPS: AdminNavGroup[] = [
     ],
   },
   {
-    // Admin only, like everything in this panel: the pages and their API
-    // routes check isAdminRole. Kept to these two on purpose for now.
-    id: "accountant",
-    label: "Accountant",
-    blurb: "Bank-ready DPR and balance sheets for a customer's loan file.",
-    icon: Landmark,
-    items: [
-      {
-        href: "/admin/project-reports",
-        label: "DPR",
-        description: "Bank-ready DPR for a new project: cost, finance, projections, DSCR, break-even",
-        icon: ClipboardList,
-        emphasis: true,
-      },
-      {
-        href: "/admin/balance-sheets",
-        label: "Balance Sheet",
-        description: "Bank-ready balance sheets and P&L for a customer's loan file",
-        icon: Landmark,
-        emphasis: true,
-      },
-    ],
-  },
-  {
-    id: "money",
-    label: "Money",
-    blurb: "What came in, what is owed, and what was discounted.",
-    icon: WalletCards,
-    defaultCollapsed: true,
-    items: [
-      {
-        href: "/admin/payments",
-        label: "Payments",
-        description: "Every payment taken, online and at the counter",
-        icon: ReceiptText,
-      },
-      {
-        href: "/admin/offline-invoices",
-        label: "Offline Invoices",
-        description: "Bills raised by hand for walk-in work",
-        icon: FileSpreadsheet,
-      },
-      {
-        href: "/admin/wallet",
-        label: "Wallet & Cashback",
-        description: "Customer wallet balances and the cashback you owe",
-        icon: WalletCards,
-      },
-      {
-        href: "/admin/coupons",
-        label: "Coupons",
-        description: "Discount codes and how often each has been used",
-        icon: BadgePercent,
-      },
-      {
-        href: "/admin/referrals",
-        label: "Referrals & Pay Links",
-        description: "Referral codes and one-off payment links",
-        icon: Share2,
-      },
-      {
-        href: "/admin/payment-reconciliation",
-        label: "Reconciliation",
-        description: "Match what Razorpay says against what you recorded",
-        icon: Sheet,
-      },
-    ],
-  },
-  {
     id: "messages",
-    label: "Messages",
-    blurb: "What the system sends, and whether it arrived.",
-    icon: MessageSquare,
+    label: "Messages & Health",
+    blurb: "Reminders going out, and the pipes they go through.",
+    icon: Bell,
     defaultCollapsed: true,
     items: [
       {
@@ -497,7 +560,7 @@ const CUSTOMER_GROUPS: AdminNavGroup[] = [
   {
     id: "insight",
     label: "Reports & Automation",
-    blurb: "What the numbers say, and what runs on its own.",
+    blurb: "What the numbers say, and what runs by itself.",
     icon: BarChart3,
     defaultCollapsed: true,
     items: [
@@ -539,7 +602,7 @@ const CUSTOMER_GROUPS: AdminNavGroup[] = [
   {
     id: "settings",
     label: "Settings",
-    blurb: "How the platform itself behaves.",
+    blurb: "Switches you touch once and then leave alone.",
     icon: Settings,
     defaultCollapsed: true,
     items: [
@@ -567,147 +630,7 @@ const CUSTOMER_GROUPS: AdminNavGroup[] = [
   },
 ];
 
-/* ─────────────────────────────────────────────────────────────────────────
-   Workspace 2 — partners and staff
-   ───────────────────────────────────────────────────────────────────────── */
 
-/**
- * A move, not a build.
- *
- * Every screen here already existed and already worked; it was sitting in the
- * customer sidebar making that list longer. Nothing new is added until the
- * partner side is designed on its own terms.
- */
-const PARTNER_GROUPS: AdminNavGroup[] = [
-  {
-    id: "partner-overview",
-    label: "Overview",
-    blurb: "What this workspace holds.",
-    icon: LayoutDashboard,
-    items: [
-      {
-        href: ADMIN_PARTNER_HOME,
-        label: "Partner Home",
-        description: "Every partner and commission screen, in one list",
-        icon: Gauge,
-      },
-    ],
-  },
-  {
-    id: "partners",
-    label: "DC Partners",
-    blurb: "The people selling on your behalf.",
-    icon: UserCheck,
-    defaultCollapsed: true,
-    items: [
-      {
-        href: ADMIN_DIGI_PARTNERS_ROUTE,
-        label: "DC Partners",
-        description: "Every partner, their KYC and their performance",
-        icon: UserCheck,
-        emphasis: true,
-      },
-      {
-        href: "/admin/partner-applications",
-        label: "Applications to Join",
-        description: "New partner signups waiting to be approved",
-        icon: UserPlus,
-      },
-      {
-        href: "/admin/partner-banners",
-        label: "Partner Banners",
-        description: "The slider on the partner app's home screen",
-        icon: Image,
-      },
-      {
-        // Belongs with the partners who sell from it, not with the customer
-        // catalogue — it carries their pricing, not the shop's.
-        //
-        // Called "Agent Catalogue" until now, from when partners were called
-        // agents. Nobody looking for where partner services are created was
-        // going to find it under that name, and the screen it opens is titled
-        // "Agent Services" on a page headed "Agent Controls" — three names for
-        // one thing, none of them the word somebody searches for.
-        href: "/admin/agent-services",
-        label: "Services & Prices",
-        description: "Add services; set customer and DC Partner prices",
-        icon: IdCard,
-        emphasis: true,
-      },
-    ],
-  },
-  {
-    id: "earnings",
-    label: "Commissions & Payouts",
-    blurb: "What partners earn and how it reaches them.",
-    icon: Percent,
-    defaultCollapsed: true,
-    items: [
-      {
-        href: "/admin/commission-rules",
-        label: "Commission Rules",
-        description: "What a partner earns on each service",
-        icon: Percent,
-      },
-      {
-        href: "/admin/ap-commissions",
-        label: "Partner Commissions",
-        description: "Approve earnings to credit a partner's wallet",
-        icon: ShieldCheck,
-      },
-      {
-        href: "/admin/ap-payouts",
-        label: "Partner Payouts",
-        description: "Pay or reject withdrawal requests",
-        icon: BanknoteArrowUp,
-      },
-      {
-        href: "/admin/commissions",
-        label: "Agent Commissions",
-        description: "The older agent commission ledger, kept for history",
-        icon: ReceiptText,
-      },
-    ],
-  },
-  {
-    id: "network",
-    label: "Network",
-    blurb: "Where your people are.",
-    icon: Building2,
-    defaultCollapsed: true,
-    items: [
-      {
-        href: "/admin/branches",
-        label: "Branches",
-        description: "Regional offices and who runs each",
-        icon: Building2,
-      },
-    ],
-  },
-];
-
-/* ─────────────────────────────────────────────────────────────────────────
-   The map
-   ───────────────────────────────────────────────────────────────────────── */
-
-export const ADMIN_WORKSPACES: AdminWorkspace[] = [
-  {
-    id: "customer",
-    label: "Customer",
-    tagline: "The shop, the website and everyone you file for",
-    icon: UsersRound,
-    home: "/admin",
-    groups: CUSTOMER_GROUPS,
-  },
-  {
-    id: "partner",
-    label: "Partners & Staff",
-    tagline: "DC Partners, commissions and branches",
-    icon: UserCheck,
-    home: ADMIN_PARTNER_HOME,
-    groups: PARTNER_GROUPS,
-  },
-];
 
 /**
  * Screens reached from inside another screen rather than from the nav.
@@ -756,24 +679,19 @@ export const ADMIN_CHILD_ROUTES: { href: string; reachedFrom: string }[] = [
    Lookups
    ───────────────────────────────────────────────────────────────────────── */
 
-export function getAdminWorkspace(id: AdminWorkspaceId): AdminWorkspace {
-  return ADMIN_WORKSPACES.find((workspace) => workspace.id === id) ?? ADMIN_WORKSPACES[0];
-}
-
-/** Every nav item across both workspaces, finished or not. */
+/** Every nav item in the nav, finished or not. */
 /**
  * The screens this shop opens every day, in the order its owner named them.
  *
  * Asked which six he opens daily, the answer was: dashboard, applications,
- * customers, DC partners, payments, WhatsApp inbox. Those six sit in FIVE
- * different groups and TWO different workspaces — DC Partners is on the
- * partner side, everything else on the customer side.
+ * customers, DC partners, payments, WhatsApp inbox. Those six sat in five
+ * different groups, all of them closed, so starting work meant opening five
+ * headings before touching a screen.
  *
- * So the daily cost of the nav was five groups to open, or a workspace switch
- * to reach the sixth. That is what this fixes: they are pinned above
- * everything, in both workspaces, so the switcher is for browsing the other
- * fifty-six screens rather than something you touch before you have started
- * work.
+ * They are drawn above everything instead, and `navigableGroups()` takes them
+ * out of their own groups so none of them is listed twice — the sections below
+ * are for the other fifty-odd screens, not for the ones you were always going
+ * to open.
  *
  * This is a list of hrefs rather than duplicated items on purpose — the label,
  * icon and description still come from the one definition below, so a screen
@@ -796,24 +714,32 @@ export function pinnedAdminItems(): AdminNavItem[] {
 }
 
 export function flattenAdminNav(): AdminNavItem[] {
-  return ADMIN_WORKSPACES.flatMap((workspace) =>
-    workspace.groups.flatMap((group) => group.items),
-  ).filter((item) => !item.href.includes("#"));
+  return ADMIN_NAV_GROUPS.flatMap((group) => group.items).filter(
+    (item) => !item.href.includes("#"),
+  );
 }
 
 /**
- * A workspace's groups with the unfinished screens removed.
+ * The groups the sidebar draws.
  *
- * What the sidebar draws. The workspace home still lists them, labelled, so
- * they are visible without being a route somebody takes by mistake.
+ * Three things come out: unfinished screens, screens this business has switched
+ * off, and the pinned six. The pinned ones are drawn above everything by their
+ * own section, so leaving them in their group as well is how Dashboard,
+ * Customers and Open WhatsApp each appeared twice in the sidebar. A group left
+ * with nothing to draw — Overview, whose only screen is the Dashboard — drops
+ * out rather than sitting there as an empty heading.
+ *
+ * Nothing is deleted: the directory page still lists every screen, unfinished
+ * ones labelled, so a screen is never invisible in both places at once.
  */
-export function navigableGroups(workspace: AdminWorkspace): AdminNavGroup[] {
-  return workspace.groups
-    .map((group) => ({
-      ...group,
-      items: group.items.filter((item) => !item.unfinished && !item.hidden),
-    }))
-    .filter((group) => group.items.length);
+export function navigableGroups(): AdminNavGroup[] {
+  const pinned = new Set<string>(ADMIN_PINNED_ROUTES);
+  return ADMIN_NAV_GROUPS.map((group) => ({
+    ...group,
+    items: group.items.filter(
+      (item) => !item.unfinished && !item.hidden && !pinned.has(item.href),
+    ),
+  })).filter((group) => group.items.length);
 }
 
 /** The screens this business has switched off, and why. */
@@ -837,42 +763,12 @@ export function isAdminNavActive(pathname: string, href: string) {
   return pathname === base || pathname.startsWith(`${base}/`);
 }
 
-/**
- * Which workspace a path belongs to.
- *
- * Longest match wins, so `/admin/agency-partners` resolves to the partner
- * workspace rather than to `/admin`, which every path starts with. A path in
- * neither — a child route, an unknown page — stays in the customer workspace,
- * which is the one somebody is in by default.
- */
-export function workspaceForPath(pathname: string): AdminWorkspaceId {
-  let best: { id: AdminWorkspaceId; length: number } | null = null;
-
-  for (const workspace of ADMIN_WORKSPACES) {
-    for (const group of workspace.groups) {
-      for (const item of group.items) {
-        const base = item.href.split("#")[0] || item.href;
-        if (base === "/admin") continue;
-        if (!isAdminNavActive(pathname, base)) continue;
-        if (!best || base.length > best.length) best = { id: workspace.id, length: base.length };
-      }
-    }
-  }
-
-  return best?.id ?? "customer";
-}
-
 export function resolveAdminBreadcrumbs(pathname: string): { label: string; href?: string }[] {
-  const workspace = getAdminWorkspace(workspaceForPath(pathname));
   const crumbs: { label: string; href?: string }[] = [{ label: "Admin", href: "/admin" }];
 
   if (pathname === "/admin") {
     crumbs.push({ label: "Dashboard" });
     return crumbs;
-  }
-
-  if (workspace.id !== "customer") {
-    crumbs.push({ label: workspace.label, href: workspace.home });
   }
 
   // The most specific nav item that covers this path, so a detail page shows
