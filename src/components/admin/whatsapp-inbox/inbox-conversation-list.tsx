@@ -44,6 +44,22 @@ function formatTime(timestamp: string): string {
   return date.toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
+/**
+ * Names the system invents when nobody told it one.
+ *
+ * A row headed "WhatsApp Customer" identifies nobody, so for these the number
+ * becomes the title — which is what the phone app does for a stranger. A real
+ * name beats a number, and a placeholder beats neither.
+ */
+const PLACEHOLDER_NAMES = new Set(["whatsapp customer", "customer", "unknown", "unknown customer"]);
+
+function rowTitle(name: string, phone: string): string {
+  const trimmed = String(name ?? "").trim();
+  if (trimmed && !PLACEHOLDER_NAMES.has(trimmed.toLowerCase())) return trimmed;
+  const digits = String(phone ?? "").replace(/\D/g, "").slice(-10);
+  return digits ? `+91 ${digits}` : trimmed || "Unknown";
+}
+
 function previewIcon(text: string) {
   if (text.startsWith("[Image")) return <ImageIcon className="h-3.5 w-3.5 text-blue-600 flex-shrink-0" />;
   if (text.startsWith("[Document")) return <FileText className="h-3.5 w-3.5 text-amber-600 flex-shrink-0" />;
@@ -185,7 +201,7 @@ export function InboxConversationList({
                 type="button"
                 onClick={() => onSelect(conv)}
                 className={cn(
-                  "flex w-full items-start gap-3 p-3 text-left transition select-none",
+                  "flex w-full items-center gap-3 px-3 py-2.5 text-left transition select-none",
                   isSelected
                     ? "bg-blue-50/80 border-l-4 border-l-[#1268e8]"
                     : "hover:bg-slate-50",
@@ -206,58 +222,67 @@ export function InboxConversationList({
                     : <User className="h-5 w-5" />}
                 </div>
 
-                {/* Info & preview */}
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center justify-between gap-1">
+                {/*
+                  Two lines, the way the phone app has two: who it is and
+                  when, then what they said. It was three — the number had a
+                  line of its own between them — and four chats filled a phone
+                  screen where the real app fits eight.
+                */}
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-baseline justify-between gap-2">
                     <span
                       className={cn(
-                        "truncate text-xs text-slate-900",
+                        "truncate text-sm text-slate-900",
                         hasUnread ? "font-bold" : "font-semibold",
                       )}
                     >
-                      {conv.customerName || conv.phoneNumber}
+                      {rowTitle(conv.customerName, conv.phoneNumber)}
                     </span>
-                    <span className="text-[10px] text-slate-400 flex-shrink-0">
+                    <span
+                      className={cn(
+                        "flex-shrink-0 text-[11px]",
+                        // Unread turns the time green, as it does in the app:
+                        // the whole row says "new" without being read.
+                        hasUnread ? "font-bold text-ds-success" : "text-slate-400",
+                      )}
+                    >
                       {formatTime(conv.lastMessageAt)}
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-1.5 mt-0.5">
-                    <span className="text-[11px] text-slate-500 font-mono">
-                      +91 {conv.phoneNumber.slice(-10)}
-                    </span>
-                    {conv.adSource && (
-                      <span
-                        className="truncate rounded bg-ds-accent-soft px-1 text-[10px] font-semibold text-ds-accent"
-                        title={`Ad se aaya: ${conv.adSource.adName}`}
-                      >
-                        📢 Ad: {conv.adSource.adName}
-                      </span>
-                    )}
-                    {conv.status !== "open" && (
-                      <span
-                        className={cn(
-                          "rounded px-1 text-[10px] font-semibold uppercase",
-                          conv.status === "resolved" && "bg-emerald-100 text-emerald-800",
-                          conv.status === "pending" && "bg-amber-100 text-amber-800",
-                          conv.status === "archived" && "bg-slate-100 text-slate-600",
-                        )}
-                      >
-                        {conv.status}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="mt-1 flex items-center justify-between gap-2">
-                    <p className="flex items-center gap-1 text-[11px] text-slate-600 truncate">
+                  <div className="mt-0.5 flex items-center justify-between gap-2">
+                    <p className="flex min-w-0 items-center gap-1 truncate text-xs text-slate-600">
                       {icon}
                       <span className="truncate">{conv.lastMessage || "No messages yet"}</span>
                     </p>
-                    {hasUnread && (
-                      <span className="flex-shrink-0 inline-flex items-center justify-center h-4 min-w-4 px-1 rounded-full bg-[#1268e8] text-[10px] font-bold text-white">
-                        {conv.unreadCount}
-                      </span>
-                    )}
+
+                    <span className="flex flex-shrink-0 items-center gap-1.5">
+                      {conv.adSource && (
+                        <span
+                          className="truncate rounded bg-ds-accent-soft px-1 text-[11px] font-semibold text-ds-accent"
+                          title={`Ad se aaya: ${conv.adSource.adName}`}
+                        >
+                          Ad
+                        </span>
+                      )}
+                      {conv.status !== "open" && (
+                        <span
+                          className={cn(
+                            "rounded px-1 text-[11px] font-semibold uppercase",
+                            conv.status === "resolved" && "bg-emerald-100 text-emerald-800",
+                            conv.status === "pending" && "bg-amber-100 text-amber-800",
+                            conv.status === "archived" && "bg-slate-100 text-slate-600",
+                          )}
+                        >
+                          {conv.status}
+                        </span>
+                      )}
+                      {hasUnread && (
+                        <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-ds-success px-1.5 text-[11px] font-bold text-white">
+                          {conv.unreadCount}
+                        </span>
+                      )}
+                    </span>
                   </div>
                 </div>
               </button>
