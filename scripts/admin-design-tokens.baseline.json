@@ -504,8 +504,8 @@
     "hex": 8
   },
   "src/components/admin/whatsapp-inbox/inbox-conversation-list.tsx": {
-    "palette": 43,
-    "hex": 7
+    "palette": 42,
+    "hex": 6
   },
   "src/components/admin/whatsapp-inbox/inbox-customer-drawer.tsx": {
     "palette": 94,

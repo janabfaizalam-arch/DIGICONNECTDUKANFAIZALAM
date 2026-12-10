@@ -119,7 +119,7 @@ export function InboxChatThread({
     <div className="flex h-full flex-col bg-[#efeae2]/30 bg-repeat">
       {/* Top Bar */}
       <div className="flex h-14 items-center justify-between border-b border-slate-200 bg-white px-3 py-2 z-10 shadow-2xs">
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
           {/* Mobile Back Button */}
           <button
             type="button"
@@ -130,21 +130,29 @@ export function InboxChatThread({
             <ArrowLeft className="h-5 w-5" />
           </button>
 
-          {/* Contact Details */}
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#1268e8] text-xs font-bold text-white">
+          {/*
+            The name gets the room, and everything optional gives way.
+
+            On a phone this header was the back arrow, the avatar, the name,
+            an ad chip, a status chip and two buttons in 390px — so a name of
+            any length wrapped onto two lines and pushed the number out of the
+            bar. The name truncates now, and the chips wait for a wider
+            screen; the status is on the row in the list either way.
+          */}
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+            <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-[#1268e8] text-xs font-bold text-white">
               {conversation.customerName
                 ? conversation.customerName.slice(0, 2).toUpperCase()
                 : <User className="h-4 w-4" />}
             </div>
-            <div>
-              <div className="flex items-center gap-1.5">
-                <h3 className="text-xs font-bold text-slate-900 leading-none">
+            <div className="min-w-0 flex-1">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <h3 className="truncate text-sm font-bold leading-tight text-slate-900">
                   {conversation.customerName || conversation.phoneNumber}
                 </h3>
                 {conversation.adSource && (
                   <span
-                    className="inline-flex max-w-[16rem] items-center gap-1 truncate rounded bg-ds-accent-soft px-1.5 py-0.5 text-[10px] font-bold text-ds-accent"
+                    className="hidden max-w-[16rem] items-center gap-1 truncate rounded bg-ds-accent-soft px-1.5 py-0.5 text-[11px] font-bold text-ds-accent sm:inline-flex"
                     title={`Ad se aaya: ${conversation.adSource.adName}${conversation.adSource.adId ? ` (Ad ID ${conversation.adSource.adId})` : ""}`}
                   >
                     <Megaphone className="h-3 w-3 flex-shrink-0" />
@@ -153,7 +161,7 @@ export function InboxChatThread({
                 )}
                 <span
                   className={cn(
-                    "rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider",
+                    "hidden flex-shrink-0 rounded px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wider sm:inline",
                     conversation.status === "open" && "bg-blue-100 text-blue-800",
                     conversation.status === "pending" && "bg-amber-100 text-amber-800",
                     conversation.status === "resolved" && "bg-emerald-100 text-emerald-800",
@@ -163,7 +171,7 @@ export function InboxChatThread({
                   {conversation.status}
                 </span>
               </div>
-              <p className="text-[11px] text-slate-500 font-mono mt-0.5">
+              <p className="mt-0.5 truncate font-mono text-[11px] text-slate-500">
                 +91 {conversation.phoneNumber.slice(-10)}
               </p>
             </div>
@@ -171,7 +179,7 @@ export function InboxChatThread({
         </div>
 
         {/* Top Right Controls */}
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-shrink-0 items-center gap-1.5">
           <button
             type="button"
             onClick={() => setTemplatePickerOpen(true)}

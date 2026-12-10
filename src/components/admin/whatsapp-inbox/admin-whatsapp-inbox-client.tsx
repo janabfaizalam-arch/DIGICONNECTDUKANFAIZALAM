@@ -45,9 +45,17 @@ export type InboxVariant = "page" | "workspace";
 export function AdminWhatsAppInboxClient({
   currentUserId,
   variant = "page",
+  onConversationOpenChange,
 }: {
   currentUserId: string;
   variant?: InboxVariant;
+  /**
+   * Told when a conversation is open, so the workspace can take its bottom
+   * bar away on a phone — a conversation is the whole screen in the real app,
+   * and a tab bar under the message box is a row of targets beside the one
+   * the thumb is aiming for.
+   */
+  onConversationOpenChange?: (open: boolean) => void;
 }) {
   const embedded = variant === "workspace";
   const [conversations, setConversations] = useState<InboxConversationSummary[]>([]);
@@ -402,6 +410,10 @@ export function AdminWhatsAppInboxClient({
       clearInterval(interval);
     };
   }, [loadConversations, loadMessages, isMuted]);
+
+  useEffect(() => {
+    onConversationOpenChange?.(Boolean(activeConversation));
+  }, [activeConversation, onConversationOpenChange]);
 
   return (
     <div className={cn(embedded ? "flex h-full min-h-0 flex-col" : "space-y-2.5")}>
