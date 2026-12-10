@@ -42,6 +42,11 @@ function timelineBody(message: MetaInboundMessage): string {
   return `[${message.type} message]`;
 }
 
+/** "meta_ctwa_ad:<ad id>" for a chat started from a Click-to-WhatsApp ad. */
+export function adAttribution(referral: NonNullable<MetaInboundMessage["referral"]>): string {
+  return `meta_ctwa_ad${referral.sourceId ? `:${referral.sourceId}` : ""}`.slice(0, 120);
+}
+
 async function optOutPromotional(mobile: string, messageId: string): Promise<boolean> {
   const supabase = getSupabaseAdmin();
   if (!supabase) return false;
@@ -120,7 +125,7 @@ export async function recordInboundWhatsAppMessage(message: MetaInboundMessage):
       name: message.profileName && message.profileName.length >= 2 ? message.profileName : "WhatsApp customer",
       mobile,
       message: message.text,
-      campaignAttribution: "whatsapp_inbound",
+      campaignAttribution: message.referral ? adAttribution(message.referral) : "whatsapp_inbound",
       externalId: message.messageId,
     });
     if (!created.ok) return release("lead_create_failed");
@@ -138,6 +143,7 @@ export async function recordInboundWhatsAppMessage(message: MetaInboundMessage):
       whatsapp_message_id: message.messageId,
       message_type: message.type,
       profile_name: message.profileName,
+      ...(message.referral ? { ad_referral: message.referral } : {}),
       received_at: message.timestamp ? new Date(Number(message.timestamp) * 1000).toISOString() : now,
     },
   });

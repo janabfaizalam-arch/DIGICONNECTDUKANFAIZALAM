@@ -8,14 +8,17 @@ import {
   CheckCheck,
   Clock,
   Download,
+  ExternalLink,
   FileText,
   Info,
+  Megaphone,
   Send,
   Sparkles,
   User,
 } from "lucide-react";
 
 import type { InboxConversationDetail, InboxMessageItem } from "@/lib/whatsapp/inbox-ops";
+import { readAdSource } from "@/lib/whatsapp/ad-source";
 import { cn } from "@/lib/utils";
 import { InboxTemplatePicker } from "./inbox-template-picker";
 
@@ -139,6 +142,15 @@ export function InboxChatThread({
                 <h3 className="text-xs font-bold text-slate-900 leading-none">
                   {conversation.customerName || conversation.phoneNumber}
                 </h3>
+                {conversation.adSource && (
+                  <span
+                    className="inline-flex max-w-[16rem] items-center gap-1 truncate rounded bg-ds-accent-soft px-1.5 py-0.5 text-[10px] font-bold text-ds-accent"
+                    title={`Ad se aaya: ${conversation.adSource.adName}${conversation.adSource.adId ? ` (Ad ID ${conversation.adSource.adId})` : ""}`}
+                  >
+                    <Megaphone className="h-3 w-3 flex-shrink-0" />
+                    <span className="truncate">Ad: {conversation.adSource.adName}</span>
+                  </span>
+                )}
                 <span
                   className={cn(
                     "rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider",
@@ -309,6 +321,37 @@ export function InboxChatThread({
                         />
                       </div>
                     )}
+
+                    {/* Click-to-WhatsApp ad this chat came from */}
+                    {(() => {
+                      const ad = readAdSource(msg.rawMetadata?.ad_referral);
+                      if (!ad) return null;
+                      return (
+                        <div className="rounded-lg border border-ds-accent-border bg-ds-accent-soft p-2 text-[11px] space-y-0.5">
+                          <div className="flex items-center gap-1.5 font-bold text-ds-accent">
+                            <Megaphone className="h-3.5 w-3.5 flex-shrink-0 text-ds-accent" />
+                            <span>Ad se aaya: {ad.adName}</span>
+                          </div>
+                          {ad.headline && ad.headline !== ad.adName && (
+                            <p className="font-semibold text-ds-text-primary">{ad.headline}</p>
+                          )}
+                          {ad.body && <p className="line-clamp-3 text-ds-text-secondary">{ad.body}</p>}
+                          <div className="flex flex-wrap items-center gap-x-2 text-[10px] text-ds-text-muted">
+                            {ad.adId && <span className="font-mono">Ad ID {ad.adId}</span>}
+                            {ad.sourceUrl && (
+                              <a
+                                href={ad.sourceUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-0.5 text-ds-accent hover:underline"
+                              >
+                                Ad dekhein <ExternalLink className="h-3 w-3" />
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })()}
 
                     {/* WhatsApp Flow / Interactive reply card */}
                     {Boolean(msg.rawMetadata?.flow_name) && (
