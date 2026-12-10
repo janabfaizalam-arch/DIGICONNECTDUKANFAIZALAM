@@ -641,7 +641,10 @@ export function SiteHeader({ announcement }: { announcement?: ReactNode } = {}) 
                 if (isHome && focusHomepageSearch()) return;
                 setSearchOpen(true);
               }}
-              className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 lg:hidden"
+              /* Below 360px there is not room for search and both logins, and
+                 a login somebody cannot reach costs more than a search icon
+                 they can also use from the page itself. */
+              className="hidden h-11 w-11 items-center justify-center rounded-xl text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 min-[360px]:flex lg:hidden"
               aria-label={isHome ? "Focus homepage search" : "Open search"}
               title="Search"
             >
@@ -649,7 +652,15 @@ export function SiteHeader({ announcement }: { announcement?: ReactNode } = {}) 
             </button>
 
             {/* Notifications System */}
-            <div className="relative" ref={notifRef}>
+            {/*
+              For a guest the bell holds no notifications — the panel behind it
+              only says "Login to track applications". On a phone that is 44px
+              of nothing, and it was the 44px that pushed the DC Partner login
+              off the right edge. Guests get it back from `md` up, where there
+              is room; signed-in users keep it everywhere, because for them it
+              carries real unread counts.
+            */}
+            <div className={`relative ${isLoggedIn ? "" : "hidden md:block"}`} ref={notifRef}>
               <button
                 type="button"
                 title="Notifications"
@@ -839,13 +850,23 @@ export function SiteHeader({ announcement }: { announcement?: ReactNode } = {}) 
               </Link>
             )}
 
-            {/* DC Partner Login — secondary CTA (guests only, desktop) */}
+            {/*
+              DC Partner Login — secondary CTA (guests only).
+
+              Shown from `md` up, not `lg`. It used to appear only at 1024px
+              and the icon-only version below only under 768px, which left
+              every width in between — tablets, small laptops, a phone held
+              sideways — with no partner login at all, while the blue customer
+              Login button sat there looking like the way in. Partners took it,
+              signed up as customers, and could then not be approved as
+              partners.
+            */}
             {!isLoggedIn && (
               <Link
                 href={DIGI_PARTNER_LOGIN_ROUTE}
                 aria-label={DIGI_PARTNER_CTA_LABEL}
                 title={DIGI_PARTNER_CTA_LABEL}
-                className="hidden h-9 items-center gap-1.5 rounded-xl border border-indigo-200/70 bg-white/60 px-3 text-xs font-bold text-indigo-700 shadow-sm transition hover:border-indigo-300 hover:bg-indigo-50/70 hover:text-indigo-800 active:scale-[0.98] lg:inline-flex"
+                className="hidden h-9 items-center gap-1.5 rounded-xl border border-indigo-200/70 bg-white/60 px-3 text-xs font-bold text-indigo-700 shadow-sm transition hover:border-indigo-300 hover:bg-indigo-50/70 hover:text-indigo-800 active:scale-[0.98] md:inline-flex"
               >
                 <BadgeCheck className="h-3.5 w-3.5" />
                 DC Partner
@@ -886,15 +907,24 @@ export function SiteHeader({ announcement }: { announcement?: ReactNode } = {}) 
               </div>
             )}
 
-            {/* DC Partner Login — compact icon (guests only, mobile) */}
+            {/*
+              DC Partner Login — mobile (guests only).
+
+              It carries the word "Partner". As a bare icon it sat beside the
+              customer login's bare icon: two 44px squares, no words, and the
+              blue one reads as the login. A partner tapping it lands on
+              customer signup, and the account they create there is what then
+              blocks their partner approval.
+            */}
             {!isLoggedIn && (
               <Link
                 href={DIGI_PARTNER_LOGIN_ROUTE}
                 aria-label={DIGI_PARTNER_CTA_LABEL}
                 title={DIGI_PARTNER_CTA_LABEL}
-                className="flex h-11 w-11 items-center justify-center rounded-xl border border-indigo-200/70 bg-white/60 text-indigo-700 transition hover:bg-indigo-50/70 active:scale-95 md:hidden"
+                className="flex h-11 shrink-0 items-center gap-1.5 rounded-xl border border-indigo-200/70 bg-white/60 px-2.5 text-xs font-bold text-indigo-700 transition hover:bg-indigo-50/70 active:scale-95 md:hidden"
               >
-                <BadgeCheck className="h-[18px] w-[18px]" />
+                <BadgeCheck className="h-[18px] w-[18px] shrink-0" />
+                Partner
               </Link>
             )}
 
