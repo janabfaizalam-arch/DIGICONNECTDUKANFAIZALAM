@@ -60,6 +60,9 @@ export const PARTNER_GREETING_TEMPLATE = {
   language: PARTNER_GREETING_TEMPLATE_LANGUAGE,
   category: PARTNER_GREETING_TEMPLATE_CATEGORY,
   body: PARTNER_GREETING_TEMPLATE_BODY,
+  // Meta reviews the template against a filled-in example, and refuses a
+  // placeholder with nothing to show for it.
+  bodyExamples: ["Ramesh"],
 } as const;
 
 /** The partner's name as the greeting should address them. */

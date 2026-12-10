@@ -197,6 +197,43 @@ export type IncompleteRecipient = {
   missing: number[];
 };
 
+/**
+ * A spreadsheet, read as the recipient list.
+ *
+ * Only CSV, which both Excel and Google Sheets export (File → Download →
+ * Comma-separated values). Reading .xlsx would mean a dependency to unzip and
+ * parse Office XML, for a file the spreadsheet itself will convert in two
+ * clicks. Copying cells straight out of a sheet also already works, because
+ * the list reads tabs as column separators.
+ */
+export function rowsFromCsv(text: string): string {
+  return text
+    .split(/\r?\n/)
+    .map((line) => {
+      // Quoted fields can hold the separator: "Kumar, Ramesh" is one cell.
+      const cells = line.match(/("([^"]|"")*"|[^,]*)(,|$)/g) ?? [];
+      return cells
+        .map((cell) =>
+          cell
+            .replace(/,$/, "")
+            .trim()
+            .replace(/^"|"$/g, "")
+            .replace(/""/g, '"')
+            // A comma that survived the quotes has to go: the row format
+            // separates columns on commas, so "Kumar, Ramesh" would be read
+            // straight back as two columns and the greeting would say
+            // "Hello Kumar".
+            .replace(/,/g, " ")
+            .replace(/\s+/g, " ")
+            .trim(),
+        )
+        .filter(Boolean)
+        .join(", ");
+    })
+    .filter((line) => line.trim().length > 0)
+    .join("\n");
+}
+
 export type BroadcastPlan = {
   /** Numbers that will actually be queued. */
   recipients: string[];

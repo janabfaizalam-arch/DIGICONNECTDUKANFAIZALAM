@@ -5,7 +5,7 @@ import { getClientIp } from "@/lib/auth/request-meta";
 import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 import { drainOutboxAfterResponse } from "@/lib/communications/drain-now";
 import { fixedParam, type ParamSource } from "@/lib/whatsapp/broadcast-core";
-import { runBroadcast } from "@/lib/whatsapp/broadcast-send";
+import { isBroadcastAudience, runBroadcast } from "@/lib/whatsapp/broadcast-send";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -62,6 +62,9 @@ export async function POST(request: Request) {
     templateName: String(body.templateName ?? ""),
     language: String(body.language ?? ""),
     params: Array.isArray(body.params) ? body.params.map(readParamSource) : [],
+    // A named list is resolved on the server at send time, so "all partners"
+    // includes anybody who joined since the screen was opened.
+    audience: isBroadcastAudience(body.audience) ? body.audience : null,
     recipientsRaw: String(body.recipientsRaw ?? ""),
     dryRun,
     createdBy: user.id,

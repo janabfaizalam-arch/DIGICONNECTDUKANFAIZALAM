@@ -18,6 +18,7 @@ import {
   parseRecipients,
   planBroadcast,
   resolveParams,
+  rowsFromCsv,
 } from "@/lib/whatsapp/broadcast-core";
 
 describe("reading pasted numbers", () => {
@@ -255,5 +256,51 @@ describe("the idempotency key", () => {
     expect(broadcastEventKeyParts("abc-123", "9876543210")).not.toEqual(
       broadcastEventKeyParts("def-456", "9876543210"),
     );
+  });
+});
+
+describe("a spreadsheet pasted in as a list", () => {
+  it("turns a two-column CSV into rows the list already understands", () => {
+    expect(rowsFromCsv("9876543210,Ramesh Kumar\n9123456789,Suresh Singh")).toBe(
+      "9876543210, Ramesh Kumar\n9123456789, Suresh Singh",
+    );
+  });
+
+  it("keeps a quoted cell as one value, comma and all", () => {
+    /*
+      Exported from a sheet, "Kumar, Ramesh" is one name. Its comma cannot
+      survive into the row, because the row format separates columns on
+      commas — it would be read straight back as two columns and the greeting
+      would say "Hello Kumar". So the comma becomes a space and the name
+      stays one value.
+    */
+    expect(rowsFromCsv('9876543210,"Kumar, Ramesh"')).toBe("9876543210, Kumar Ramesh");
+  });
+
+  it("unescapes a doubled quote, which is how a sheet writes one", () => {
+    expect(rowsFromCsv('9876543210,"Ramesh ""Raja"" Kumar"')).toBe('9876543210, Ramesh "Raja" Kumar');
+  });
+
+  it("drops blank lines and trailing commas a sheet leaves behind", () => {
+    expect(rowsFromCsv("9876543210,Ramesh,,\n\n\n9123456789,Suresh,")).toBe(
+      "9876543210, Ramesh\n9123456789, Suresh",
+    );
+  });
+
+  it("reads a file saved on Windows, with carriage returns", () => {
+    expect(rowsFromCsv("9876543210,Ramesh\r\n9123456789,Suresh")).toBe(
+      "9876543210, Ramesh\n9123456789, Suresh",
+    );
+  });
+
+  it("reads a one-column sheet of nothing but numbers", () => {
+    expect(rowsFromCsv("9876543210\n9123456789")).toBe("9876543210\n9123456789");
+  });
+
+  it("produces something parseRecipientRows can read straight back", () => {
+    const parsed = parseRecipientRows(rowsFromCsv('9876543210,"Kumar, Ramesh"\n9123456789,Suresh'));
+    expect(parsed.rows.map((row) => row.local)).toEqual(["9876543210", "9123456789"]);
+    // The whole name, not the half before the comma.
+    expect(parsed.rows[0].columns).toEqual(["Kumar Ramesh"]);
   });
 });

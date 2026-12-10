@@ -1,13 +1,14 @@
 "use client";
 
-import { Check, Loader2, Megaphone, Users } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Check, Loader2, Megaphone, Upload, Users, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useToast } from "@/components/providers/toast-provider";
 import {
   fixedParam,
   parseRecipientRows,
   resolveParams,
+  rowsFromCsv,
   type ParamSource,
 } from "@/lib/whatsapp/broadcast-core";
 import { extractPlaceholders } from "@/lib/whatsapp/template-draft";
@@ -94,6 +95,8 @@ export function BroadcastPanel({ templates }: { templates: ApprovedTemplate[] })
   const [recipientsRaw, setRecipientsRaw] = useState("");
   const [audiences, setAudiences] = useState<Audience[]>([]);
   const [pickedAudience, setPickedAudience] = useState<string | null>(null);
+  const [uploadedName, setUploadedName] = useState<string | null>(null);
+  const fileInput = useRef<HTMLInputElement | null>(null);
   const [plan, setPlan] = useState<Plan | null>(null);
   const [checking, setChecking] = useState(false);
   const [sending, setSending] = useState(false);
@@ -137,9 +140,24 @@ export function BroadcastPanel({ templates }: { templates: ApprovedTemplate[] })
     setPlan(null);
   }, []);
 
-  const pickAudience = useCallback((audience: Audience) => {
-    setPickedAudience(audience.id);
-    setRecipientsRaw(audience.rows);
+  const pickAudience = useCallback(
+    (audience: Audience) => {
+      // Toggling off leaves the rows in the box, so they can be edited into a
+      // hand-picked list rather than retyped.
+      const next = pickedAudience === audience.id ? null : audience.id;
+      setPickedAudience(next);
+      if (next) setRecipientsRaw(audience.rows);
+      setUploadedName(null);
+      setPlan(null);
+    },
+    [pickedAudience],
+  );
+
+  const readFile = useCallback(async (file: File) => {
+    const text = await file.text();
+    setRecipientsRaw(rowsFromCsv(text));
+    setUploadedName(file.name);
+    setPickedAudience(null);
     setPlan(null);
   }, []);
 
@@ -175,6 +193,9 @@ export function BroadcastPanel({ templates }: { templates: ApprovedTemplate[] })
         templateName: template.name,
         language: template.language,
         params: sources,
+        // With a list picked, the server reads it fresh — so somebody who
+        // became a partner since this screen opened is still included.
+        audience: pickedAudience,
         recipientsRaw,
         dryRun,
       }),
@@ -269,12 +290,58 @@ export function BroadcastPanel({ templates }: { templates: ApprovedTemplate[] })
                   : "border-ds-border bg-ds-surface text-ds-text-primary hover:bg-ds-surface-sunken",
               )}
             >
-              <Users className="h-4 w-4" aria-hidden="true" />
+              {pickedAudience === audience.id ? (
+                <Check className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <Users className="h-4 w-4" aria-hidden="true" />
+              )}
               {audience.label}
-              <span className="font-mono text-xs">{audience.count}</span>
             </button>
           ))}
+
+          <button
+            type="button"
+            onClick={() => fileInput.current?.click()}
+            className="inline-flex items-center gap-2 rounded-xl border border-ds-border bg-ds-surface px-3 py-2 text-sm font-semibold text-ds-text-primary transition hover:bg-ds-surface-sunken"
+          >
+            <Upload className="h-4 w-4" aria-hidden="true" />
+            {uploadedName ? uploadedName : "Upload a sheet"}
+          </button>
+          <input
+            ref={fileInput}
+            type="file"
+            accept=".csv,text/csv,text/plain"
+            className="sr-only"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file) void readFile(file);
+              event.target.value = "";
+            }}
+          />
+
+          {recipientsRaw ? (
+            <button
+              type="button"
+              onClick={() => {
+                setRecipientsRaw("");
+                setPickedAudience(null);
+                setUploadedName(null);
+                setPlan(null);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-2 text-sm font-semibold text-ds-text-muted transition hover:bg-ds-surface-sunken"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+              Clear
+            </button>
+          ) : null}
         </div>
+
+        {pickedAudience ? (
+          <p className="mt-2 rounded-xl bg-ds-primary-soft p-2.5 text-xs leading-relaxed text-ds-primary">
+            The list is read again when you press Send, so every partner is included — including anybody who joins
+            between now and then. Editing the box below switches to that edited list instead.
+          </p>
+        ) : null}
 
         <textarea
           rows={6}
@@ -283,6 +350,7 @@ export function BroadcastPanel({ templates }: { templates: ApprovedTemplate[] })
           onChange={(event) => {
             setRecipientsRaw(event.target.value);
             setPickedAudience(null);
+            setUploadedName(null);
             setPlan(null);
           }}
           className="mt-3 w-full rounded-xl border border-ds-border bg-ds-surface p-3 font-mono text-xs text-ds-text-primary"
@@ -291,6 +359,7 @@ export function BroadcastPanel({ templates }: { templates: ApprovedTemplate[] })
           {parsed.rows.length} {parsed.rows.length === 1 ? "number" : "numbers"}
           {parsed.columnCount > 0 ? ` · each with ${parsed.columnCount === 1 ? "a name" : "details"}` : ""}
           {parsed.duplicates > 0 ? ` · ${parsed.duplicates} duplicate removed` : ""}. One per line, number first.
+          {" "}From Excel or Google Sheets: copy the cells and paste here, or save the sheet as CSV and upload it.
         </p>
       </Step>
 

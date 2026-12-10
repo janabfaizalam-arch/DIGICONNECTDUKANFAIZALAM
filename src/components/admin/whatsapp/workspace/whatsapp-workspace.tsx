@@ -14,6 +14,7 @@ import { useState } from "react";
 import { AdminWhatsAppInboxClient } from "@/components/admin/whatsapp-inbox/admin-whatsapp-inbox-client";
 import { BroadcastPanel } from "@/components/admin/whatsapp/workspace/broadcast-panel";
 import { OutboxPanel } from "@/components/admin/whatsapp/workspace/outbox-panel";
+import { TemplatePresets } from "@/components/admin/whatsapp/workspace/template-presets";
 import { WhatsAppTemplateManager } from "@/components/admin/whatsapp/template-manager";
 import {
   DEFAULT_WHATSAPP_SECTION,
@@ -127,7 +128,8 @@ export function WhatsAppWorkspace({
         {section === "outbox" ? <OutboxPanel /> : null}
 
         {section === "templates" ? (
-          <div className="min-h-0 flex-1 overflow-y-auto p-4">
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+            <TemplatePresets existingNames={allTemplates.map((row) => row.name)} />
             <WhatsAppTemplateManager
               initialTemplates={allTemplates}
               initialError={templatesError}

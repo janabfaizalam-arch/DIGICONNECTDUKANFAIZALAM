@@ -14,6 +14,7 @@ import {
   type ParamSource,
 } from "@/lib/whatsapp/broadcast-core";
 import { loadMetaConfig } from "@/lib/whatsapp/meta-cloud";
+import { selectPartnerAudience } from "@/lib/whatsapp/partner-daily-broadcast";
 import { listAllTemplates } from "@/lib/whatsapp/template-admin";
 import { extractPlaceholders } from "@/lib/whatsapp/template-draft";
 
@@ -41,11 +42,30 @@ import { extractPlaceholders } from "@/lib/whatsapp/template-draft";
 
 export const BROADCAST_RECIPIENT_CAP = 500;
 
+/**
+ * A list the server builds, rather than one the operator pasted.
+ *
+ * "All DC Partners" has to mean all of them at the moment Send is pressed. If
+ * the screen pastes the list it fetched when it loaded, a partner who joined
+ * since is missed, and nobody finds out — the count looked right at the time.
+ */
+export const BROADCAST_AUDIENCES = ["dc-partners"] as const;
+export type BroadcastAudience = (typeof BROADCAST_AUDIENCES)[number];
+
+export function isBroadcastAudience(value: unknown): value is BroadcastAudience {
+  return (BROADCAST_AUDIENCES as readonly string[]).includes(String(value ?? ""));
+}
+
 export type BroadcastRequest = {
   templateName: string;
   language: string;
   /** One entry per template placeholder: a fixed value, or a list column. */
   params: ParamSource[];
+  /**
+   * A named list, resolved here at send time. Takes the place of
+   * `recipientsRaw`, which stays for a list typed or pasted by hand.
+   */
+  audience?: BroadcastAudience | null;
   recipientsRaw: string;
   /** Preview only: nothing is queued. */
   dryRun?: boolean;
@@ -112,6 +132,25 @@ export async function runBroadcast(request: BroadcastRequest): Promise<Broadcast
   const supabase = getSupabaseAdmin();
   if (!supabase) return { ok: false, error: "Service unavailable." };
 
+  /*
+    A named audience is read now, not when the screen loaded. Built with the
+    same function the 9am run uses, so one definition of "a partner".
+  */
+  let recipientsRaw = request.recipientsRaw ?? "";
+  if (request.audience === "dc-partners") {
+    const { data: partners, error: partnerError } = await supabase
+      .from("agency_partners")
+      .select("id, full_name, mobile, whatsapp, status")
+      .eq("status", "active");
+
+    if (partnerError) {
+      return { ok: false, error: `Partners could not be read: ${partnerError.message}` };
+    }
+
+    const audience = selectPartnerAudience(partners ?? []);
+    recipientsRaw = audience.recipients.map((row) => `${row.local}, ${row.name}`).join("\n");
+  }
+
   /* Opt-outs first, so the plan the operator confirms is the real one. */
   const { data: consents, error: consentError } = await supabase
     .from("whatsapp_contact_consents")
@@ -125,7 +164,7 @@ export async function runBroadcast(request: BroadcastRequest): Promise<Broadcast
   }
 
   const plan = planBroadcast({
-    raw: request.recipientsRaw ?? "",
+    raw: recipientsRaw,
     optedOut: (consents ?? []).map((row) => String(row.phone_number ?? "")),
     params,
   });
