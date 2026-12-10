@@ -8,6 +8,7 @@ import { AuthButton, TextField } from "@/components/auth/ui";
 import { FormPrivacyNotice } from "@/components/privacy/form-privacy-notice";
 import { useToast } from "@/components/providers/toast-provider";
 import { DIGI_PARTNER_LOGIN_ROUTE } from "@/lib/auth/partner-access";
+import { trackSubmitApplication } from "@/lib/meta-pixel";
 import { isValidMobile } from "@/lib/partner-applications";
 
 import { clearDraft, loadDraft, saveDraft } from "./partner-application-draft";
@@ -248,6 +249,10 @@ export function PartnerApplicationForm() {
         }
 
         clearDraft();
+        // A new partner signup: tells Meta which ad brought the applicant, so
+        // the "Become DC Partner" ads can be measured (and later optimised) on
+        // real signups, not just clicks. Runs only with marketing consent.
+        trackSubmitApplication();
         setFinished({ code: result.trackingCode ?? null, alreadyApplied: false });
         success("Application submitted.");
       } catch (err) {
