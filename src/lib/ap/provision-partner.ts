@@ -128,6 +128,34 @@ export async function findAuthUserByEmail(
   return null;
 }
 
+/**
+ * The partner, if any, already holding a contact email.
+ *
+ * A **customer** on the same address is not a conflict and never was: both
+ * unique indexes on `profiles` are scoped to `role = 'customer'`, the
+ * partner's auth user lives at `<username>@agency.rnos.internal`, and its
+ * profile is a new row under a new id. One person can be a customer and a
+ * partner, which is the ordinary case of a shopkeeper who also buys services.
+ *
+ * A **different partner** on the address is a conflict, because two people
+ * would then be told to use one contact email. The same partner being
+ * re-provisioned is not, so holders are compared on username.
+ */
+export function findConflictingPartnerProfile(
+  holders: Array<{ role?: unknown; username?: unknown; agent_code?: unknown }>,
+  username: string,
+): { agentCode: string } | null {
+  const target = String(username ?? "").trim().toLowerCase();
+
+  for (const holder of holders) {
+    if (String(holder.role ?? "") !== "agency_partner") continue;
+    if (String(holder.username ?? "").trim().toLowerCase() === target) continue;
+    return { agentCode: String(holder.agent_code ?? "").trim() };
+  }
+
+  return null;
+}
+
 export async function provisionPartnerAccount(
   input: ProvisionPartnerInput,
 ): Promise<ProvisionPartnerResult> {
@@ -164,14 +192,50 @@ export async function provisionPartnerAccount(
   const email = contactEmail || loginEmail;
 
   if (contactEmail) {
-    const { data: existingProfile } = await supabase
-      .from("profiles")
-      .select("id")
-      .eq("email", contactEmail)
-      .maybeSingle();
+    /*
+      A customer account on the same email is not a conflict.
 
-    if (existingProfile) {
-      return { ok: false, error: "An account with this email already exists.", status: 409 };
+      This check used to refuse any profile holding the address, which turned
+      one ordinary mistake into a dead end: a shopkeeper signs up as a customer
+      first — the blue Login button is the obvious one — then applies to be a
+      DC Partner, and approval fails with "An account with this email already
+      exists." There was nothing the admin could do from the panel, and every
+      pending application in the queue was stuck on exactly this.
+
+      It was also stricter than the database it was guarding. Both unique
+      indexes on `profiles` are scoped to customers:
+
+        profiles_customer_email_unique_idx  ... WHERE role = 'customer'
+        profiles_customer_mobile_unique_idx ... WHERE role = 'customer'
+
+      so the schema has always allowed one person to be both. Nothing is
+      shared between the two accounts either: the partner's auth user is
+      created at <username>@agency.rnos.internal, its profile row is a new row
+      keyed on that new id with role 'agency_partner', and the customer's own
+      row is never touched. The person keeps signing in as a customer with
+      their email, and as a partner with their mobile.
+
+      What is still worth refusing is a second partner on one address, because
+      then two people would be told to use the same contact email. The same
+      partner being re-provisioned is not that, so the holder is compared on
+      username.
+    */
+    const { data: emailHolders } = await supabase
+      .from("profiles")
+      .select("id, role, username, agent_code")
+      .eq("email", contactEmail)
+      .limit(10);
+
+    const otherPartner = findConflictingPartnerProfile(emailHolders ?? [], username);
+
+    if (otherPartner) {
+      return {
+        ok: false,
+        error: `Is email par ek doosra DC Partner pehle se hai${
+          otherPartner.agentCode ? ` (${otherPartner.agentCode})` : ""
+        }. Partner ke liye alag email dijiye, ya usi account ka password reset kijiye.`,
+        status: 409,
+      };
     }
   }
 
