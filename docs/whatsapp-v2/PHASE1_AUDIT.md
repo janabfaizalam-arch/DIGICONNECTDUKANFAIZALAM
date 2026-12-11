@@ -195,7 +195,8 @@ All new code additive; existing exports kept stable.
 | Live DB schema diff vs migrations | ✅ Done (read-only) — see PHASE2_WEBHOOK_ENGINE.md §1 |
 | Baseline test run (WhatsApp, communications, CRM, webhook, inbox) | ✅ 36 files / 452 tests passed |
 | Phase 2 | ✅ Code + tests in branch; migrations not applied — see PHASE2_WEBHOOK_ENGINE.md |
-| Phases 3–10 | ⏳ Not started |
+| Phase 3 | ✅ Code + tests in branch; migration not applied — see PHASE3_CHATBOT.md |
+| Phases 4–10 | ⏳ Not started |
 
 ## 10. Open decisions for the owner
 1. ~~AI provider~~ → **Gemini** (owner decision, 2026-12-11).

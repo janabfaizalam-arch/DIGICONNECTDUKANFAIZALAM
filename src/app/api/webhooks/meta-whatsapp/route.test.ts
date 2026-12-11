@@ -505,3 +505,44 @@ describe("interactive reply ids", () => {
     expect((stored?.raw_metadata as Record<string, unknown>)?.reply_id).toBe("svc_pan");
   });
 });
+
+describe("chatbot after the response (WHATSAPP_BOT_ENABLED=on)", () => {
+  beforeEach(() => {
+    for (const key of ["WHATSAPP_BOT_ENABLED", "META_WHATSAPP_ACCESS_TOKEN"]) saved[key] = process.env[key];
+    process.env.WHATSAPP_BOT_ENABLED = "on";
+    process.env.META_WHATSAPP_ACCESS_TOKEN = "EAAG_TEST_TOKEN";
+    db.tables.whatsapp_bot_interactions = [];
+  });
+
+  it("stores the message first, answers 200, then the bot replies once", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      new Response(JSON.stringify({ messages: [{ id: "wamid.BOT1" }] }), { status: 200 }),
+    );
+    const now = String(Math.floor(Date.now() / 1000));
+    const body = inbound("wamid.HI1", "Hi");
+    (body.entry[0].changes[0].value as { messages: Array<{ timestamp: string }> }).messages[0].timestamp = now;
+
+    expect((await POST(signedPost(body))).status).toBe(200);
+    expect(db.tables.whatsapp_messages.some((m) => m.meta_message_id === "wamid.HI1")).toBe(true);
+
+    await vi.waitFor(() => {
+      expect(db.tables.whatsapp_messages.some((m) => m.sender_type === "bot" && m.status === "sent")).toBe(true);
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(db.tables.whatsapp_bot_interactions[0]).toMatchObject({ status: "replied", intent: "greeting" });
+
+    // Meta redelivers the same message: no second reply.
+    expect((await POST(signedPost(body))).status).toBe(200);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not run with the flag off", async () => {
+    process.env.WHATSAPP_BOT_ENABLED = "";
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    expect((await POST(signedPost(inbound("wamid.HI2", "Hi")))).status).toBe(200);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(db.tables.whatsapp_bot_interactions).toHaveLength(0);
+  });
+});

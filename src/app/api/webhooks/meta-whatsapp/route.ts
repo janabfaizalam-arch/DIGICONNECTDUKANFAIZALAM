@@ -1,8 +1,9 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 
 import { secretsEqual } from "@/lib/communications/secrets";
 import { checkRateLimit, getClientIp, rateLimitResponse } from "@/lib/rate-limit";
 import { verifyMetaSignature } from "@/lib/whatsapp/meta-cloud";
+import { runBotJobs, type BotJob } from "@/lib/whatsapp/bot/engine";
 import { handleMetaWebhookPayload, type WebhookHandleResult } from "@/lib/whatsapp/webhook-handler";
 import { isWebhookQueueEnabled, receiveWebhookWithQueue } from "@/lib/whatsapp/webhook-queue";
 
@@ -75,6 +76,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: true, duplicate: true });
     }
     logHandled(queued.result, queued.mode);
+    scheduleBot(queued.result.botJobs);
     if (queued.mode === "unqueued" && queued.result.failed) {
       // The store was down too: only Meta's redelivery can save this payload.
       return NextResponse.json({ ok: false, error: "Inbound message not stored; retry." }, { status: 500 });
@@ -84,11 +86,30 @@ export async function POST(request: Request) {
 
   const result = await handleMetaWebhookPayload(payload);
   logHandled(result, "inline");
+  scheduleBot(result.botJobs);
   if (result.failed) {
     // Meta retries non-2xx deliveries; everything above is idempotent, so a retry is safe.
     return NextResponse.json({ ok: false, error: "Inbound message not stored; retry." }, { status: 500 });
   }
   return okResponse(result);
+}
+
+/**
+ * The bot (Gemini can take seconds) runs after Meta has its 200, so a slow
+ * model never makes Meta time out and redeliver. Outside a request scope
+ * (`after` throws there) it runs without waiting.
+ */
+function scheduleBot(jobs: BotJob[]) {
+  if (!jobs.length) return;
+  const run = async () => {
+    const outcomes = await runBotJobs(jobs);
+    console.info("[meta-webhook] bot", { outcomes: outcomes.map((o) => ("reason" in o ? `${o.status}:${o.reason}` : o.status)) });
+  };
+  try {
+    after(run);
+  } catch {
+    void run();
+  }
 }
 
 function okResponse(result: WebhookHandleResult) {

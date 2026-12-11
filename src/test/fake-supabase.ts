@@ -242,6 +242,9 @@ class Query implements PromiseLike<{ data: unknown; error: unknown; count?: numb
         if (this.table === "whatsapp_message_events" && row.meta_message_id && row.event_type && existingRows.some((r) => r.meta_message_id === row.meta_message_id && r.event_type === row.event_type)) {
           return { data: null, error: { code: "23505", message: "duplicate key value violates unique constraint whatsapp_message_events_dedupe_key" } };
         }
+        if (this.table === "whatsapp_bot_interactions" && row.inbound_meta_message_id && existingRows.some((r) => r.inbound_meta_message_id === row.inbound_meta_message_id)) {
+          return { data: null, error: { code: "23505", message: "duplicate key value violates unique constraint whatsapp_bot_interactions_inbound_key" } };
+        }
         if (this.table === "whatsapp_webhook_events" && row.payload_sha256 && existingRows.some((r) => r.payload_sha256 === row.payload_sha256)) {
           return { data: null, error: { code: "23505", message: "duplicate key value violates unique constraint whatsapp_webhook_events_payload_sha256_key" } };
         }

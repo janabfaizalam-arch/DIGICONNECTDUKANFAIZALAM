@@ -7,6 +7,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createOpsAlert } from "@/lib/automation/alerts";
 import { computeBackoffSeconds } from "@/lib/communications/comms-core";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
+import { runBotJobs } from "@/lib/whatsapp/bot/engine";
 import { handleMetaWebhookPayload, type WebhookHandleResult } from "@/lib/whatsapp/webhook-handler";
 
 /**
@@ -220,6 +221,8 @@ export async function drainWebhookEvents(
     // Out of time: leave the rest claimed; their lease expires and the next run takes them.
     if (Date.now() - started > budget) break;
     const result = await handleMetaWebhookPayload(row.payload, input.env);
+    // No response to hurry here: the bot answers retried messages inline (it skips stale ones itself).
+    if (result.botJobs.length) await runBotJobs(result.botJobs, { supabase, env: input.env });
     const finished = await finishWebhookEvent(supabase, {
       id: String(row.id),
       owner,

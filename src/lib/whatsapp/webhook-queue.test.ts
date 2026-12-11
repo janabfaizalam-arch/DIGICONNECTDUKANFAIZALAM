@@ -18,7 +18,7 @@ import {
   persistWebhookEvent,
 } from "@/lib/whatsapp/webhook-queue";
 
-const OK = { statuses: 0, statusesUpdated: 0, inboundTotal: 1, inbound: 1, outcomes: { lead_created: 1 }, failed: 0, failureReasons: [] };
+const OK = { statuses: 0, statusesUpdated: 0, inboundTotal: 1, inbound: 1, outcomes: { lead_created: 1 }, failed: 0, failureReasons: [], botJobs: [] };
 const FAIL = { ...OK, outcomes: { error: 1 }, failed: 1, failureReasons: ["inbox:message_insert_failed"] };
 
 /** The claim RPC, as Postgres runs it: failed-and-due or lease-expired rows, under the attempt cap. */

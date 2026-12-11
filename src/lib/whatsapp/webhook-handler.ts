@@ -5,6 +5,7 @@ import { WHATSAPP_PROVIDER } from "@/lib/communications/provider-adapter";
 import { recordInboundWhatsAppMessage } from "@/lib/crm/whatsapp-inbound";
 import { parseMetaInboundMessages, parseMetaStatusEvents, type MetaInboundMessage } from "@/lib/whatsapp/meta-cloud";
 import { recordInboundInboxMessage, recordSharedInboxStatusEvent } from "@/lib/whatsapp/inbox-storage";
+import { isBotEnabled, type BotJob } from "@/lib/whatsapp/bot/engine";
 
 /**
  * What one verified Meta webhook payload does, in one place, so the webhook
@@ -54,6 +55,12 @@ export type WebhookHandleResult = {
   failed: number;
   /** Reason codes only — never message text or phone numbers. */
   failureReasons: string[];
+  /**
+   * Newly stored inbound messages for the bot (empty unless
+   * WHATSAPP_BOT_ENABLED=on). The caller runs them — after the response on
+   * the webhook, inline in the cron.
+   */
+  botJobs: BotJob[];
 };
 
 export async function handleMetaWebhookPayload(
@@ -80,6 +87,8 @@ export async function handleMetaWebhookPayload(
 
   const outcomes: Record<string, number> = {};
   const failureReasons: string[] = [];
+  const botJobs: BotJob[] = [];
+  const botOn = isBotEnabled(env);
   let failed = 0;
   for (const message of inbound) {
     // 1. CRM lead pipeline & timeline activity
@@ -94,6 +103,8 @@ export async function handleMetaWebhookPayload(
     if (!inboxOutcome.ok && inboxOutcome.status === "error") {
       failed += 1;
       failureReasons.push(`inbox:${inboxOutcome.reason}`);
+    } else if (botOn && inboxOutcome.ok && inboxOutcome.status === "created") {
+      botJobs.push({ message, conversationId: inboxOutcome.conversationId });
     }
   }
 
@@ -105,5 +116,6 @@ export async function handleMetaWebhookPayload(
     outcomes,
     failed,
     failureReasons: failureReasons.slice(0, 20),
+    botJobs,
   };
 }
