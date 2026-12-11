@@ -132,7 +132,7 @@ const FOOTER = "DigiConnect Dukan · RNoS India";
 function menuMessage(profileName: string | null, opening?: string): BotMessage {
   const body =
     opening ??
-    `Namaste${firstName(profileName)} 🙏\n` +
+    `Hi${firstName(profileName)} 👋\n` +
       "DigiConnect Dukan mein aapka swagat hai!\n\n" +
       "Hum CSC / VLE, Cyber Cafe aur Jan Seva Kendra chalane walon ko 35+ digital services, " +
       "FREE QR Print Software aur apna DC Partner panel dete hain.\n\n" +
@@ -152,7 +152,7 @@ function menuMessage(profileName: string | null, opening?: string): BotMessage {
             rows: [
               { id: BOT_IDS.partner, title: "DC Partner kaise banein", description: "Signup aur partner ke fayde" },
               { id: BOT_IDS.services, title: "Services ki list", description: "35+ digital aur government services" },
-              { id: BOT_IDS.qr, title: "FREE QR Print Software", description: "Kya hai aur kaise milega" },
+              { id: BOT_IDS.qr, title: "FREE QR Print Software", description: "Abhi bilkul FREE · poori setup guide" },
               { id: BOT_IDS.human, title: "Team se baat karein", description: "Hamari team aapko yahin reply karegi" },
             ],
           },
@@ -195,7 +195,8 @@ function servicesMessage(): BotMessage {
     "DigiConnect Dukan par 35+ digital aur government services:\n\n" +
     "✅ PAN Card\n✅ Voter ID\n✅ Driving Licence\n✅ Aadhaar Services\n" +
     "✅ PVC Card Printing\n✅ GST Registration & ITR\n✅ Government Certificates\n" +
-    "✅ Aur bhi bahut si services\n\n" +
+    "✅ Aur bhi bahut si services\n" +
+    "✅ QR Print Software (abhi FREE)\n\n" +
     "Ye sab services DC Partner banke apne center se dijiye. Rates ke liye *Team se baat* dabaiye.";
   return {
     kind: "interactive",
@@ -207,7 +208,7 @@ function servicesMessage(): BotMessage {
       action: {
         buttons: [
           { type: "reply", reply: { id: BOT_IDS.signup, title: "Partner banein" } },
-          { type: "reply", reply: { id: BOT_IDS.qr, title: "FREE QR Software" } },
+          { type: "reply", reply: { id: BOT_IDS.qr, title: "QR setup guide" } },
           { type: "reply", reply: { id: BOT_IDS.human, title: "Team se baat" } },
         ],
       },
@@ -215,12 +216,43 @@ function servicesMessage(): BotMessage {
   };
 }
 
-function qrMessage(): BotMessage {
-  return signupMessage(
-    "DigiConnect ka QR Print Software DC Partners ke liye FREE hai 🎉\n\n" +
-      "Iske saath milti hain 35+ digital services, PVC card printing aur VLE ke liye affordable rates.\n\n" +
-      "Software ki jankari aur setup ke liye pehle DC Partner signup kijiye, phir hamari team aapse sampark karegi 👇",
-  );
+export const VLE_BOT_PARTNER_LOGIN_URL = "https://www.rnos.in/dc-partner/login";
+export const VLE_BOT_PRINT_COUNTER_URL = "https://www.rnos.in/dc-partner/print";
+
+/**
+ * The QR print counter ("Digi Print"), step by step, as the partner panel at
+ * /dc-partner/print sets it up. Two messages: the guide, then the signup button
+ * for someone who is not a DC Partner yet.
+ */
+function qrMessages(): BotMessage[] {
+  const guide =
+    "🖨️ *FREE QR Print Software — poori setup guide*\n" +
+    "Abhi ye service bilkul *FREE* hai.\n\n" +
+    "*Kaise kaam karta hai:* Customer aapke counter ka QR scan karta hai, apni file bhejta hai, online pay karta hai, " +
+    "aur aapka printer turant print kar deta hai. Har payment aapke wallet mein aati hai.\n\n" +
+    "*Setup (10–15 minute):*\n\n" +
+    "*1. DC Partner banein*\n" +
+    "Signup form bhariye (neeche button hai). Approval ke baad apne Partner panel mein login kijiye:\n" +
+    `${VLE_BOT_PARTNER_LOGIN_URL}\n\n` +
+    "*2. Print counter banaiye*\n" +
+    `Panel mein *Print counter* kholiye (${VLE_BOT_PRINT_COUNTER_URL}). Apni dukaan ka naam likhiye, jo customer ko dikhega ` +
+    "(jaise \"Sharma Print Point\"), aur *Counter banaiye* dabaiye.\n\n" +
+    "*3. Rate aur settings*\n" +
+    "Per page rate bhariye: A4 black & white, A4 colour, A3. Colour / A3 ON-OFF kijiye. " +
+    "Chahein to \"Print se pehle main approve karunga\" ON rakhiye.\n\n" +
+    "*4. Printer wale computer par Print Station*\n" +
+    "Jis Windows computer se printer juda hai, usi par panel kholiye aur *Print Station download* dabaiye.\n" +
+    "• Zip ko Extract kijiye\n" +
+    "• \"Start Print Station\" par ek baar double-click — bas, hamesha ke liye install\n" +
+    "Panel mein *Connected* dikhne lagega. Computer on aur internet se juda rehna chahiye.\n\n" +
+    "*5. QR poster lagaiye*\n" +
+    "Panel se apna QR poster download karke print kijiye aur counter par lagaiye.\n\n" +
+    "Ho gaya! ✅ Ab customer QR scan karke print karwa sakte hain.\n\n" +
+    "Kahin atak jaayein to *team* likhiye, hum setup mein madad karenge.";
+  return [
+    { kind: "text", body: guide },
+    signupMessage("Abhi DC Partner nahi hain? Pehle signup kijiye — QR Print Software abhi FREE hai 👇"),
+  ];
 }
 
 function handoffMessage(reason: "asked" | "unclear" | "media"): BotMessage {
@@ -265,7 +297,7 @@ function answer(intent: BotIntent, input: BotInput): BotDecision {
     case "services":
       return { action: "send", intent, messages: [servicesMessage()], nextState: state(prev, "services", now), handoff: false };
     case "qr":
-      return { action: "send", intent, messages: [qrMessage()], nextState: state(prev, "qr", now), handoff: false };
+      return { action: "send", intent, messages: qrMessages(), nextState: state(prev, "qr", now), handoff: false };
     case "human":
       return { action: "send", intent, messages: [handoffMessage("asked")], nextState: state(prev, "handoff", now), handoff: true };
   }

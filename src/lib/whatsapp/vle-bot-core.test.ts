@@ -74,7 +74,8 @@ describe("decideBotReply", () => {
     expect(d.action).toBe("send");
     const msg = interactive(d);
     expect(msg.type).toBe("list");
-    expect(msg.body.text).toContain("Namaste Ramesh");
+    expect(msg.body.text.startsWith("Hi Ramesh 👋")).toBe(true);
+    expect(msg.body.text).not.toContain("Namaste");
     const rows = msg.action.sections[0].rows.map((r: { id: string }) => r.id);
     expect(rows).toEqual([BOT_IDS.partner, BOT_IDS.services, BOT_IDS.qr, BOT_IDS.human]);
     if (d.action === "send") expect(d.nextState.step).toBe("menu");
@@ -134,6 +135,20 @@ describe("decideBotReply", () => {
     expect(second.action === "send" && second.handoff).toBe(true);
   });
 
+  it("sends the full QR print setup guide, then the signup button", () => {
+    const d = decideBotReply(input({ type: "interactive", replyId: BOT_IDS.qr, state: st("menu") }));
+    if (d.action !== "send") throw new Error("expected a reply");
+    expect(d.messages).toHaveLength(2);
+    const guide = d.messages[0];
+    if (guide.kind !== "text") throw new Error("expected the guide as text");
+    expect(guide.body).toContain("FREE");
+    expect(guide.body).toContain("Print counter");
+    expect(guide.body).toContain("Start Print Station");
+    expect(guide.body).toContain("https://www.rnos.in/dc-partner/print");
+    expect(guide.body.length).toBeLessThanOrEqual(4096);
+    expect(interactive(d, 1).type).toBe("cta_url");
+  });
+
   it("hands voice notes and photos to the team", () => {
     const d = decideBotReply(input({ type: "audio", text: "[Voice message]", state: st("menu") }));
     expect(d.action === "send" && d.handoff).toBe(true);
@@ -157,7 +172,7 @@ describe("decideBotReply", () => {
 
   it("never echoes an odd profile name", () => {
     const msg = interactive(decideBotReply(input({ profileName: "https://spam.example" })));
-    expect(msg.body.text.startsWith("Namaste 🙏")).toBe(true);
+    expect(msg.body.text.startsWith("Hi 👋")).toBe(true);
   });
 });
 
