@@ -191,7 +191,7 @@ export function AdminNotificationsBell() {
           if (!open) void loadNotifications();
         }}
       >
-        {permission === "default" ? <BellRing className="h-4 w-4 text-orange-500" /> : <Bell className="h-4 w-4" />}
+        {permission === "default" ? <BellRing className="h-4 w-4 text-ds-warning" /> : <Bell className="h-4 w-4" />}
         {unreadCount ? (
           <span className="absolute -right-1 -top-1 flex min-h-5 min-w-5 items-center justify-center rounded-full bg-orange-500 px-1 text-[10px] font-bold text-white">
             {unreadCount > 9 ? "9+" : unreadCount}
@@ -211,14 +211,14 @@ export function AdminNotificationsBell() {
                 type="button"
                 aria-label={muted ? "Unmute alert sound" : "Mute alert sound"}
                 title={muted ? "Sound off" : "Sound on"}
-                className="inline-flex h-7 w-7 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-full text-ds-text-muted hover:bg-ds-surface-sunken"
                 onClick={toggleMuted}
               >
                 {muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
               </button>
               <button
                 type="button"
-                className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-bold text-blue-700 hover:bg-blue-50"
+                className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-bold text-ds-primary hover:bg-ds-primary-soft"
                 onClick={() => markAsRead()}
               >
                 <CheckCheck className="h-3.5 w-3.5" />
@@ -228,15 +228,15 @@ export function AdminNotificationsBell() {
           </div>
 
           {permission !== "granted" ? (
-            <div className="border-b border-orange-100 bg-orange-50 px-4 py-3">
+            <div className="border-b border-ds-warning-border bg-ds-warning-soft px-4 py-3">
               {permission === "default" ? (
                 <>
-                  <p className="text-xs font-semibold text-orange-900">
+                  <p className="text-xs font-semibold text-ds-text-primary">
                     Nayi application ya WhatsApp message aane par phone/computer par alert paane ke liye notifications chalu karein.
                   </p>
                   <button
                     type="button"
-                    className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-orange-500 px-3 py-1.5 text-xs font-bold text-white hover:bg-orange-600"
+                    className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-ds-primary px-3 py-1.5 text-xs font-bold text-ds-on-primary hover:bg-ds-primary-hover"
                     onClick={enableAlerts}
                   >
                     <BellRing className="h-3.5 w-3.5" />
@@ -244,11 +244,11 @@ export function AdminNotificationsBell() {
                   </button>
                 </>
               ) : permission === "denied" ? (
-                <p className="text-xs font-semibold text-orange-900">
+                <p className="text-xs font-semibold text-ds-text-primary">
                   Browser ne notifications block kiye hain. Address bar ke 🔒 icon → Site settings → Notifications → Allow karein.
                 </p>
               ) : (
-                <p className="text-xs font-semibold text-orange-900">
+                <p className="text-xs font-semibold text-ds-text-primary">
                   Is browser mein notifications support nahi hain — sirf sound alert milega.
                 </p>
               )}
