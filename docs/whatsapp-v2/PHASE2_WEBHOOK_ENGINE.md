@@ -1,7 +1,8 @@
 # WhatsApp V2 — Phase 2: Cloud API & webhook engine
 
-Status: code complete and tested in this branch. **Migrations are NOT applied to production.** New runtime
-paths are off until `WHATSAPP_WEBHOOK_QUEUE=on`.
+Status: code complete and tested in this branch. **Both migrations applied to production on 2026-12-11** (owner
+approved; live versions `20261211045912`, `20261211050148`, repo files renamed to match). New runtime paths are
+off until `WHATSAPP_WEBHOOK_QUEUE=on`.
 
 ## 1. Live schema check (read-only, 2026-12-11)
 
@@ -10,7 +11,7 @@ Run against Supabase project `oqcudhmnsmqwlfzlrvfw` with `information_schema`, `
 
 | Finding | Impact | Action in this phase |
 |---|---|---|
-| `20261118120000_whatsapp_shared_inbox.sql` is **not** in the live migration history; the Shared Inbox tables were created another way. | Repo ≠ production. | `20261211090000_whatsapp_inbox_schema_reconcile.sql` adds the production columns to repo-built databases; a no-op on production. |
+| `20261118120000_whatsapp_shared_inbox.sql` is **not** in the live migration history; the Shared Inbox tables were created another way. | Repo ≠ production. | `20261211045912_whatsapp_inbox_schema_reconcile.sql` adds the production columns to repo-built databases; a no-op on production. |
 | Live `whatsapp_conversations` has `last_message_preview`, `lead_id`, `tags`; **no `last_message`**. | **Bug:** Inbox search filtered on `last_message` → PostgREST error → search returned an error. **Bug:** agent replies wrote `last_message` → update failed silently → conversation preview/time did not move after a staff reply. | Fixed (`conversation-columns.ts`, `inbox-ops.ts`, `inbox-send.ts`). |
 | Live `increment_whatsapp_conversation_unread` writes `last_message_preview` (repo version writes `last_message`). | Inbound path already worked through a fallback. | Untouched. |
 | Live RLS on WA tables: admin + `profiles.role in (super_admin, admin, staff)`; `whatsapp_messages` admin only. | Matches the 3-role model. | None. |
@@ -29,8 +30,8 @@ Run against Supabase project `oqcudhmnsmqwlfzlrvfw` with `information_schema`, `
 | `src/lib/whatsapp/inbox-storage.ts` | Stores `reply_id` in `whatsapp_messages.raw_metadata` (for the Phase 3 bot). |
 | `src/lib/whatsapp/conversation-columns.ts` (new), `inbox-send.ts`, `inbox-ops.ts` | Drift bug fixes above. Inbox search also strips PostgREST filter characters `, ( ) . : *` from the query. |
 | `src/test/fake-supabase.ts` | Unique key for `whatsapp_webhook_events.payload_sha256`; `lt`/`gt` compare ISO timestamps as text (was numeric only). |
-| `supabase/migrations/20261211090000_whatsapp_inbox_schema_reconcile.sql` | Additive, no-op on production. |
-| `supabase/migrations/20261211091000_whatsapp_webhook_events.sql` | New table + `claim_whatsapp_webhook_events` RPC (service_role only, `search_path ''`, `for update skip locked`). RLS: admin select only. |
+| `supabase/migrations/20261211045912_whatsapp_inbox_schema_reconcile.sql` | Additive, no-op on production. |
+| `supabase/migrations/20261211050148_whatsapp_webhook_events.sql` | New table + `claim_whatsapp_webhook_events` RPC (service_role only, `search_path ''`, `for update skip locked`). RLS: admin select only. |
 
 ## 3. API contracts
 
@@ -71,7 +72,7 @@ Not tested: a real Meta delivery against the queue (needs the migration applied 
 ## 5. Rollout (each step needs owner approval)
 
 1. Merge this PR. Flag off → production webhook behaves as today; the new cron answers `queue_disabled`. The two Inbox bug fixes take effect.
-2. Apply `20261211090000_whatsapp_inbox_schema_reconcile.sql` (no-op on production) and `20261211091000_whatsapp_webhook_events.sql`.
+2. ✅ Done 2026-12-11 — applied `20261211045912_whatsapp_inbox_schema_reconcile.sql` (no-op on production) and `20261211050148_whatsapp_webhook_events.sql`.
 3. Optional: set `META_WHATSAPP_ALLOWED_PHONE_NUMBER_IDS` (same two IDs as today, or the real list).
 4. Set `WHATSAPP_WEBHOOK_QUEUE=on` in Vercel Preview, send test messages, check `whatsapp_webhook_events`; then Production.
 5. Watch `crm_ops_alerts` for `whatsapp_webhook_dead`.

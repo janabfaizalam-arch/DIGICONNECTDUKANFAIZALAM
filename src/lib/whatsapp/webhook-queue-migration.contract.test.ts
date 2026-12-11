@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const dir = join(process.cwd(), "supabase/migrations");
-const queue = readFileSync(join(dir, "20261211091000_whatsapp_webhook_events.sql"), "utf8");
-const reconcile = readFileSync(join(dir, "20261211090000_whatsapp_inbox_schema_reconcile.sql"), "utf8");
+const queue = readFileSync(join(dir, "20261211050148_whatsapp_webhook_events.sql"), "utf8");
+const reconcile = readFileSync(join(dir, "20261211045912_whatsapp_inbox_schema_reconcile.sql"), "utf8");
 
 describe("whatsapp_webhook_events migration", () => {
   it("is additive and documents its rollback", () => {

@@ -6,7 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
  * Production was created before `20261118120000_whatsapp_shared_inbox.sql`
  * and calls the column `last_message_preview`; a database built only from the
  * repository's migrations calls it `last_message` (and, from
- * `20261211090000_whatsapp_inbox_schema_reconcile.sql`, has both).
+ * `20261211045912_whatsapp_inbox_schema_reconcile.sql`, has both).
  * Writing the wrong one fails, and Supabase does not throw, so it failed
  * silently: an agent's reply never moved the conversation's preview or time.
  *
