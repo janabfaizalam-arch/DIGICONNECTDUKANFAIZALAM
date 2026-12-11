@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-const sql = readFileSync(join(process.cwd(), "supabase/migrations/20261211120000_whatsapp_bot.sql"), "utf8");
+const sql = readFileSync(join(process.cwd(), "supabase/migrations/20261211052104_whatsapp_bot.sql"), "utf8");
 
 describe("whatsapp bot migration", () => {
   it("is additive with a documented rollback", () => {

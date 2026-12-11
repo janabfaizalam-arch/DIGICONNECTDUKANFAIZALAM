@@ -1,6 +1,6 @@
 # WhatsApp V2 — Phase 3: Chatbot, intent detection, AI (Gemini)
 
-Status: code complete and tested in this branch. Migration `20261211120000_whatsapp_bot.sql` is **not applied**.
+Status: code complete and tested. Migration `20261211052104_whatsapp_bot.sql` **applied to live on 2026-12-11** (RLS on; anon has no select, authenticated has no insert; all 35 conversations default to `bot_state=active`). The bot itself stays off until `WHATSAPP_BOT_ENABLED=on`.
 Everything is off until `WHATSAPP_BOT_ENABLED=on` (rules) and `WHATSAPP_AI_ENABLED=on` (Gemini).
 
 ## 1. How a message flows
@@ -38,7 +38,7 @@ flowchart TD
 | `src/lib/whatsapp/webhook-handler.ts` | Returns `botJobs` for newly stored inbound messages (only when the bot is on). |
 | `src/app/api/webhooks/meta-whatsapp/route.ts` | Runs bot jobs with `after()` — after Meta has its 200. |
 | `src/lib/whatsapp/webhook-queue.ts` | Cron retries run the bot inline (stale messages are skipped by the bot). |
-| `supabase/migrations/20261211120000_whatsapp_bot.sql` | `whatsapp_conversations.bot_state/bot_paused_until/handover_reason/handover_at/bot_context`; `whatsapp_bot_interactions` audit table (unique per inbound wamid, RLS admin read). |
+| `supabase/migrations/20261211052104_whatsapp_bot.sql` | `whatsapp_conversations.bot_state/bot_paused_until/handover_reason/handover_at/bot_context`; `whatsapp_bot_interactions` audit table (unique per inbound wamid, RLS admin read). |
 
 ## 3. Configuration
 
@@ -98,7 +98,7 @@ number with the flags on in Preview).
 
 ## 6. Rollout
 
-1. Apply `20261211120000_whatsapp_bot.sql` (additive; bot still off).
+1. ~~Apply `20261211052104_whatsapp_bot.sql`~~ — done 2026-12-11.
 2. Preview: `WHATSAPP_BOT_ENABLED=on`, `WHATSAPP_BOT_TEST_NUMBERS=<owner's number>`. Try: "Hi", Services list → a service,
    "status", "team se baat", gibberish ×2. Check `whatsapp_bot_interactions`.
 3. Then `WHATSAPP_AI_ENABLED=on` with the test number; ask document/price questions; confirm handovers on fee questions
