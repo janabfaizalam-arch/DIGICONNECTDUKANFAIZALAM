@@ -23,8 +23,8 @@ import {
   type BotReply,
   type BotService,
 } from "@/lib/whatsapp/bot/replies";
-import { updateConversationPreview } from "@/lib/whatsapp/conversation-columns";
-import { loadMetaConfig, MetaPayloadError, postMetaMessage, type MetaInboundMessage } from "@/lib/whatsapp/meta-cloud";
+import { MetaPayloadError, type MetaInboundMessage } from "@/lib/whatsapp/meta-cloud";
+import { sendRecordedSessionMessage } from "@/lib/whatsapp/session-send";
 
 /**
  * The WhatsApp bot: rules first, Gemini for the rest, a person whenever in doubt.
@@ -153,68 +153,23 @@ async function sendBotReply(
   supabase: SupabaseClient,
   input: { job: BotJob; reply: BotReply; env: NodeJS.ProcessEnv; now: Date; fetchImpl?: typeof fetch; customerId: string | null },
 ): Promise<{ ok: boolean; messageId: string | null; reason?: string }> {
-  const config = loadMetaConfig(input.env);
-  if (!config.ok) return { ok: false, messageId: null, reason: config.code };
-
-  const id = randomUUID();
-  const at = input.now.toISOString();
-  const { error: insertError } = await supabase.from("whatsapp_messages").insert({
-    id,
-    conversation_id: input.job.conversationId,
-    customer_id: input.customerId,
-    idempotency_key: `bot_reply:${input.job.message.messageId}`.slice(0, 240),
-    channel: "whatsapp",
-    event_type: "bot_reply",
-    provider: "meta",
-    classification: "transactional",
-    direction: "outbound",
-    message_type: input.reply.messageType,
-    message_body: input.reply.preview.slice(0, 4096),
-    status: "processing",
-    message_status: "processing",
-    sender_type: "bot",
+  const result = await sendRecordedSessionMessage(supabase, {
+    conversationId: input.job.conversationId,
+    customerId: input.customerId,
     recipient: input.job.message.from,
-    timestamp: at,
-    raw_metadata: { in_reply_to: input.job.message.messageId },
-    safe_metadata: { source: "whatsapp_bot" },
-    created_at: at,
-    updated_at: at,
+    payload: input.reply.payload,
+    preview: input.reply.preview,
+    messageType: input.reply.messageType,
+    idempotencyKey: `bot_reply:${input.job.message.messageId}`,
+    eventType: "bot_reply",
+    senderType: "bot",
+    rawMetadata: { in_reply_to: input.job.message.messageId },
+    safeMetadata: { source: "whatsapp_bot" },
+    env: input.env,
+    fetchImpl: input.fetchImpl,
+    now: input.now,
   });
-  if (insertError) return { ok: false, messageId: null, reason: "outbound_insert_failed" };
-
-  const outcome = await postMetaMessage(config.config, input.reply.payload, { fetchImpl: input.fetchImpl, timeoutMs: 12_000 });
-  const done = new Date().toISOString();
-  if (outcome.ok) {
-    await supabase
-      .from("whatsapp_messages")
-      .update({
-        status: "sent",
-        message_status: "sent",
-        meta_message_id: outcome.messageId,
-        provider_message_id: outcome.messageId,
-        sent_at: done,
-        attempt_count: 1,
-        last_attempt_at: done,
-        updated_at: done,
-      })
-      .eq("id", id);
-    await updateConversationPreview(supabase, input.job.conversationId, input.reply.preview, done);
-    return { ok: true, messageId: id };
-  }
-  await supabase
-    .from("whatsapp_messages")
-    .update({
-      status: "failed",
-      message_status: "failed",
-      failure_code: outcome.code,
-      error_details: `${outcome.code}${outcome.metaCode ? ` (${outcome.metaCode})` : ""}`,
-      failed_at: done,
-      attempt_count: 1,
-      last_attempt_at: done,
-      updated_at: done,
-    })
-    .eq("id", id);
-  return { ok: false, messageId: id, reason: outcome.code };
+  return { ok: result.ok, messageId: result.messageId, reason: result.reason };
 }
 
 /* ── the bot ───────────────────────────────────────────────────────────── */

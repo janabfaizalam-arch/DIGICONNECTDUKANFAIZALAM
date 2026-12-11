@@ -7,6 +7,7 @@ import { createHmac } from "crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FakeSupabase } from "@/test/fake-supabase";
+import { FLOW_TOKEN, sampleDefinitionRow, sessionRow } from "@/test/flow-fixtures";
 
 let db: FakeSupabase;
 vi.mock("@/lib/supabase/admin", () => ({ getSupabaseAdmin: () => db }));
@@ -554,5 +555,68 @@ describe("chatbot after the response (WHATSAPP_BOT_ENABLED=on)", () => {
     // With the V2 bot off, the existing VLE bot answers as before.
     expect(runVleBot).toHaveBeenCalledTimes(1);
     expect(runVleBot.mock.calls[0]?.[0]).toMatchObject({ isNewConversation: true });
+  });
+});
+
+describe("Flow engine completions (nfm_reply with our flow_token)", () => {
+  type LeadInput = { campaignAttribution?: string; name?: string; service?: string | null; city?: string | null; message?: string };
+  const flowLeadCall = () =>
+    (ingestLead.mock.calls as unknown as Array<[LeadInput]>).map((c) => c[0]).find((c) => c.campaignAttribution?.startsWith("whatsapp_flow:"));
+
+  it("builds the lead from the session's answers via the definition's map", async () => {
+    db.tables.whatsapp_flow_definitions = [sampleDefinitionRow()];
+    db.tables.whatsapp_flow_sessions = [
+      sessionRow({
+        status: "completed",
+        answers: { full_name: "Riya Sharma", mobile: "9876543210", applicant_type: "self", city: "Patna", pincode: "800001", aadhaar_number: "XXXXXXXX9012", details: "Naya PAN" },
+      }),
+    ];
+
+    const res = await POST(signedPost(inboundFlow("wamid.FLOWENG1", { name: "flow", body: "Sent", response_json: JSON.stringify({ flow_token: FLOW_TOKEN }) })));
+    expect(res.status).toBe(200);
+
+    expect(flowLeadCall()).toMatchObject({
+      campaignAttribution: "whatsapp_flow:pan_card_apply",
+      name: "Riya Sharma",
+      service: "PAN Card",
+      city: "Patna",
+      message: "Naya PAN",
+    });
+    const msg = db.tables.whatsapp_messages.find((m) => m.meta_message_id === "wamid.FLOWENG1");
+    expect(msg?.raw_metadata).toMatchObject({ flow_key: "pan_card_apply", flow_id: "123456789012345", flow_name: "PAN Card Apply" });
+    expect(db.tables.whatsapp_flow_sessions[0].lead_id).toBeTruthy();
+  });
+
+  it("validates and masks answers of a Flow that completed without the endpoint", async () => {
+    db.tables.whatsapp_flow_definitions = [sampleDefinitionRow()];
+    db.tables.whatsapp_flow_sessions = [sessionRow({ status: "sent" })];
+    const responseJson = JSON.stringify({
+      flow_token: FLOW_TOKEN,
+      full_name: "Amit",
+      pincode: "800001",
+      aadhaar_number: "987654321098",
+      mobile: "not-a-number",
+      injected_field: "<script>",
+    });
+
+    expect((await POST(signedPost(inboundFlow("wamid.FLOWENG2", { name: "flow", response_json: responseJson })))).status).toBe(200);
+
+    const session = db.tables.whatsapp_flow_sessions[0];
+    expect(session.status).toBe("completed");
+    expect(session.answers).toEqual({ full_name: "Amit", pincode: "800001", aadhaar_number: "XXXXXXXX1098" });
+    const msg = db.tables.whatsapp_messages.find((m) => m.meta_message_id === "wamid.FLOWENG2");
+    expect(JSON.stringify(msg?.raw_metadata)).not.toContain("987654321098");
+    expect(JSON.stringify(msg?.raw_metadata)).not.toContain("injected_field");
+    expect(flowLeadCall()).toMatchObject({ name: "Amit" });
+  });
+
+  it("leaves the legacy Customer Support Flow path alone for an unknown token", async () => {
+    db.tables.whatsapp_flow_definitions = [];
+    db.tables.whatsapp_flow_sessions = [];
+    const responseJson = JSON.stringify({ flow_token: "q".repeat(40), name: "Riya", query: "ITR help" });
+    expect((await POST(signedPost(inboundFlow("wamid.FLOWENG3", { name: "DigiConnect Customer Support", response_json: responseJson })))).status).toBe(200);
+    const msg = db.tables.whatsapp_messages.find((m) => m.meta_message_id === "wamid.FLOWENG3");
+    expect(msg?.raw_metadata).toMatchObject({ flow_id: "1616611156369254" });
+    expect(flowLeadCall()).toBeUndefined();
   });
 });
