@@ -83,6 +83,7 @@ export function useWhatsAppInboxRealtime() {
                   title: "New WhatsApp message",
                   body: String(newMsg.message_body || "New customer message received"),
                   tag: `wa-conv-${newMsg.conversation_id}`,
+                  url: "/admin/whatsapp-inbox",
                   onClick: () => {
                     if (typeof window !== "undefined") {
                       window.location.href = "/admin/whatsapp-inbox";

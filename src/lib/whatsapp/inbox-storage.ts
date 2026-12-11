@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminNotification } from "@/lib/admin-notifications";
 import { isOptOutMessage } from "@/lib/crm/whatsapp-inbound";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
+import { sendAdminPush } from "@/lib/push/web-push";
 import { redactSecrets } from "@/lib/whatsapp/client";
 import { parseCustomerSupportFlowResponse, syncFlowResponseToCrm } from "@/lib/whatsapp/inbox-flow";
 import type { MetaInboundMessage, MetaStatusEvent } from "@/lib/whatsapp/meta-cloud";
@@ -330,6 +331,13 @@ export async function recordInboundInboxMessage(
   }
 
   const messageId = String(insertedMsg.id);
+
+  await sendAdminPush({
+    title: `WhatsApp: ${message.profileName || localMobile || "New message"}`,
+    body: String(displayBody || "New customer message received").slice(0, 180),
+    url: "/admin/whatsapp-inbox",
+    tag: `wa-conv-${conversationId}`,
+  });
 
   // 5. If WhatsApp Flow submission, map to CRM lead & alert admin
   if (flowSubmitted) {

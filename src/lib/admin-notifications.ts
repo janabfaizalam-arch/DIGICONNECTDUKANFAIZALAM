@@ -1,5 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { sendAdminPush } from "@/lib/push/web-push";
+
 export type AdminNotificationType =
   | "new_lead"
   | "new_application"
@@ -17,6 +19,32 @@ export type CreateAdminNotificationInput = {
   relatedId?: string | null;
 };
 
+function pushUrl(input: CreateAdminNotificationInput) {
+  if ((input.relatedType === "application" || input.relatedType === "document") && input.relatedId) {
+    return `/admin/applications/${input.relatedId}`;
+  }
+  if (input.relatedType === "insurance_quotation") return "/admin/insurance-quotations";
+  if (input.relatedType === "payment") return "/admin/applications";
+  return "/admin";
+}
+
+/**
+ * Phone/desktop push for admin alerts. Leads are skipped: WhatsApp leads already
+ * push from the inbound message itself, and the bell hides them too.
+ */
+async function pushAdminAlerts(inputs: CreateAdminNotificationInput[]) {
+  const alerts = inputs.filter((input) => input.relatedType !== "lead");
+  if (!alerts.length) return;
+
+  const [first] = alerts;
+  await sendAdminPush({
+    title: alerts.length > 1 ? `${alerts.length} new alerts — ${first.title}` : first.title,
+    body: first.message,
+    url: pushUrl(first),
+    tag: `admin-${first.type}-${first.relatedId ?? Date.now()}`,
+  });
+}
+
 export async function createAdminNotification(
   supabase: SupabaseClient,
   input: CreateAdminNotificationInput,
@@ -33,6 +61,8 @@ export async function createAdminNotification(
   if (error) {
     console.warn("[admin-notifications] Insert failed", error.message);
   }
+
+  await pushAdminAlerts([input]);
 }
 
 export async function createAdminNotifications(
@@ -55,4 +85,6 @@ export async function createAdminNotifications(
   if (error) {
     console.warn("[admin-notifications] Batch insert failed", error.message);
   }
+
+  await pushAdminAlerts(inputs);
 }
