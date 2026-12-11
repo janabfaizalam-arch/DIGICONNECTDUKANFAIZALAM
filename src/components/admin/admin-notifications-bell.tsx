@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Bell, BellRing, CheckCheck, LoaderCircle, Volume2, VolumeX } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { ensureAdminPushSubscription } from "@/lib/push/admin-push-client";
 import { createClient } from "@/lib/supabase/browser";
 import { cn } from "@/lib/utils";
 import {
@@ -112,6 +113,8 @@ export function AdminNotificationsBell() {
     // A click is a user gesture: unlock audio so later chimes can play.
     if (!isNotificationSoundMuted()) playNotificationChime();
     if (result === "granted") {
+      // Server push (works with the panel closed) sends its own confirmation.
+      if (await ensureAdminPushSubscription({ sendTest: true })) return;
       dispatchBrowserNotification({
         title: "Notifications chalu ho gaye ✅",
         body: "Nayi service application aur WhatsApp message aate hi yahan alert milega.",
@@ -151,6 +154,10 @@ export function AdminNotificationsBell() {
     setPermission(isBrowserNotificationSupported() ? getBrowserNotificationPermission() : "unsupported");
     setMuted(isNotificationSoundMuted());
     void loadNotifications();
+    // Keep this device registered for closed-panel alerts once permission exists.
+    if (isBrowserNotificationSupported() && getBrowserNotificationPermission() === "granted") {
+      void ensureAdminPushSubscription();
+    }
   }, [loadNotifications]);
 
   // Live updates: realtime on admin_notifications inserts, plus a poll as a safety net.

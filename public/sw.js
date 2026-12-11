@@ -139,3 +139,24 @@ self.addEventListener("notificationclick", (event) => {
     }),
   );
 });
+
+// Web Push from the server (works even when the admin panel is closed).
+self.addEventListener("push", (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch {
+    data = { title: "DigiConnect", body: event.data ? event.data.text() : "" };
+  }
+
+  const title = data.title || "DigiConnect alert";
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body: data.body || "",
+      tag: data.tag,
+      icon: "/icons/icon-192.png",
+      badge: "/icons/icon-192.png",
+      data: { url: data.url || "/admin" },
+    }),
+  );
+});
