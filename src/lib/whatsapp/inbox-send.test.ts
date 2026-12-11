@@ -134,9 +134,9 @@ describe("sendInboxReply: Text Messages", () => {
       sender_id: "admin-123",
     });
 
-    // Verify conversation last_message was updated
+    // Verify the conversation preview was updated (production column name)
     const conv = db.tables.whatsapp_conversations.find((c) => c.id === "conv-open-window");
-    expect(conv?.last_message).toBe("Aapka PAN card ready hai.");
+    expect(conv?.last_message_preview).toBe("Aapka PAN card ready hai.");
 
     // Verify event was logged in whatsapp_message_events
     expect(db.tables.whatsapp_message_events).toHaveLength(1);

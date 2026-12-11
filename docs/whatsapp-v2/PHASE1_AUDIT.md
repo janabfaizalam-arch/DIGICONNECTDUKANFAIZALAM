@@ -192,12 +192,13 @@ All new code additive; existing exports kept stable.
 | Item | Status |
 |---|---|
 | Phase 1 audit (this document) | ✅ Done |
-| Live DB schema diff vs migrations | ⏳ Pending — needs approval to run read-only queries on Supabase |
-| Baseline test run (`npm run test:crm-comms`, whatsapp tests) | ⏳ Pending — deps not installed in this container |
-| Phases 2–10 | ⏳ Not started — awaiting review of this audit |
+| Live DB schema diff vs migrations | ✅ Done (read-only) — see PHASE2_WEBHOOK_ENGINE.md §1 |
+| Baseline test run (WhatsApp, communications, CRM, webhook, inbox) | ✅ 36 files / 452 tests passed |
+| Phase 2 | ✅ Code + tests in branch; migrations not applied — see PHASE2_WEBHOOK_ENGINE.md |
+| Phases 3–10 | ⏳ Not started |
 
 ## 10. Open decisions for the owner
-1. AI provider for chatbot: reuse existing **Gemini** (already integrated) or add Claude?
+1. ~~AI provider~~ → **Gemini** (owner decision, 2026-12-11).
 2. Which services get Flows first (e.g. PAN, ITR, GST, Passport, Labour card)?
 3. Approve granular WhatsApp roles (agent / supervisor) or keep admin-only for V2?
-4. Approve read-only live schema inspection on Supabase before Phase 2 migrations?
+4. ~~Live schema inspection~~ → approved and done.

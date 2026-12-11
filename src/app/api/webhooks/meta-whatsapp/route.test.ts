@@ -422,3 +422,86 @@ describe("Shared Inbox: Inbound messages & conversations", () => {
     expect(res.status).toBeGreaterThanOrEqual(400);
   });
 });
+
+describe("durable queue (WHATSAPP_WEBHOOK_QUEUE=on)", () => {
+  beforeEach(() => {
+    saved.WHATSAPP_WEBHOOK_QUEUE = process.env.WHATSAPP_WEBHOOK_QUEUE;
+    process.env.WHATSAPP_WEBHOOK_QUEUE = "on";
+    db.tables.whatsapp_webhook_events = [];
+  });
+
+  it("stores the verified payload, processes it, and marks it processed", async () => {
+    const response = await POST(signedPost(inbound("wamid.Q1", "Namaste")));
+    expect(response.status).toBe(200);
+    expect(db.tables.whatsapp_webhook_events).toHaveLength(1);
+    expect(db.tables.whatsapp_webhook_events[0]).toMatchObject({
+      status: "processed",
+      attempts: 1,
+      processing_owner: null,
+      last_error: null,
+    });
+    expect(db.tables.whatsapp_webhook_events[0].payload_sha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(db.tables.lead_activities).toHaveLength(1);
+    expect(db.tables.whatsapp_messages.some((m) => m.meta_message_id === "wamid.Q1")).toBe(true);
+  });
+
+  it("answers 200 on a storage failure and leaves the event failed with a backoff for the cron", async () => {
+    ingestLead.mockResolvedValueOnce({ ok: false, error: "db down", status: 503 });
+    const response = await POST(signedPost(inbound("wamid.Q2", "Hello")));
+    expect(response.status).toBe(200);
+    const event = db.tables.whatsapp_webhook_events[0];
+    expect(event.status).toBe("failed");
+    expect(String(event.last_error)).toContain("crm:lead_create_failed");
+    expect(String(event.last_error)).not.toContain("Hello");
+    expect(Date.parse(String(event.next_attempt_at))).toBeGreaterThan(Date.now());
+  });
+
+  it("treats a byte-identical redelivery as a duplicate without processing it again", async () => {
+    const body = inbound("wamid.Q3", "Hi");
+    expect((await POST(signedPost(body))).status).toBe(200);
+    const again = await POST(signedPost(body));
+    expect(again.status).toBe(200);
+    expect(await again.json()).toMatchObject({ duplicate: true });
+    expect(db.tables.whatsapp_webhook_events).toHaveLength(1);
+    expect(ingestLead).toHaveBeenCalledTimes(1);
+  });
+
+  it("still rejects a bad signature before storing anything", async () => {
+    const response = await POST(signedPost(inbound("wamid.Q4", "Hi"), "wrong-secret"));
+    expect(response.status).toBe(401);
+    expect(db.tables.whatsapp_webhook_events).toHaveLength(0);
+  });
+
+  it("falls back to inline processing and Meta's retry (500) when the event store itself fails", async () => {
+    const realFrom = db.from.bind(db);
+    db.from = ((table: string) => {
+      if (table === "whatsapp_webhook_events") {
+        return { insert: () => ({ select: () => ({ single: async () => ({ data: null, error: { message: "relation does not exist" } }) }) }) };
+      }
+      return realFrom(table);
+    }) as typeof db.from;
+    ingestLead.mockResolvedValueOnce({ ok: false, error: "db down", status: 503 });
+    expect((await POST(signedPost(inbound("wamid.Q5", "Hi")))).status).toBe(500);
+  });
+});
+
+describe("interactive reply ids", () => {
+  it("keeps the button reply id next to its title", async () => {
+    const body = webhook({
+      contacts: [{ wa_id: "919876543210", profile: { name: "Riya Sharma" } }],
+      messages: [
+        {
+          id: "wamid.BTN",
+          from: "919876543210",
+          type: "interactive",
+          timestamp: "1790000000",
+          interactive: { type: "button_reply", button_reply: { id: "svc_pan", title: "PAN Card" } },
+        },
+      ],
+    });
+    expect((await POST(signedPost(body))).status).toBe(200);
+    const stored = db.tables.whatsapp_messages.find((m) => m.meta_message_id === "wamid.BTN");
+    expect(stored?.message_body).toBe("PAN Card");
+    expect((stored?.raw_metadata as Record<string, unknown>)?.reply_id).toBe("svc_pan");
+  });
+});

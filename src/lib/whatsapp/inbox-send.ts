@@ -8,6 +8,7 @@ import {
   normalizeWhatsAppDestination,
   redactSecrets,
 } from "@/lib/whatsapp/client";
+import { updateConversationPreview } from "@/lib/whatsapp/conversation-columns";
 import {
   resolveTemplate,
   type WhatsAppTemplateKey,
@@ -334,14 +335,7 @@ export async function sendInboxReply(
       })
       .eq("id", messageId);
 
-    await supabase
-      .from("whatsapp_conversations")
-      .update({
-        last_message: renderedBody.slice(0, 1000),
-        last_message_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", conv.id);
+    await updateConversationPreview(supabase, String(conv.id), renderedBody, new Date().toISOString());
 
     if (sendOutcome.providerMessageId) {
       await supabase.from("whatsapp_message_events").insert({

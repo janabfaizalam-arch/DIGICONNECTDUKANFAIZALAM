@@ -267,6 +267,7 @@ export async function recordInboundInboxMessage(
     profile_name: message.profileName,
     to_phone_number_id: message.toPhoneNumberId,
   };
+  if (message.replyId) safeMeta.reply_id = message.replyId;
   if (message.mediaId) safeMeta.media_id = message.mediaId;
   if (message.mimeType) safeMeta.mime_type = message.mimeType;
   if (message.filename) safeMeta.filename = message.filename;

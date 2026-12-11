@@ -133,7 +133,189 @@ export function buildMetaTextPayload(input: { to: string; body: string; previewU
   };
 }
 
-export type MetaMessagePayload = ReturnType<typeof buildMetaTemplatePayload> | ReturnType<typeof buildMetaTextPayload>;
+/*
+ * Interactive messages (reply buttons, lists, Flows). Like free-form text they
+ * are only delivered inside the 24-hour customer service window. Meta's limits
+ * are enforced here so a bad definition fails before the network call:
+ * body ≤ 1024, header/footer ≤ 60, ≤ 3 buttons with titles ≤ 20 and ids ≤ 256,
+ * list ≤ 10 rows in total with row titles ≤ 24 and descriptions ≤ 72.
+ */
+
+export type MetaReplyButton = { id: string; title: string };
+export type MetaListRow = { id: string; title: string; description?: string };
+export type MetaListSection = { title?: string; rows: MetaListRow[] };
+
+export class MetaPayloadError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "MetaPayloadError";
+  }
+}
+
+function clip(value: string | undefined | null, max: number): string {
+  return String(value ?? "").trim().slice(0, max);
+}
+
+function requireText(value: string | undefined | null, field: string, max: number): string {
+  const text = clip(value, max);
+  if (!text) throw new MetaPayloadError(`${field} is required.`);
+  return text;
+}
+
+function requireId(value: string, field: string): string {
+  const id = String(value ?? "").trim();
+  if (!id || id.length > 256) throw new MetaPayloadError(`${field} must be 1–256 characters.`);
+  return id;
+}
+
+function optionalHeaderFooter(input: { header?: string; footer?: string }) {
+  const header = clip(input.header, 60);
+  const footer = clip(input.footer, 60);
+  return {
+    ...(header ? { header: { type: "text" as const, text: header } } : {}),
+    ...(footer ? { footer: { text: footer } } : {}),
+  };
+}
+
+export function buildMetaButtonsPayload(input: {
+  to: string;
+  body: string;
+  buttons: MetaReplyButton[];
+  header?: string;
+  footer?: string;
+}) {
+  if (!input.buttons.length || input.buttons.length > 3) {
+    throw new MetaPayloadError("Reply buttons: 1 to 3 are allowed.");
+  }
+  const ids = new Set<string>();
+  const buttons = input.buttons.map((b, i) => {
+    const id = requireId(b.id, `buttons[${i}].id`);
+    if (ids.has(id)) throw new MetaPayloadError(`Duplicate button id "${id}".`);
+    ids.add(id);
+    return { type: "reply" as const, reply: { id, title: requireText(b.title, `buttons[${i}].title`, 20) } };
+  });
+  return {
+    messaging_product: "whatsapp" as const,
+    recipient_type: "individual" as const,
+    to: input.to,
+    type: "interactive" as const,
+    interactive: {
+      type: "button" as const,
+      body: { text: requireText(input.body, "body", 1024) },
+      ...optionalHeaderFooter(input),
+      action: { buttons },
+    },
+  };
+}
+
+export function buildMetaListPayload(input: {
+  to: string;
+  body: string;
+  buttonText: string;
+  sections: MetaListSection[];
+  header?: string;
+  footer?: string;
+}) {
+  if (!input.sections.length || input.sections.length > 10) {
+    throw new MetaPayloadError("List: 1 to 10 sections are allowed.");
+  }
+  const total = input.sections.reduce((n, s) => n + s.rows.length, 0);
+  if (total < 1 || total > 10) throw new MetaPayloadError("List: 1 to 10 rows in total are allowed.");
+  if (input.sections.length > 1 && input.sections.some((s) => !clip(s.title, 24))) {
+    throw new MetaPayloadError("List: every section needs a title when there is more than one.");
+  }
+  const ids = new Set<string>();
+  const sections = input.sections.map((section, si) => ({
+    ...(clip(section.title, 24) ? { title: clip(section.title, 24) } : {}),
+    rows: section.rows.map((row, ri) => {
+      const id = requireId(row.id, `sections[${si}].rows[${ri}].id`);
+      if (ids.has(id)) throw new MetaPayloadError(`Duplicate row id "${id}".`);
+      ids.add(id);
+      const description = clip(row.description, 72);
+      return {
+        id,
+        title: requireText(row.title, `sections[${si}].rows[${ri}].title`, 24),
+        ...(description ? { description } : {}),
+      };
+    }),
+  }));
+  return {
+    messaging_product: "whatsapp" as const,
+    recipient_type: "individual" as const,
+    to: input.to,
+    type: "interactive" as const,
+    interactive: {
+      type: "list" as const,
+      body: { text: requireText(input.body, "body", 1024) },
+      ...optionalHeaderFooter(input),
+      action: { button: requireText(input.buttonText, "buttonText", 20), sections },
+    },
+  };
+}
+
+/**
+ * Opens a published WhatsApp Flow. `flowToken` is our own opaque id for this
+ * session; Meta echoes it back on every data-exchange call and on the final
+ * `nfm_reply`, so it must be unguessable and must not carry customer data.
+ */
+export function buildMetaFlowPayload(input: {
+  to: string;
+  body: string;
+  flowId: string;
+  flowToken: string;
+  ctaText: string;
+  /** "navigate" opens `screen` with `data`; "data_exchange" asks our endpoint first. */
+  action?: "navigate" | "data_exchange";
+  screen?: string;
+  data?: Record<string, unknown>;
+  header?: string;
+  footer?: string;
+  /** "draft" only for testing an unpublished Flow. */
+  mode?: "published" | "draft";
+}) {
+  const flowId = String(input.flowId ?? "").trim();
+  if (!/^\d{5,32}$/.test(flowId)) throw new MetaPayloadError("flowId must be a numeric Meta Flow id.");
+  const flowToken = String(input.flowToken ?? "").trim();
+  if (flowToken.length < 16 || flowToken.length > 256) {
+    throw new MetaPayloadError("flowToken must be 16–256 characters.");
+  }
+  const action = input.action ?? "navigate";
+  if (action === "navigate" && !clip(input.screen, 100)) {
+    throw new MetaPayloadError("screen is required for a navigate Flow.");
+  }
+  return {
+    messaging_product: "whatsapp" as const,
+    recipient_type: "individual" as const,
+    to: input.to,
+    type: "interactive" as const,
+    interactive: {
+      type: "flow" as const,
+      body: { text: requireText(input.body, "body", 1024) },
+      ...optionalHeaderFooter(input),
+      action: {
+        name: "flow" as const,
+        parameters: {
+          flow_message_version: "3",
+          flow_id: flowId,
+          flow_token: flowToken,
+          flow_cta: requireText(input.ctaText, "ctaText", 20),
+          flow_action: action,
+          ...(input.mode === "draft" ? { mode: "draft" } : {}),
+          ...(action === "navigate"
+            ? { flow_action_payload: { screen: clip(input.screen, 100), ...(input.data ? { data: input.data } : {}) } }
+            : {}),
+        },
+      },
+    },
+  };
+}
+
+export type MetaMessagePayload =
+  | ReturnType<typeof buildMetaTemplatePayload>
+  | ReturnType<typeof buildMetaTextPayload>
+  | ReturnType<typeof buildMetaButtonsPayload>
+  | ReturnType<typeof buildMetaListPayload>
+  | ReturnType<typeof buildMetaFlowPayload>;
 
 export type MetaSendOutcome =
   | { ok: true; messageId: string | null; httpStatus: number }
@@ -463,6 +645,12 @@ export type MetaInboundMessage = {
   type: string;
   /** Readable body: the text, button/list title, or media caption. */
   text: string | null;
+  /**
+   * The machine id of the choice the customer tapped: `button_reply.id`,
+   * `list_reply.id`, or a template quick-reply `button.payload`. The title in
+   * `text` is for people; this id is what a bot routes on.
+   */
+  replyId?: string | null;
   timestamp: string | null;
   /** The phone number ID it was sent to. */
   toPhoneNumberId: string | null;
@@ -672,6 +860,9 @@ export function parseMetaInboundMessages(payload: unknown): MetaInboundMessage[]
         otherText ??
         (referral ? "[Ad se chat shuru]" : null);
 
+      const replyId =
+        str(m.interactive?.button_reply?.id) ?? str(m.interactive?.list_reply?.id) ?? str(m.button?.payload);
+
       const contact = contacts.find((c) => str(c?.wa_id) === from) ?? contacts[0];
 
       const rawPayloadSafe: Record<string, unknown> = {
@@ -680,6 +871,7 @@ export function parseMetaInboundMessages(payload: unknown): MetaInboundMessage[]
         type,
         timestamp: str(m.timestamp),
       };
+      if (replyId) rawPayloadSafe.replyId = replyId.slice(0, 256);
       if (mediaId) rawPayloadSafe.mediaId = mediaId;
       if (mimeType) rawPayloadSafe.mimeType = mimeType;
       if (filename) rawPayloadSafe.filename = filename;
@@ -694,6 +886,7 @@ export function parseMetaInboundMessages(payload: unknown): MetaInboundMessage[]
         profileName: str(contact?.profile?.name),
         type,
         text: text ? text.slice(0, 2000) : null,
+        replyId: replyId ? replyId.slice(0, 256) : null,
         timestamp: str(m.timestamp),
         toPhoneNumberId: str(value.metadata?.phone_number_id),
         mediaId,
