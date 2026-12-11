@@ -59,7 +59,7 @@ export async function triggerWhatsAppNotification(
     const { data: application, error: appError } = await supabase
       .from("applications")
       .select(
-        "id, status, payment_status, service_name, amount, total_amount, customer_mobile, customer_mobile_normalized, customer_name, customer_details, form_data, customer_id, profiles!applications_user_id_fkey(full_name, mobile, email)",
+        "id, status, payment_status, service_name, amount, total_amount, customer_mobile, customer_mobile_normalized, customer_name, customer_details, form_data, customer_id, user_id",
       )
       .eq("id", applicationId)
       .maybeSingle();
@@ -69,9 +69,22 @@ export async function triggerWhatsAppNotification(
       return { success: false, reason: "application_not_found" };
     }
 
-    const customer = (application as Record<string, unknown>).profiles as
-      | { full_name?: string | null; mobile?: string | null }
-      | null;
+    // applications.user_id points at auth.users, not profiles, so PostgREST
+    // cannot embed profiles here. Read the profile separately; a missing
+    // profile only means we fall back to the application's own fields.
+    let customer: { full_name?: string | null; mobile?: string | null } | null = null;
+    const applicationUserId = (application as Record<string, unknown>).user_id;
+    if (typeof applicationUserId === "string" && applicationUserId) {
+      const { data: profile, error: profileError } = await supabase
+        .from("profiles")
+        .select("full_name, mobile")
+        .eq("id", applicationUserId)
+        .maybeSingle();
+      if (profileError) {
+        console.warn("[whatsapp-automation] profile_lookup_failed", { applicationId, code: profileError.code });
+      }
+      customer = (profile ?? null) as typeof customer;
+    }
     const details = (application.customer_details ?? {}) as Record<string, unknown>;
     const formData = (application.form_data ?? {}) as Record<string, unknown>;
 
