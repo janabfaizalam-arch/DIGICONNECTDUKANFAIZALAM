@@ -1,0 +1,18 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(./package-lock.json)",
+      "Read(./pnpm-lock.yaml)",
+      "Read(./*.tgz)",
+      "Read(./public/videos/**)",
+      "Read(./public/images/**)",
+      "Read(./build/**)",
+      "Read(./test-results/**)",
+      "Read(./.gradle/**)",
+      "Read(./.idea/**)",
+      "Read(./.codex-tmp/**)",
+      "Read(./node_modules/**)",
+      "Read(./.next/**)"
+    ]
+  }
+}
