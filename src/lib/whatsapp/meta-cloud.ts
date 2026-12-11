@@ -133,7 +133,25 @@ export function buildMetaTextPayload(input: { to: string; body: string; previewU
   };
 }
 
-export type MetaMessagePayload = ReturnType<typeof buildMetaTemplatePayload> | ReturnType<typeof buildMetaTextPayload>;
+/**
+ * Interactive message (reply buttons, a list, or a CTA URL button). Like
+ * free-form text, Meta delivers it only inside the 24-hour service window.
+ * `interactive` is passed through as Meta's own object.
+ */
+export function buildMetaInteractivePayload(input: { to: string; interactive: Record<string, unknown> }) {
+  return {
+    messaging_product: "whatsapp" as const,
+    recipient_type: "individual" as const,
+    to: input.to,
+    type: "interactive" as const,
+    interactive: input.interactive,
+  };
+}
+
+export type MetaMessagePayload =
+  | ReturnType<typeof buildMetaTemplatePayload>
+  | ReturnType<typeof buildMetaTextPayload>
+  | ReturnType<typeof buildMetaInteractivePayload>;
 
 export type MetaSendOutcome =
   | { ok: true; messageId: string | null; httpStatus: number }
@@ -463,6 +481,8 @@ export type MetaInboundMessage = {
   type: string;
   /** Readable body: the text, button/list title, or media caption. */
   text: string | null;
+  /** The id of a tapped reply button or list row (interactive / quick-reply button), when present. */
+  replyId?: string | null;
   timestamp: string | null;
   /** The phone number ID it was sent to. */
   toPhoneNumberId: string | null;
@@ -688,12 +708,16 @@ export function parseMetaInboundMessages(payload: unknown): MetaInboundMessage[]
       if (errorCode) rawPayloadSafe.errorCode = errorCode;
       if (errorTitle) rawPayloadSafe.errorTitle = errorTitle;
 
+      const replyId =
+        str(m.interactive?.button_reply?.id) ?? str(m.interactive?.list_reply?.id) ?? str(m.button?.payload);
+
       out.push({
         messageId: id,
         from,
         profileName: str(contact?.profile?.name),
         type,
         text: text ? text.slice(0, 2000) : null,
+        replyId: replyId ? replyId.slice(0, 200) : null,
         timestamp: str(m.timestamp),
         toPhoneNumberId: str(value.metadata?.phone_number_id),
         mediaId,

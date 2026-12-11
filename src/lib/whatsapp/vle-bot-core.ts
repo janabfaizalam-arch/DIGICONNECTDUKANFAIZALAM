@@ -1,0 +1,382 @@
+/**
+ * VLE WhatsApp bot — the pure part: what to answer, and the next state.
+ *
+ * Someone messages DigiConnect Dukan on WhatsApp (often from a Click-to-WhatsApp
+ * ad). The bot answers at once with a menu, answers each choice, and walks the
+ * person to the DC Partner signup form. It stops as soon as a team member
+ * replies in the chat, or when the person asks for the team.
+ *
+ * All the copy the customer sees lives here, in Hinglish, so it can be edited
+ * in one place. Nothing here talks to Meta or the database (see vle-bot.ts).
+ */
+
+export const VLE_BOT_SIGNUP_URL =
+  "https://www.rnos.in/become-dc-partner/apply?utm_source=whatsapp&utm_medium=bot&utm_campaign=vle_bot";
+
+/** Reply ids on our buttons / list rows. Meta sends the id back when tapped. */
+export const BOT_IDS = {
+  partner: "vb_partner",
+  services: "vb_services",
+  qr: "vb_qr",
+  human: "vb_human",
+  signup: "vb_signup",
+  menu: "vb_menu",
+} as const;
+
+export type BotIntent = "menu" | "partner" | "services" | "qr" | "human" | "signup";
+
+export type BotStep = BotIntent | "unknown" | "handoff";
+
+/** Kept on whatsapp_conversations.metadata.vle_bot. */
+export type BotState = {
+  step: BotStep;
+  /** Messages in a row the bot could not place. */
+  unknownCount: number;
+  startedAt: string;
+  updatedAt: string;
+};
+
+/** A message the bot sends: plain text, or a Meta `interactive` object. */
+export type BotMessage =
+  | { kind: "text"; body: string }
+  | { kind: "interactive"; interactive: Record<string, unknown>; preview: string };
+
+export type BotDecision =
+  | { action: "none"; reason: string }
+  | {
+      action: "send";
+      intent: BotIntent | "unknown";
+      messages: BotMessage[];
+      nextState: BotState;
+      /** Tell the team: this person wants a human. */
+      handoff: boolean;
+    };
+
+export type BotInput = {
+  /** Meta message type: text | interactive | button | image | audio | request_welcome | … */
+  type: string;
+  text: string | null;
+  replyId: string | null;
+  profileName: string | null;
+  /** First ever message from this number. */
+  isNewConversation: boolean;
+  /** The chat came from a Click-to-WhatsApp ad. */
+  fromAd: boolean;
+  /** A team member wrote in this chat in the last 24 hours. */
+  staffRepliedRecently: boolean;
+  /** Customer sent STOP / unsubscribe. */
+  optedOut: boolean;
+  /** WhatsApp Flow submission: handled elsewhere. */
+  isFlowSubmission: boolean;
+  state: BotState | null;
+  now: Date;
+};
+
+const MEDIA_TYPES = new Set(["image", "audio", "video", "document", "sticker", "location", "contacts"]);
+const IGNORED_TYPES = new Set(["reaction", "system", "order", "unsupported", "unknown"]);
+
+/* ── Intent ────────────────────────────────────────────────────────────── */
+
+const RE_MENU = /^\s*(menu|main menu|start|options?|मेनू)\s*[.!]*\s*$/i;
+const RE_GREETING =
+  /^\s*(hi+|hey+|hello+|helo|hlo|hii+|namaste|namaskar|नमस्ते|नमस्कार|हाय|हेलो|ram ram|jai hind|good (morning|afternoon|evening))\b/i;
+const RE_HUMAN =
+  /(team|call|phone kar|baat kar|baat karni|baat karna|talk|agent|insaan|human|contact|madad|help|सम्पर्क|संपर्क|बात|कॉल)/i;
+const RE_RATES = /(price|rate|charges?|fees?|kitna|kitne|paisa|paise|commission|kamai|earning|मूल्य|कीमत|चार्ज|फीस|कमीशन)/i;
+const RE_QR = /(\bqr\b|software|सॉफ्टवेयर|क्यूआर)/i;
+const RE_PARTNER =
+  /(partner|signup|sign up|register|registration|join|judna|juden|jude|jud sakte|franchise|id kaise|id chahiye|पार्टनर|रजिस्टर|रजिस्ट्रेशन|जुड़|फ्रेंचाइजी)/i;
+const RE_SERVICES =
+  /(service|sewa|seva|kaam|work|list|pan\b|aadha?ar|voter|licen[cs]e|\bdl\b|gst|itr|pvc|certificate|praman|ration|ayushman|सेवा|सर्विस|आधार|पैन|राशन)/i;
+
+/** Map a button/list tap or a typed message to what the person wants. */
+export function detectIntent(text: string | null, replyId: string | null): BotIntent | null {
+  switch (replyId) {
+    case BOT_IDS.partner:
+      return "partner";
+    case BOT_IDS.services:
+      return "services";
+    case BOT_IDS.qr:
+      return "qr";
+    case BOT_IDS.human:
+      return "human";
+    case BOT_IDS.signup:
+      return "signup";
+    case BOT_IDS.menu:
+      return "menu";
+    default:
+      break;
+  }
+  const t = String(text ?? "").trim();
+  if (!t) return null;
+  if (RE_MENU.test(t)) return "menu";
+  if (RE_HUMAN.test(t)) return "human";
+  if (RE_RATES.test(t)) return "human";
+  if (RE_QR.test(t)) return "qr";
+  if (RE_PARTNER.test(t)) return "partner";
+  if (RE_SERVICES.test(t)) return "services";
+  if (RE_GREETING.test(t)) return "menu";
+  return null;
+}
+
+/* ── Copy ──────────────────────────────────────────────────────────────── */
+
+function firstName(profileName: string | null): string {
+  const name = String(profileName ?? "").trim().split(/\s+/)[0] ?? "";
+  // Only a plain name; never echo odd characters or long strings back.
+  return /^[\p{L}.]{2,20}$/u.test(name) ? ` ${name}` : "";
+}
+
+const FOOTER = "DigiConnect Dukan · RNoS India";
+
+function menuMessage(profileName: string | null, opening?: string): BotMessage {
+  const body =
+    opening ??
+    `Hi${firstName(profileName)} 👋\n` +
+      "DigiConnect Dukan mein aapka swagat hai!\n\n" +
+      "Hum CSC / VLE, Cyber Cafe aur Jan Seva Kendra chalane walon ko 35+ digital services, " +
+      "FREE QR Print Software aur apna DC Partner panel dete hain.\n\n" +
+      "Neeche *Option chuniye* dabaiye 👇";
+  return {
+    kind: "interactive",
+    preview: body,
+    interactive: {
+      type: "list",
+      body: { text: body },
+      footer: { text: FOOTER },
+      action: {
+        button: "Option chuniye",
+        sections: [
+          {
+            title: "Options",
+            rows: [
+              { id: BOT_IDS.partner, title: "DC Partner kaise banein", description: "Signup aur partner ke fayde" },
+              { id: BOT_IDS.services, title: "Services ki list", description: "35+ digital aur government services" },
+              { id: BOT_IDS.qr, title: "FREE QR Print Software", description: "Abhi bilkul FREE · poori setup guide" },
+              { id: BOT_IDS.human, title: "Team se baat karein", description: "Hamari team aapko yahin reply karegi" },
+            ],
+          },
+        ],
+      },
+    },
+  };
+}
+
+function signupMessage(body: string): BotMessage {
+  return {
+    kind: "interactive",
+    preview: `${body}\n[Signup karein → ${VLE_BOT_SIGNUP_URL}]`,
+    interactive: {
+      type: "cta_url",
+      body: { text: body },
+      footer: { text: "Sawaal ho to 'menu' likhein" },
+      action: {
+        name: "cta_url",
+        parameters: { display_text: "Signup karein", url: VLE_BOT_SIGNUP_URL },
+      },
+    },
+  };
+}
+
+function partnerMessage(): BotMessage {
+  return signupMessage(
+    "DC Partner banke aap apne center se 35+ digital services de sakte hain:\n\n" +
+      "✅ Har complete service par commission\n" +
+      "✅ Partner panel: customers, applications aur status ek jagah\n" +
+      "✅ Wallet aur payout history\n" +
+      "✅ Marketing creatives aur WhatsApp captions\n" +
+      "✅ Onboarding help aur support desk\n\n" +
+      "Signup form sirf 2–3 minute ka hai. Neeche *Signup karein* dabaiye 👇",
+  );
+}
+
+function servicesMessage(): BotMessage {
+  const body =
+    "DigiConnect Dukan par 35+ digital aur government services:\n\n" +
+    "✅ PAN Card\n✅ Voter ID\n✅ Driving Licence\n✅ Aadhaar Services\n" +
+    "✅ PVC Card Printing\n✅ GST Registration & ITR\n✅ Government Certificates\n" +
+    "✅ Aur bhi bahut si services\n" +
+    "✅ QR Print Software (abhi FREE)\n\n" +
+    "Ye sab services DC Partner banke apne center se dijiye. Rates ke liye *Team se baat* dabaiye.";
+  return {
+    kind: "interactive",
+    preview: body,
+    interactive: {
+      type: "button",
+      body: { text: body },
+      footer: { text: FOOTER },
+      action: {
+        buttons: [
+          { type: "reply", reply: { id: BOT_IDS.signup, title: "Partner banein" } },
+          { type: "reply", reply: { id: BOT_IDS.qr, title: "QR setup guide" } },
+          { type: "reply", reply: { id: BOT_IDS.human, title: "Team se baat" } },
+        ],
+      },
+    },
+  };
+}
+
+export const VLE_BOT_PARTNER_LOGIN_URL = "https://www.rnos.in/dc-partner/login";
+export const VLE_BOT_PRINT_COUNTER_URL = "https://www.rnos.in/dc-partner/print";
+
+/**
+ * The QR print counter ("Digi Print"), step by step, as the partner panel at
+ * /dc-partner/print sets it up. Two messages: the guide, then the signup button
+ * for someone who is not a DC Partner yet.
+ */
+function qrMessages(): BotMessage[] {
+  const guide =
+    "🖨️ *FREE QR Print Software — poori setup guide*\n" +
+    "Abhi ye service bilkul *FREE* hai.\n\n" +
+    "*Kaise kaam karta hai:* Customer aapke counter ka QR scan karta hai, apni file bhejta hai, online pay karta hai, " +
+    "aur aapka printer turant print kar deta hai. Har payment aapke wallet mein aati hai.\n\n" +
+    "*Setup (10–15 minute):*\n\n" +
+    "*1. DC Partner banein*\n" +
+    "Signup form bhariye (neeche button hai). Approval ke baad apne Partner panel mein login kijiye:\n" +
+    `${VLE_BOT_PARTNER_LOGIN_URL}\n\n` +
+    "*2. Print counter banaiye*\n" +
+    `Panel mein *Print counter* kholiye (${VLE_BOT_PRINT_COUNTER_URL}). Apni dukaan ka naam likhiye, jo customer ko dikhega ` +
+    "(jaise \"Sharma Print Point\"), aur *Counter banaiye* dabaiye.\n\n" +
+    "*3. Rate aur settings*\n" +
+    "Per page rate bhariye: A4 black & white, A4 colour, A3. Colour / A3 ON-OFF kijiye. " +
+    "Chahein to \"Print se pehle main approve karunga\" ON rakhiye.\n\n" +
+    "*4. Printer wale computer par Print Station*\n" +
+    "Jis Windows computer se printer juda hai, usi par panel kholiye aur *Print Station download* dabaiye.\n" +
+    "• Zip ko Extract kijiye\n" +
+    "• \"Start Print Station\" par ek baar double-click — bas, hamesha ke liye install\n" +
+    "Panel mein *Connected* dikhne lagega. Computer on aur internet se juda rehna chahiye.\n\n" +
+    "*5. QR poster lagaiye*\n" +
+    "Panel se apna QR poster download karke print kijiye aur counter par lagaiye.\n\n" +
+    "Ho gaya! ✅ Ab customer QR scan karke print karwa sakte hain.\n\n" +
+    "Kahin atak jaayein to *team* likhiye, hum setup mein madad karenge.";
+  return [
+    { kind: "text", body: guide },
+    signupMessage("Abhi DC Partner nahi hain? Pehle signup kijiye — QR Print Software abhi FREE hai 👇"),
+  ];
+}
+
+function handoffMessage(reason: "asked" | "unclear" | "media"): BotMessage {
+  const opening =
+    reason === "asked"
+      ? "Theek hai 👍 Hamari team jaldi hi aapko yahin WhatsApp par reply karegi."
+      : reason === "media"
+        ? "Aapka message mil gaya 👍 Hamari team ise dekh kar jaldi hi yahin reply karegi."
+        : "Aapka sawaal hamari team ko bhej diya hai 👍 Woh jaldi hi yahin reply karenge.";
+  return {
+    kind: "text",
+    body:
+      `${opening}\n\n` +
+      "Tab tak apna sawaal ya apna naam aur zila (district) yahan likh dijiye.\n\n" +
+      `Partner signup abhi karna ho to: ${VLE_BOT_SIGNUP_URL}\n\n` +
+      "Menu dobara dekhne ke liye *menu* likhein.",
+  };
+}
+
+/* ── Decision ──────────────────────────────────────────────────────────── */
+
+function state(prev: BotState | null, step: BotStep, now: Date, unknownCount = 0): BotState {
+  const iso = now.toISOString();
+  return { step, unknownCount, startedAt: prev?.startedAt ?? iso, updatedAt: iso };
+}
+
+function answer(intent: BotIntent, input: BotInput): BotDecision {
+  const { state: prev, now, profileName } = input;
+  switch (intent) {
+    case "menu":
+      return { action: "send", intent, messages: [menuMessage(profileName)], nextState: state(prev, "menu", now), handoff: false };
+    case "partner":
+      return { action: "send", intent, messages: [partnerMessage()], nextState: state(prev, "partner", now), handoff: false };
+    case "signup":
+      return {
+        action: "send",
+        intent,
+        messages: [signupMessage("Bahut badhiya! 🎉 DC Partner signup form neeche diye button se bhariye. Sirf 2–3 minute lagenge 👇")],
+        nextState: state(prev, "signup", now),
+        handoff: false,
+      };
+    case "services":
+      return { action: "send", intent, messages: [servicesMessage()], nextState: state(prev, "services", now), handoff: false };
+    case "qr":
+      return { action: "send", intent, messages: qrMessages(), nextState: state(prev, "qr", now), handoff: false };
+    case "human":
+      return { action: "send", intent, messages: [handoffMessage("asked")], nextState: state(prev, "handoff", now), handoff: true };
+  }
+}
+
+/**
+ * Decide the bot's reply to one inbound message. Returns `none` whenever a
+ * person is (or should be) handling the chat.
+ */
+export function decideBotReply(input: BotInput): BotDecision {
+  if (input.isFlowSubmission) return { action: "none", reason: "flow_submission" };
+  if (input.optedOut) return { action: "none", reason: "opted_out" };
+  if (input.staffRepliedRecently) return { action: "none", reason: "staff_active" };
+  if (IGNORED_TYPES.has(input.type)) return { action: "none", reason: "ignored_type" };
+
+  const prev = input.state;
+  const intent = input.type === "request_welcome" ? "menu" : detectIntent(input.text, input.replyId);
+
+  // Handed to the team: stay quiet unless the person asks for the menu again.
+  if (prev?.step === "handoff") {
+    return intent === "menu" ? answer("menu", input) : { action: "none", reason: "handed_off" };
+  }
+
+  // Voice notes, photos, documents: a person should look at them.
+  if (MEDIA_TYPES.has(input.type)) {
+    if (!prev && !input.isNewConversation && !input.fromAd) return { action: "none", reason: "not_started" };
+    return {
+      action: "send",
+      intent: "unknown",
+      messages: [handoffMessage("media")],
+      nextState: state(prev, "handoff", input.now),
+      handoff: true,
+    };
+  }
+
+  if (!prev) {
+    // Start only for new chats, ad chats, a greeting or a clear question —
+    // never in the middle of an existing customer's conversation.
+    if (!input.isNewConversation && !input.fromAd && !intent) return { action: "none", reason: "not_started" };
+    return answer(intent ?? "menu", input);
+  }
+
+  if (intent) return answer(intent, input);
+
+  // Could not place the message: show the menu once more, then hand over.
+  if (prev.unknownCount >= 1) {
+    return {
+      action: "send",
+      intent: "unknown",
+      messages: [handoffMessage("unclear")],
+      nextState: state(prev, "handoff", input.now),
+      handoff: true,
+    };
+  }
+  return {
+    action: "send",
+    intent: "unknown",
+    messages: [
+      menuMessage(
+        input.profileName,
+        "Maaf kijiye, main ye samajh nahi paaya 🙏\n\nNeeche *Option chuniye* dabakar sahi option chuniye, ya *team* likhein 👇",
+      ),
+    ],
+    nextState: state(prev, "unknown", input.now, prev.unknownCount + 1),
+    handoff: false,
+  };
+}
+
+/** Read a stored bot state, tolerating anything malformed. */
+export function readBotState(metadata: unknown): BotState | null {
+  const raw = metadata && typeof metadata === "object" ? (metadata as Record<string, unknown>).vle_bot : null;
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const steps: BotStep[] = ["menu", "partner", "services", "qr", "human", "signup", "unknown", "handoff"];
+  if (!steps.includes(r.step as BotStep)) return null;
+  return {
+    step: r.step as BotStep,
+    unknownCount: Number.isFinite(Number(r.unknownCount)) ? Math.max(0, Number(r.unknownCount)) : 0,
+    startedAt: typeof r.startedAt === "string" ? r.startedAt : new Date(0).toISOString(),
+    updatedAt: typeof r.updatedAt === "string" ? r.updatedAt : new Date(0).toISOString(),
+  };
+}

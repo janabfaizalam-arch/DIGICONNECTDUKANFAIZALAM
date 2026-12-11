@@ -14,6 +14,10 @@ vi.mock("@/lib/supabase/admin", () => ({ getSupabaseAdmin: () => db }));
 const ingestLead = vi.fn();
 vi.mock("@/lib/crm/leads", () => ({ ingestLead: (...args: unknown[]) => ingestLead(...args) }));
 
+// The VLE bot has its own tests; here it must not write extra rows.
+const runVleBot = vi.fn(async () => ({ ran: false, reason: "test" }));
+vi.mock("@/lib/whatsapp/vle-bot", () => ({ runVleBot: (...args: unknown[]) => runVleBot(...(args as [])) }));
+
 import { GET, POST } from "@/app/api/webhooks/meta-whatsapp/route";
 
 const APP_SECRET = "meta-app-secret-for-tests";

@@ -7,6 +7,7 @@ import { recordInboundWhatsAppMessage } from "@/lib/crm/whatsapp-inbound";
 import { checkRateLimit, getClientIp, rateLimitResponse } from "@/lib/rate-limit";
 import { parseMetaInboundMessages, parseMetaStatusEvents, verifyMetaSignature } from "@/lib/whatsapp/meta-cloud";
 import { recordInboundInboxMessage, recordSharedInboxStatusEvent } from "@/lib/whatsapp/inbox-storage";
+import { runVleBot } from "@/lib/whatsapp/vle-bot";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -120,6 +121,16 @@ export async function POST(request: Request) {
     const inboxOutcome = await recordInboundInboxMessage(message);
     if (!inboxOutcome.ok && inboxOutcome.status === "error") {
       failed += 1;
+    }
+
+    // 3. VLE bot: instant answer and guide to partner signup. Only for a
+    // message stored just now (not a redelivery); it never throws.
+    if (inboxOutcome.ok && inboxOutcome.status === "created") {
+      await runVleBot({
+        message,
+        conversationId: inboxOutcome.conversationId,
+        isNewConversation: inboxOutcome.isNewConversation,
+      });
     }
   }
 

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
+  Bot,
   AlertCircle,
   ArrowLeft,
   Check,
@@ -293,6 +294,13 @@ export function InboxChatThread({
                         : "bg-white text-slate-900 border border-slate-200/80 rounded-tl-xs",
                     )}
                   >
+                    {msg.senderType === "bot" && (
+                      <p className="flex items-center gap-1 text-[10px] font-semibold text-ds-accent">
+                        <Bot className="h-3 w-3" aria-hidden="true" />
+                        Auto-reply (bot)
+                      </p>
+                    )}
+
                     {/* Media Previews */}
                     {msg.mediaId && msg.messageType === "image" && (
                       <div className="overflow-hidden rounded-lg border border-black/5 bg-black/5">

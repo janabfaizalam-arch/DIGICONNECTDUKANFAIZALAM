@@ -16,6 +16,7 @@ import { randomUUID } from "crypto";
 
 import {
   buildMetaTemplatePayload,
+  buildMetaInteractivePayload,
   buildMetaTextPayload,
   loadMetaConfig,
   postMetaMessage,
@@ -139,7 +140,7 @@ function failed(
 
 async function deliver(input: {
   requestId: string;
-  kind: "template" | "text";
+  kind: "template" | "text" | "interactive";
   templateName: string | null;
   destination: string;
   dedupeKey: string | null;
@@ -314,6 +315,30 @@ export async function sendWhatsAppText(options: {
     source: options.source ?? "digiconnect",
     logDetail: { textLength: body.length },
     build: (to) => buildMetaTextPayload({ to, body }),
+    fetchImpl: options.fetchImpl,
+  });
+}
+
+/**
+ * Interactive message (reply buttons, list, or CTA URL button): only inside the
+ * 24-hour customer service window, like free-form text.
+ */
+export async function sendWhatsAppInteractive(options: {
+  destination: string;
+  interactive: Record<string, unknown>;
+  source?: string;
+  fetchImpl?: typeof fetch;
+}): Promise<SendWhatsAppResult> {
+  const requestId = randomUUID();
+  return deliver({
+    requestId,
+    kind: "interactive",
+    templateName: null,
+    destination: options.destination,
+    dedupeKey: null,
+    source: options.source ?? "digiconnect",
+    logDetail: { interactiveType: String(options.interactive.type ?? "") },
+    build: (to) => buildMetaInteractivePayload({ to, interactive: options.interactive }),
     fetchImpl: options.fetchImpl,
   });
 }
