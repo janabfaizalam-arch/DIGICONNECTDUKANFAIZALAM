@@ -1,10 +1,23 @@
 "use client";
 
 import Link from "next/link";
-import { Bell, CheckCheck, LoaderCircle } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Bell, BellRing, CheckCheck, LoaderCircle, Volume2, VolumeX } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { createClient } from "@/lib/supabase/browser";
 import { cn } from "@/lib/utils";
+import {
+  dispatchBrowserNotification,
+  getBrowserNotificationPermission,
+  isBrowserNotificationSupported,
+  isNotificationSoundMuted,
+  playNotificationChime,
+  requestBrowserNotificationPermission,
+  setNotificationSoundMuted,
+} from "@/lib/whatsapp/inbox-notifications";
+
+/** Fallback poll so alerts still arrive if realtime is not enabled for the table. */
+const POLL_MS = 30_000;
 
 type AdminNotification = {
   id: string;
@@ -45,25 +58,73 @@ export function AdminNotificationsBell() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [notifications, setNotifications] = useState<AdminNotification[]>([]);
+  const [permission, setPermission] = useState<NotificationPermission | "unsupported">("default");
+  const [muted, setMuted] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  // IDs already seen in this tab. `null` until the first load, so old items do not ring.
+  const seenIdsRef = useRef<Set<string> | null>(null);
 
   const unreadCount = useMemo(() => notifications.filter((notification) => !notification.is_read).length, [notifications]);
 
-  async function loadNotifications() {
-    setLoading(true);
-    setError("");
+  const alertNew = useCallback((items: AdminNotification[]) => {
+    if (!items.length) return;
+    if (!isNotificationSoundMuted()) playNotificationChime();
 
-    try {
-      const response = await fetch("/api/admin/notifications", { cache: "no-store" });
-      const data = (await response.json()) as { notifications?: AdminNotification[]; message?: string };
+    const latest = items[0];
+    dispatchBrowserNotification({
+      title: items.length > 1 ? `${items.length} new alerts — ${latest.title}` : latest.title,
+      body: latest.message,
+      tag: `admin-notif-${latest.id}`,
+      url: relatedHref(latest),
+    });
+  }, []);
 
-      if (!response.ok) throw new Error(data.message || "Notifications could not be loaded.");
-      setNotifications(data.notifications ?? []);
-    } catch {
-      setNotifications([]);
-    } finally {
-      setLoading(false);
+  const loadNotifications = useCallback(
+    async (silent = false) => {
+      if (!silent) setLoading(true);
+      setError("");
+
+      try {
+        const response = await fetch("/api/admin/notifications", { cache: "no-store" });
+        const data = (await response.json()) as { notifications?: AdminNotification[]; message?: string };
+
+        if (!response.ok) throw new Error(data.message || "Notifications could not be loaded.");
+        const list = data.notifications ?? [];
+        setNotifications(list);
+
+        const seen = seenIdsRef.current;
+        if (seen) {
+          alertNew(list.filter((item) => !item.is_read && !seen.has(item.id)));
+        }
+        seenIdsRef.current = new Set([...(seen ?? []), ...list.map((item) => item.id)]);
+      } catch {
+        if (!silent) setNotifications([]);
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [alertNew],
+  );
+
+  async function enableAlerts() {
+    const result = await requestBrowserNotificationPermission();
+    setPermission(result);
+    // A click is a user gesture: unlock audio so later chimes can play.
+    if (!isNotificationSoundMuted()) playNotificationChime();
+    if (result === "granted") {
+      dispatchBrowserNotification({
+        title: "Notifications chalu ho gaye ✅",
+        body: "Nayi service application aur WhatsApp message aate hi yahan alert milega.",
+        tag: "admin-notif-enabled",
+        url: "/admin",
+      });
     }
+  }
+
+  function toggleMuted() {
+    const next = !muted;
+    setMuted(next);
+    setNotificationSoundMuted(next);
   }
 
   async function markAsRead(id?: string) {
@@ -87,8 +148,28 @@ export function AdminNotificationsBell() {
   }
 
   useEffect(() => {
-    loadNotifications();
-  }, []);
+    setPermission(isBrowserNotificationSupported() ? getBrowserNotificationPermission() : "unsupported");
+    setMuted(isNotificationSoundMuted());
+    void loadNotifications();
+  }, [loadNotifications]);
+
+  // Live updates: realtime on admin_notifications inserts, plus a poll as a safety net.
+  useEffect(() => {
+    const supabase = createClient();
+    const channel = supabase
+      ?.channel("admin-notifications-bell")
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "admin_notifications" }, () => {
+        void loadNotifications(true);
+      })
+      .subscribe();
+
+    const timer = setInterval(() => void loadNotifications(true), POLL_MS);
+
+    return () => {
+      clearInterval(timer);
+      if (supabase && channel) void supabase.removeChannel(channel);
+    };
+  }, [loadNotifications]);
 
   useEffect(() => {
     function handleClick(event: MouseEvent) {
@@ -107,10 +188,10 @@ export function AdminNotificationsBell() {
         className="relative flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-700 shadow-sm transition hover:border-blue-200 hover:text-blue-700"
         onClick={() => {
           setOpen((value) => !value);
-          if (!open) loadNotifications();
+          if (!open) void loadNotifications();
         }}
       >
-        <Bell className="h-4 w-4" />
+        {permission === "default" ? <BellRing className="h-4 w-4 text-orange-500" /> : <Bell className="h-4 w-4" />}
         {unreadCount ? (
           <span className="absolute -right-1 -top-1 flex min-h-5 min-w-5 items-center justify-center rounded-full bg-orange-500 px-1 text-[10px] font-bold text-white">
             {unreadCount > 9 ? "9+" : unreadCount}
@@ -125,15 +206,54 @@ export function AdminNotificationsBell() {
               <p className="font-bold text-slate-950">Notifications</p>
               <p className="text-xs text-slate-500">{unreadCount ? `${unreadCount} unread` : "All caught up"}</p>
             </div>
-            <button
-              type="button"
-              className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-bold text-blue-700 hover:bg-blue-50"
-              onClick={() => markAsRead()}
-            >
-              <CheckCheck className="h-3.5 w-3.5" />
-              Mark read
-            </button>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                aria-label={muted ? "Unmute alert sound" : "Mute alert sound"}
+                title={muted ? "Sound off" : "Sound on"}
+                className="inline-flex h-7 w-7 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100"
+                onClick={toggleMuted}
+              >
+                {muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+              </button>
+              <button
+                type="button"
+                className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-bold text-blue-700 hover:bg-blue-50"
+                onClick={() => markAsRead()}
+              >
+                <CheckCheck className="h-3.5 w-3.5" />
+                Mark read
+              </button>
+            </div>
           </div>
+
+          {permission !== "granted" ? (
+            <div className="border-b border-orange-100 bg-orange-50 px-4 py-3">
+              {permission === "default" ? (
+                <>
+                  <p className="text-xs font-semibold text-orange-900">
+                    Nayi application ya WhatsApp message aane par phone/computer par alert paane ke liye notifications chalu karein.
+                  </p>
+                  <button
+                    type="button"
+                    className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-orange-500 px-3 py-1.5 text-xs font-bold text-white hover:bg-orange-600"
+                    onClick={enableAlerts}
+                  >
+                    <BellRing className="h-3.5 w-3.5" />
+                    Notifications chalu karein
+                  </button>
+                </>
+              ) : permission === "denied" ? (
+                <p className="text-xs font-semibold text-orange-900">
+                  Browser ne notifications block kiye hain. Address bar ke 🔒 icon → Site settings → Notifications → Allow karein.
+                </p>
+              ) : (
+                <p className="text-xs font-semibold text-orange-900">
+                  Is browser mein notifications support nahi hain — sirf sound alert milega.
+                </p>
+              )}
+            </div>
+          ) : null}
 
           <div className="max-h-[24rem] overflow-y-auto p-2">
             {loading ? (

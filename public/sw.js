@@ -1,4 +1,4 @@
-const CACHE_NAME = "digiconnect-static-v2";
+const CACHE_NAME = "digiconnect-static-v3";
 const OFFLINE_URL = "/offline.html";
 const PRECACHE_URLS = [
   OFFLINE_URL,
@@ -118,6 +118,24 @@ self.addEventListener("fetch", (event) => {
 
         return response;
       });
+    }),
+  );
+});
+
+// Admin alerts (new application / WhatsApp message): tap opens or focuses the panel.
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const target = new URL((event.notification.data && event.notification.data.url) || "/admin", self.location.origin);
+  if (target.origin !== self.location.origin) return;
+
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
+      for (const client of windows) {
+        if (new URL(client.url).origin === self.location.origin && "focus" in client) {
+          return client.focus().then((focused) => (focused && "navigate" in focused ? focused.navigate(target.href) : focused));
+        }
+      }
+      return self.clients.openWindow(target.href);
     }),
   );
 });

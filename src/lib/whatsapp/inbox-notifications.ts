@@ -192,8 +192,32 @@ export type DispatchNotificationOptions = {
   body: string;
   tag?: string;
   icon?: string;
+  /** Page to open when the notification is tapped (used by the service-worker path). */
+  url?: string;
   onClick?: () => void;
 };
+
+/**
+ * Mobile Chrome (Android) does not allow `new Notification()` — it throws.
+ * There the notification has to go through the service worker registration.
+ */
+function showViaServiceWorker(options: DispatchNotificationOptions): void {
+  if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
+
+  navigator.serviceWorker
+    .getRegistration("/")
+    .then((registration) => registration ?? navigator.serviceWorker.register("/sw.js", { scope: "/" }))
+    .then((registration) =>
+      registration.showNotification(options.title, {
+        body: options.body,
+        tag: options.tag,
+        icon: options.icon ?? "/icons/icon-192.png",
+        badge: "/icons/icon-192.png",
+        data: { url: options.url ?? "/admin" },
+      }),
+    )
+    .catch(() => undefined);
+}
 
 /**
  * Dispatches an OS/browser notification if permission is granted.
@@ -207,7 +231,7 @@ export function dispatchBrowserNotification(options: DispatchNotificationOptions
     const notification = new Notification(options.title, {
       body: options.body,
       tag: options.tag,
-      icon: options.icon ?? "/favicon.ico",
+      icon: options.icon ?? "/icons/icon-192.png",
     });
 
     notification.onclick = () => {
@@ -218,12 +242,17 @@ export function dispatchBrowserNotification(options: DispatchNotificationOptions
       } catch {
         /* ignore */
       }
-      options.onClick?.();
+      if (options.onClick) {
+        options.onClick();
+      } else if (options.url && typeof window !== "undefined") {
+        window.location.href = options.url;
+      }
       notification.close();
     };
 
     return notification;
   } catch {
+    showViaServiceWorker(options);
     return null;
   }
 }
