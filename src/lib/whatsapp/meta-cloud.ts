@@ -310,12 +310,28 @@ export function buildMetaFlowPayload(input: {
   };
 }
 
+/**
+ * Interactive message passed through as Meta's own object (used by the VLE
+ * bot via `sendWhatsAppInteractive`). Prefer the validated builders above for
+ * new code. Delivered only inside the 24-hour service window.
+ */
+export function buildMetaInteractivePayload(input: { to: string; interactive: Record<string, unknown> }) {
+  return {
+    messaging_product: "whatsapp" as const,
+    recipient_type: "individual" as const,
+    to: input.to,
+    type: "interactive" as const,
+    interactive: input.interactive,
+  };
+}
+
 export type MetaMessagePayload =
   | ReturnType<typeof buildMetaTemplatePayload>
   | ReturnType<typeof buildMetaTextPayload>
   | ReturnType<typeof buildMetaButtonsPayload>
   | ReturnType<typeof buildMetaListPayload>
-  | ReturnType<typeof buildMetaFlowPayload>;
+  | ReturnType<typeof buildMetaFlowPayload>
+  | ReturnType<typeof buildMetaInteractivePayload>;
 
 export type MetaSendOutcome =
   | { ok: true; messageId: string | null; httpStatus: number }

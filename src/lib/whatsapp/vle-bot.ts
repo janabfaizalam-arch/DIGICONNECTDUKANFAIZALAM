@@ -1,0 +1,155 @@
+import "server-only";
+
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import { createAdminNotification } from "@/lib/admin-notifications";
+import { isOptOutMessage } from "@/lib/crm/whatsapp-inbound";
+import { getSupabaseAdmin } from "@/lib/supabase/admin";
+import { sendWhatsAppInteractive, sendWhatsAppText } from "@/lib/whatsapp/client";
+import type { MetaInboundMessage } from "@/lib/whatsapp/meta-cloud";
+import { decideBotReply, readBotState, type BotMessage } from "@/lib/whatsapp/vle-bot-core";
+
+const STAFF_QUIET_MS = 24 * 60 * 60 * 1000;
+
+/** Off with WHATSAPP_VLE_BOT=off (or false / 0); on otherwise. */
+export function isVleBotEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  const value = env.WHATSAPP_VLE_BOT?.trim().toLowerCase();
+  return !(value === "off" || value === "false" || value === "0");
+}
+
+export type VleBotOutcome =
+  | { ran: false; reason: string }
+  | { ran: true; intent: string; sent: number; failed: number; handoff: boolean };
+
+/**
+ * Answer one stored inbound message with the VLE bot. Called by the Meta
+ * webhook after the message is saved to the Shared Inbox. Never throws: a bot
+ * failure must not make Meta redeliver the customer's message.
+ */
+export async function runVleBot(
+  input: { message: MetaInboundMessage; conversationId: string; isNewConversation: boolean },
+  supabaseOverride?: SupabaseClient | null,
+): Promise<VleBotOutcome> {
+  try {
+    if (!isVleBotEnabled()) return { ran: false, reason: "disabled" };
+    const supabase = supabaseOverride ?? getSupabaseAdmin();
+    if (!supabase) return { ran: false, reason: "supabase_unavailable" };
+
+    const { data: conv } = await supabase
+      .from("whatsapp_conversations")
+      .select("id, customer_id, customer_name, phone_number, wa_id, metadata")
+      .eq("id", input.conversationId)
+      .maybeSingle();
+    if (!conv) return { ran: false, reason: "conversation_not_found" };
+
+    const since = new Date(Date.now() - STAFF_QUIET_MS).toISOString();
+    const { data: staffMsg } = await supabase
+      .from("whatsapp_messages")
+      .select("id")
+      .eq("conversation_id", conv.id)
+      .eq("direction", "outbound")
+      .eq("sender_type", "staff")
+      .gte("created_at", since)
+      .limit(1)
+      .maybeSingle();
+
+    const metadata = (conv.metadata && typeof conv.metadata === "object" ? conv.metadata : {}) as Record<string, unknown>;
+    const decision = decideBotReply({
+      type: input.message.type,
+      text: input.message.text,
+      replyId: input.message.replyId ?? null,
+      profileName: input.message.profileName,
+      isNewConversation: input.isNewConversation,
+      fromAd: Boolean(input.message.referral),
+      staffRepliedRecently: Boolean(staffMsg),
+      optedOut: isOptOutMessage(input.message.text),
+      isFlowSubmission: Boolean(input.message.flowResponse?.responseJson),
+      state: readBotState(metadata),
+      now: new Date(),
+    });
+    if (decision.action === "none") return { ran: false, reason: decision.reason };
+
+    const destination = String(input.message.from || conv.wa_id || conv.phone_number);
+    let sent = 0;
+    let failed = 0;
+    for (const botMessage of decision.messages) {
+      const ok = await sendAndRecord(supabase, { conv, destination, botMessage, intent: decision.intent });
+      if (ok) sent += 1;
+      else failed += 1;
+    }
+
+    // Save the state even if a send failed, so a retry does not loop the menu.
+    await supabase
+      .from("whatsapp_conversations")
+      .update({ metadata: { ...metadata, vle_bot: decision.nextState } })
+      .eq("id", conv.id);
+
+    if (decision.handoff) {
+      const who = conv.customer_name || input.message.profileName || "WhatsApp contact";
+      await createAdminNotification(supabase, {
+        type: "new_lead",
+        title: "WhatsApp: team se baat karni hai",
+        message: `${who} (${conv.phone_number}): ${String(input.message.text ?? `[${input.message.type}]`).slice(0, 140)}`,
+        relatedType: "lead",
+        relatedId: conv.id,
+      });
+    }
+
+    console.info("[vle-bot] replied", { intent: decision.intent, sent, failed, handoff: decision.handoff });
+    return { ran: true, intent: decision.intent, sent, failed, handoff: decision.handoff };
+  } catch (error) {
+    console.error("[vle-bot] failed", { error: error instanceof Error ? error.message : String(error) });
+    return { ran: false, reason: "error" };
+  }
+}
+
+async function sendAndRecord(
+  supabase: SupabaseClient,
+  input: {
+    conv: { id: string; customer_id: string | null };
+    destination: string;
+    botMessage: BotMessage;
+    intent: string;
+  },
+): Promise<boolean> {
+  const { conv, destination, botMessage } = input;
+  const result =
+    botMessage.kind === "text"
+      ? await sendWhatsAppText({ destination, body: botMessage.body, source: "vle_bot", dedupe: false })
+      : await sendWhatsAppInteractive({ destination, interactive: botMessage.interactive, source: "vle_bot" });
+
+  const preview = botMessage.kind === "text" ? botMessage.body : botMessage.preview;
+  const now = new Date().toISOString();
+  const status = result.ok ? "sent" : "failed";
+
+  // The inbox shows the bot's answers in the thread, marked as the bot.
+  const { error } = await supabase.from("whatsapp_messages").insert({
+    conversation_id: conv.id,
+    customer_id: conv.customer_id,
+    direction: "outbound",
+    message_type: botMessage.kind === "text" ? "text" : "interactive",
+    message_body: preview,
+    message_status: status,
+    status,
+    sender_type: "bot",
+    recipient: destination,
+    meta_message_id: result.providerMessageId,
+    provider_message_id: result.providerMessageId,
+    error_details: result.ok ? null : (result.errorMessage ?? "Bot reply failed").slice(0, 400),
+    timestamp: now,
+    sent_at: result.ok ? now : null,
+    failed_at: result.ok ? null : now,
+    raw_metadata: { source: "vle_bot", intent: input.intent },
+    safe_metadata: { source: "vle_bot", intent: input.intent },
+    created_at: now,
+  });
+  if (error) console.error("[vle-bot] could not record reply", { code: error.code });
+
+  if (result.ok) {
+    await supabase
+      .from("whatsapp_conversations")
+      .update({ last_message_preview: preview.slice(0, 1000), last_message_at: now, updated_at: now })
+      .eq("id", conv.id);
+  }
+  return result.ok;
+}

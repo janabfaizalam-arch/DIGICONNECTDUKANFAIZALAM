@@ -14,6 +14,10 @@ vi.mock("@/lib/supabase/admin", () => ({ getSupabaseAdmin: () => db }));
 const ingestLead = vi.fn();
 vi.mock("@/lib/crm/leads", () => ({ ingestLead: (...args: unknown[]) => ingestLead(...args) }));
 
+// The VLE bot has its own tests; here it must not write extra rows.
+const runVleBot = vi.fn(async () => ({ ran: false, reason: "test" }));
+vi.mock("@/lib/whatsapp/vle-bot", () => ({ runVleBot: (...args: unknown[]) => runVleBot(...(args as [])) }));
+
 import { GET, POST } from "@/app/api/webhooks/meta-whatsapp/route";
 
 const APP_SECRET = "meta-app-secret-for-tests";
@@ -46,6 +50,7 @@ beforeEach(() => {
     admin_notifications: [],
   });
   ingestLead.mockReset();
+  runVleBot.mockClear();
   ingestLead.mockImplementation(async (input: { mobile: string; name: string }) => {
     const id = db.nextId();
     db.tables.leads.push({ id, mobile_normalized: input.mobile, name: input.name, pipeline_stage: "new", source: "whatsapp" });
@@ -530,6 +535,8 @@ describe("chatbot after the response (WHATSAPP_BOT_ENABLED=on)", () => {
     });
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(db.tables.whatsapp_bot_interactions[0]).toMatchObject({ status: "replied", intent: "greeting" });
+    // The V2 bot replaces the VLE bot: never two answers to one message.
+    expect(runVleBot).not.toHaveBeenCalled();
 
     // Meta redelivers the same message: no second reply.
     expect((await POST(signedPost(body))).status).toBe(200);
@@ -544,5 +551,8 @@ describe("chatbot after the response (WHATSAPP_BOT_ENABLED=on)", () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(db.tables.whatsapp_bot_interactions).toHaveLength(0);
+    // With the V2 bot off, the existing VLE bot answers as before.
+    expect(runVleBot).toHaveBeenCalledTimes(1);
+    expect(runVleBot.mock.calls[0]?.[0]).toMatchObject({ isNewConversation: true });
   });
 });

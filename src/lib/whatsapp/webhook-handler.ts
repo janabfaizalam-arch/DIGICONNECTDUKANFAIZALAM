@@ -6,6 +6,7 @@ import { recordInboundWhatsAppMessage } from "@/lib/crm/whatsapp-inbound";
 import { parseMetaInboundMessages, parseMetaStatusEvents, type MetaInboundMessage } from "@/lib/whatsapp/meta-cloud";
 import { recordInboundInboxMessage, recordSharedInboxStatusEvent } from "@/lib/whatsapp/inbox-storage";
 import { isBotEnabled, type BotJob } from "@/lib/whatsapp/bot/engine";
+import { runVleBot } from "@/lib/whatsapp/vle-bot";
 
 /**
  * What one verified Meta webhook payload does, in one place, so the webhook
@@ -103,8 +104,20 @@ export async function handleMetaWebhookPayload(
     if (!inboxOutcome.ok && inboxOutcome.status === "error") {
       failed += 1;
       failureReasons.push(`inbox:${inboxOutcome.reason}`);
-    } else if (botOn && inboxOutcome.ok && inboxOutcome.status === "created") {
-      botJobs.push({ message, conversationId: inboxOutcome.conversationId });
+    } else if (inboxOutcome.ok && inboxOutcome.status === "created") {
+      if (botOn) {
+        // 3a. V2 bot (WHATSAPP_BOT_ENABLED=on) runs after the response. It
+        // replaces the VLE bot so a customer never gets two answers.
+        botJobs.push({ message, conversationId: inboxOutcome.conversationId });
+      } else {
+        // 3b. VLE bot: instant answer and guide to partner signup. Only for a
+        // message stored just now (not a redelivery); it never throws.
+        await runVleBot({
+          message,
+          conversationId: inboxOutcome.conversationId,
+          isNewConversation: inboxOutcome.isNewConversation,
+        });
+      }
     }
   }
 

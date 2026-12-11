@@ -48,7 +48,15 @@ export function normalizeMessageType(
 
 export type InboxInboundOutcome =
   | { ok: true; status: "duplicate"; conversationId: string | null; messageId: string | null }
-  | { ok: true; status: "created"; conversationId: string; messageId: string; flowSubmitted: boolean }
+  | {
+      ok: true;
+      status: "created";
+      conversationId: string;
+      messageId: string;
+      flowSubmitted: boolean;
+      /** This message opened a brand-new conversation (first contact from this number). */
+      isNewConversation: boolean;
+    }
   | { ok: false; status: "error"; reason: string };
 
 /**
@@ -84,6 +92,7 @@ export async function recordInboundInboxMessage(
 
   // 2. Find or create conversation in whatsapp_conversations
   let conversationId: string | null = null;
+  let isNewConversation = false;
   let customerId: string | null = null;
   let customerName: string = message.profileName && message.profileName.length >= 2 ? message.profileName : "WhatsApp Customer";
 
@@ -222,6 +231,7 @@ export async function recordInboundInboxMessage(
       }
     } else {
       conversationId = String(createdConv.id);
+      isNewConversation = true;
     }
   }
 
@@ -401,6 +411,7 @@ export async function recordInboundInboxMessage(
     conversationId,
     messageId,
     flowSubmitted,
+    isNewConversation,
   };
 }
 

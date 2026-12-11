@@ -53,6 +53,19 @@ flowchart TD
 Fixed limits (code constants): staff quiet period 12 h, 8 bot messages per chat per hour, ignore messages older than
 15 min, hand over after 2 messages in a row that the bot did not understand, AI confidence ≥ 0.6.
 
+## 3a. Coexistence with the VLE bot (main #221)
+
+`main` added a separate VLE/DC-Partner bot (`src/lib/whatsapp/vle-bot.ts`), on by
+default (`WHATSAPP_VLE_BOT=off` turns it off). After merging main into this branch:
+
+- `webhook-handler.ts` calls `runVleBot` inline for each newly stored message, exactly as
+  main's route did — production behaviour is unchanged.
+- When `WHATSAPP_BOT_ENABLED=on`, the V2 bot runs **instead of** the VLE bot for that
+  message, so a customer never gets two replies. Turning the flag off restores the VLE bot.
+- `meta-cloud.ts` keeps both main's pass-through `buildMetaInteractivePayload` (used by
+  the VLE bot) and the validated buttons/list/Flow builders; `replyId` parsing is shared.
+- Merging the two bots' menus/intents into one engine is a Phase 4/5 decision for the owner.
+
 ## 4. Safety and privacy
 
 - The Shared Inbox always stores the customer's message before the bot runs; the team sees every bot reply in the
