@@ -1,4 +1,4 @@
-const CACHE_NAME = "digiconnect-static-v3";
+const CACHE_NAME = "digiconnect-static-v2";
 const OFFLINE_URL = "/offline.html";
 const PRECACHE_URLS = [
   OFFLINE_URL,
