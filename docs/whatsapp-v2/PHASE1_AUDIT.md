@@ -197,10 +197,13 @@ All new code additive; existing exports kept stable.
 | Phase 2 | ✅ Code + tests; migrations applied live 2026-12-11 — see PHASE2_WEBHOOK_ENGINE.md |
 | Phase 3 | ✅ Code + tests; migration applied live 2026-12-11 (bot still off) — see PHASE3_CHATBOT.md |
 | Phase 4 | ✅ Flow engine code + tests; migration applied live 2026-12-12; no Flow definitions seeded — see PHASE4_FLOW_ENGINE.md |
-| Phases 5–10 | ⏳ Not started (Phase 5 needs decision 2) |
+| Phase 5 (PAN, ITR) | ✅ Code + tests; no migration; nothing installed live yet (needs Meta Flow ids) — see PHASE5_SERVICE_FLOWS.md |
+| Phase 5 (other services) | ⏳ Not started |
+| Phases 6–10 | ⏳ Not started |
 
 ## 10. Open decisions for the owner
 1. ~~AI provider~~ → **Gemini** (owner decision, 2026-12-11).
-2. Which services get Flows first (e.g. PAN, ITR, GST, Passport, Labour card)?
-3. Approve granular WhatsApp roles (agent / supervisor) or keep admin-only for V2?
+2. ~~Which services get Flows first~~ → **PAN and ITR** (owner decision, 2026-12-12).
+3. ~~Granular WhatsApp roles~~ → **admin-only** for V2 (owner decision, 2026-12-12).
+4. PAN is not in the live services catalogue (removed by migration 20260520183000). Re-enable it before publishing the PAN Flow?
 4. ~~Live schema inspection~~ → approved and done.

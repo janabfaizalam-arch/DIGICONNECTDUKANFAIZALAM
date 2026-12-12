@@ -169,5 +169,6 @@ async function screenResponse(
     if (options?.length) data[`${field.name}_options`] = options.map((o) => ({ id: o.id, title: o.title.slice(0, 30) }));
   }
   if (screen.includeAnswers) data.answers = answers;
-  return { screen: screen.id, data: { ...data, ...extra } };
+  // Generated Flow JSON declares error_messages on every screen; always send it.
+  return { screen: screen.id, data: { ...data, error_messages: {}, ...extra } };
 }

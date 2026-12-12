@@ -23,6 +23,7 @@ import {
   type BotReply,
   type BotService,
 } from "@/lib/whatsapp/bot/replies";
+import { sendFlowToConversation } from "@/lib/whatsapp/flows/send";
 import { MetaPayloadError, type MetaInboundMessage } from "@/lib/whatsapp/meta-cloud";
 import { sendRecordedSessionMessage } from "@/lib/whatsapp/session-send";
 
@@ -87,7 +88,21 @@ export type BotDeps = {
   fetchImpl?: typeof fetch;
   loadServices?: () => Promise<BotService[]>;
   ai?: typeof askGemini;
+  /** Key of the published Flow for a service slug, if any (Phase 5 service Flows). */
+  findServiceFlow?: (supabase: SupabaseClient, serviceSlug: string) => Promise<string | null>;
+  sendFlow?: typeof sendFlowToConversation;
 };
+
+async function defaultFindServiceFlow(supabase: SupabaseClient, serviceSlug: string): Promise<string | null> {
+  const { data } = await supabase
+    .from("whatsapp_flow_definitions")
+    .select("key")
+    .eq("service_slug", serviceSlug)
+    .eq("status", "published")
+    .limit(1);
+  const key = Array.isArray(data) && data[0]?.key ? String(data[0].key) : null;
+  return key;
+}
 
 /* ── catalogue ─────────────────────────────────────────────────────────── */
 
@@ -184,6 +199,8 @@ type Decision = {
   model?: string;
   latencyMs?: number;
   unknownCount: number;
+  /** Send this service's Flow instead of the text reply (the reply stays as the fallback). */
+  serviceSlug?: string;
 };
 
 export async function runWhatsAppBot(job: BotJob, deps: BotDeps = {}): Promise<BotOutcome> {
@@ -300,7 +317,7 @@ export async function runWhatsAppBot(job: BotJob, deps: BotDeps = {}): Promise<B
           const services = await loadServices();
           const found = services.find((s) => s.slug === detected.serviceSlug);
           return found
-            ? rule("service_detail", serviceDetailReply(to, found, siteUrl))
+            ? { ...rule("service_detail", serviceDetailReply(to, found, siteUrl)), serviceSlug: found.slug }
             : rule("services", servicesListReply(to, services, siteUrl));
         }
         case "application_status":
@@ -317,7 +334,7 @@ export async function runWhatsAppBot(job: BotJob, deps: BotDeps = {}): Promise<B
 
       const services = await loadServices();
       const byName = message.text ? matchServiceByText(message.text, services) : null;
-      if (byName) return rule("service_detail", serviceDetailReply(to, byName, siteUrl));
+      if (byName) return { ...rule("service_detail", serviceDetailReply(to, byName, siteUrl)), serviceSlug: byName.slug };
 
       if (message.text && isAiEnabled(env) && (await aiCallsToday(supabase, now)) < aiDailyLimit(env)) {
         const ai = await (deps.ai ?? askGemini)({ customerText: message.text, services, siteUrl, env });
@@ -355,7 +372,30 @@ export async function runWhatsAppBot(job: BotJob, deps: BotDeps = {}): Promise<B
       }
     }
 
-    const sent = decision.reply
+    // A service with a published Flow gets the form; any failure falls back to the text reply.
+    let flowSent: { ok: boolean; messageId: string | null; reason?: string } | null = null;
+    if (decision.serviceSlug && !decision.handover) {
+      const flowKey = await (deps.findServiceFlow ?? defaultFindServiceFlow)(supabase, decision.serviceSlug).catch(() => null);
+      if (flowKey) {
+        const result = await (deps.sendFlow ?? sendFlowToConversation)({
+          flowKey,
+          conversationId: job.conversationId,
+          requestedBy: "bot",
+          supabase,
+          env,
+          fetchImpl: deps.fetchImpl,
+          now,
+        }).catch(() => null);
+        if (result?.ok) {
+          flowSent = { ok: true, messageId: result.messageId };
+          decision.intent = "service_flow";
+        }
+      }
+    }
+
+    const sent = flowSent
+      ? flowSent
+      : decision.reply
       ? await sendBotReply(supabase, {
           job,
           reply: decision.reply,

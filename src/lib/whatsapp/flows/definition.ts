@@ -50,6 +50,10 @@ export type FlowField = {
   optionsSource?: "services";
   /** Masked before storage. Auto-on for names that look like identity/secret numbers. */
   sensitive?: boolean;
+  /** boolean only: must be ticked (consent). */
+  requireTrue?: boolean;
+  /** Shown under the input in the Flow (max 80 chars). */
+  helperText?: string;
 };
 
 export type FlowRoute = string | { field: string; cases: Record<string, string>; default?: string };
@@ -63,6 +67,12 @@ export type FlowScreenConfig = {
   data?: Record<string, unknown>;
   /** Pass the answers so far (masked) as `data.answers`, e.g. for a review screen. */
   includeAnswers?: boolean;
+  /** Screen title in the Flow (defaults to the id, humanized). */
+  title?: string;
+  /** Short intro text at the top of the screen. */
+  intro?: string;
+  /** Footer button label (max 35 chars). */
+  submitLabel?: string;
 };
 
 export type FlowConfig = {
@@ -90,7 +100,16 @@ export type FlowDefinition = {
 
 export type FlowAnswers = Record<string, string | number | boolean | string[]>;
 
-const SCREEN_ID = /^[A-Z][A-Z0-9_]{0,49}$/;
+// Meta: "a screen name can only contain alphabets and underscores".
+const SCREEN_ID = /^[A-Z][A-Z_]{0,49}$/;
+/** Meta label limits: inputs, dropdowns and text areas 20, date pickers 40, opt-ins 120. */
+export function labelLimit(type: FlowFieldType): number {
+  if (type === "date") return 40;
+  if (type === "boolean") return 120;
+  if (type === "multi_choice") return 30;
+  return 20;
+}
+const MAX_ROUTE_BRANCHES = 10;
 const FIELD_NAME = /^[a-z][a-z0-9_]{0,49}$/;
 const MAX_SCREENS = 10;
 const MAX_FIELDS = 20;
@@ -130,7 +149,7 @@ export function validateFlowConfig(input: unknown): FlowConfig {
     if (!s || typeof s !== "object") throw new FlowConfigError("screen must be an object");
     const screen = s as FlowScreenConfig;
     if (typeof screen.id !== "string" || !SCREEN_ID.test(screen.id)) {
-      throw new FlowConfigError(`screen id must be UPPER_SNAKE: ${String(screen.id)}`);
+      throw new FlowConfigError(`screen id must be UPPER_SNAKE letters: ${String(screen.id)}`);
     }
     if (screen.id === "SUCCESS") throw new FlowConfigError("SUCCESS is reserved by Meta");
     if (ids.has(screen.id)) throw new FlowConfigError(`duplicate screen ${screen.id}`);
@@ -156,6 +175,16 @@ export function validateFlowConfig(input: unknown): FlowConfig {
           }
         }
       }
+      if (f.label !== undefined && (typeof f.label !== "string" || f.label.length > labelLimit(f.type))) {
+        throw new FlowConfigError(`${screen.id}.${f.name}: label longer than ${labelLimit(f.type)} characters`);
+      }
+      if (f.helperText !== undefined && (typeof f.helperText !== "string" || f.helperText.length > 80)) {
+        throw new FlowConfigError(`${screen.id}.${f.name}: helperText longer than 80 characters`);
+      }
+      if (f.requireTrue && f.type !== "boolean") throw new FlowConfigError(`${screen.id}.${f.name}: requireTrue is for boolean fields`);
+      if (f.options && f.options.length > 20 && f.type === "multi_choice") {
+        throw new FlowConfigError(`${screen.id}.${f.name}: at most 20 options`);
+      }
       if (f.optionsSource !== undefined && f.optionsSource !== "services") {
         throw new FlowConfigError(`${screen.id}.${f.name}: unknown optionsSource`);
       }
@@ -170,6 +199,13 @@ export function validateFlowConfig(input: unknown): FlowConfig {
   for (const screen of screens) {
     for (const target of routeTargets(screen.next)) {
       if (!ids.has(target)) throw new FlowConfigError(`${screen.id}: next screen ${target} does not exist`);
+    }
+    if (routeTargets(screen.next).length > MAX_ROUTE_BRANCHES) throw new FlowConfigError(`${screen.id}: at most ${MAX_ROUTE_BRANCHES} branches`);
+    if (screen.submitLabel !== undefined && (typeof screen.submitLabel !== "string" || screen.submitLabel.length > 35)) {
+      throw new FlowConfigError(`${screen.id}: submitLabel longer than 35 characters`);
+    }
+    if (screen.title !== undefined && (typeof screen.title !== "string" || screen.title.length > 30)) {
+      throw new FlowConfigError(`${screen.id}: title longer than 30 characters`);
     }
     if (screen.next && typeof screen.next === "object") {
       if (!screen.fields.some((f) => f.name === (screen.next as { field: string }).field)) {
@@ -243,13 +279,17 @@ export function validateScreenData(
     const empty =
       raw === undefined || raw === null || (typeof raw === "string" && raw.trim() === "") || (Array.isArray(raw) && raw.length === 0);
     if (empty) {
-      if (field.required) errors[field.name] = "Yeh zaroori hai.";
+      if (field.required || field.requireTrue) errors[field.name] = field.requireTrue ? "Aage badhne ke liye sahmati dein." : "Yeh zaroori hai.";
       continue;
     }
 
     const result = normalizeField(field, raw, dynamicOptions[field.name] ?? field.options ?? []);
     if ("error" in result) {
       errors[field.name] = result.error;
+      continue;
+    }
+    if (field.requireTrue && result.value !== true) {
+      errors[field.name] = "Aage badhne ke liye sahmati dein.";
       continue;
     }
     let value = result.value;

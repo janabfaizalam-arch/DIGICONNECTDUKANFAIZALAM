@@ -272,3 +272,40 @@ describe("AI (Gemini)", () => {
     expect(ai).not.toHaveBeenCalled();
   });
 });
+
+describe("service Flows", () => {
+  const svc = () => msg({ type: "interactive", text: "PAN Card", replyId: "svc:pan-card" });
+
+  it("sends the published Flow instead of the text reply", async () => {
+    const sendFlow = vi.fn().mockResolvedValue({ ok: true, sessionId: "s-1", messageId: "m-1" });
+    const findServiceFlow = vi.fn().mockResolvedValue("pan_card_apply");
+    expect(await run(svc(), { sendFlow, findServiceFlow })).toMatchObject({ status: "replied", intent: "service_flow" });
+    expect(findServiceFlow).toHaveBeenCalledWith(expect.anything(), "pan-card");
+    expect(sendFlow).toHaveBeenCalledWith(expect.objectContaining({ flowKey: "pan_card_apply", conversationId: "conv-1", requestedBy: "bot" }));
+    expect(sent).toHaveLength(0);
+    expect(db.tables.whatsapp_bot_interactions[0]).toMatchObject({ status: "replied", intent: "service_flow", reply_message_id: "m-1" });
+  });
+
+  it("falls back to the text reply when the Flow cannot be sent", async () => {
+    const sendFlow = vi.fn().mockResolvedValue({ ok: false, status: 409, reason: "opted_out" });
+    await run(svc(), { sendFlow, findServiceFlow: async () => "pan_card_apply" });
+    expect(JSON.stringify(sent[0])).toContain("₹499");
+  });
+
+  it("uses the text reply when no Flow is published for the service", async () => {
+    const sendFlow = vi.fn();
+    await run(svc(), { sendFlow });
+    expect(sendFlow).not.toHaveBeenCalled();
+    expect(sent).toHaveLength(1);
+  });
+
+  it("finds a published Flow by service slug in the database", async () => {
+    db.tables.whatsapp_flow_definitions = [
+      { id: "d-0", key: "old_pan", service_slug: "pan-card", status: "archived" },
+      { id: "d-1", key: "pan_card_apply", service_slug: "pan-card", status: "published" },
+    ];
+    const sendFlow = vi.fn().mockResolvedValue({ ok: true, sessionId: "s-1", messageId: "m-1" });
+    await run(svc(), { sendFlow });
+    expect(sendFlow).toHaveBeenCalledWith(expect.objectContaining({ flowKey: "pan_card_apply" }));
+  });
+});
