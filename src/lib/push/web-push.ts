@@ -179,3 +179,48 @@ export async function sendAdminPush(payload: AdminPushPayload): Promise<void> {
     console.warn("[web-push] admin push failed", err instanceof Error ? err.message : String(err));
   }
 }
+
+/**
+ * Push to the devices a signed-in user (usually a customer) registered from their portal.
+ * Never throws; a no-op without VAPID keys.
+ */
+export async function sendUserPush(userId: string | null | undefined, payload: AdminPushPayload): Promise<void> {
+  const vapid = getVapidConfig();
+  if (!vapid || !userId) return;
+
+  try {
+    const supabase = getSupabaseAdmin();
+    if (!supabase) return;
+
+    const { data, error } = await supabase
+      .from("customer_push_subscriptions")
+      .select("id, endpoint, p256dh, auth")
+      .eq("user_id", userId)
+      .limit(20);
+    if (error || !data?.length) return;
+
+    const results = await Promise.all(
+      data.map(async (row) => ({
+        id: row.id as string,
+        result: await sendWebPush(
+          { endpoint: String(row.endpoint), p256dh: String(row.p256dh), auth: String(row.auth) },
+          payload,
+          vapid,
+        ),
+      })),
+    );
+
+    console.info("[web-push] customer push", {
+      title: payload.title.slice(0, 60),
+      devices: results.length,
+      sent: results.filter((item) => item.result === "sent").length,
+    });
+
+    const gone = results.filter((item) => item.result === "gone").map((item) => item.id);
+    if (gone.length) {
+      await supabase.from("customer_push_subscriptions").delete().in("id", gone);
+    }
+  } catch (err) {
+    console.warn("[web-push] customer push failed", err instanceof Error ? err.message : String(err));
+  }
+}

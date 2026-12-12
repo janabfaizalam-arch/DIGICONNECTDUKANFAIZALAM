@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ArrowLeft, FileText, MessageCircle, RotateCcw } from "lucide-react";
 
+import { CustomerPushAutoEnroll } from "@/components/customer/customer-push-auto-enroll";
 import { PaymentBadge, StatusBadge } from "@/components/portal/status-badge";
 import { RatingForm } from "@/components/portal/rating-form";
 import { CustomerDocumentUpload } from "@/components/portal/customer-document-upload";
@@ -246,6 +247,7 @@ export default async function CustomerApplicationDetailPage({ params }: { params
 
   return (
     <main className="min-h-screen bg-slate-50 px-3 py-6 pb-24 md:px-8 md:py-10">
+      <CustomerPushAutoEnroll />
       <div className="mx-auto max-w-5xl">
         <Link href="/customer/dashboard?tab=applications" className="inline-flex items-center gap-2 text-xs font-semibold text-blue-700">
           <ArrowLeft className="h-4 w-4" />
