@@ -7,6 +7,7 @@ import {
 } from "@/lib/whatsapp/templates";
 import type { ApplicationWhatsAppEvent } from "@/lib/whatsapp/types";
 import { applicationReference } from "@/lib/applications/reference";
+import { sendCustomerApplicationPush } from "@/lib/push/customer-application-push";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import {
   FINAL_DOCUMENT_BUCKET,
@@ -125,6 +126,9 @@ async function resolveApplicationReference(input: SendApplicationWhatsAppInput):
 export async function sendApplicationWhatsApp(
   input: SendApplicationWhatsAppInput,
 ): Promise<SendApplicationWhatsAppResult> {
+  // Same update as a phone notification, whatever happens to the WhatsApp send.
+  await sendCustomerApplicationPush(input);
+
   const mode = resolveCrmNotificationDeliveryMode();
   if (mode === "disabled") {
     return recordDisabledApplicationWhatsApp(input);
