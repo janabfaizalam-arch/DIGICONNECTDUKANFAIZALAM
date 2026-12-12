@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-const sql = readFileSync(join(process.cwd(), "supabase/migrations/20261211140000_whatsapp_flows.sql"), "utf8");
+const sql = readFileSync(join(process.cwd(), "supabase/migrations/20261212060206_whatsapp_flows.sql"), "utf8");
 
 describe("whatsapp flows migration", () => {
   it("only creates new tables and documents a rollback", () => {

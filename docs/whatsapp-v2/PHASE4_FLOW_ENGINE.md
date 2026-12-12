@@ -1,6 +1,6 @@
 # WhatsApp V2 — Phase 4: Flow engine
 
-Status: code complete and tested in this branch. Migration `20261211140000_whatsapp_flows.sql` is **not applied**.
+Status: code complete and tested. Migration `20261212060206_whatsapp_flows.sql` **applied to live on 2026-12-12** (both tables empty, RLS on, admin read policy, anon has no select, authenticated has no insert).
 No Flow definitions are seeded yet; which services get Flows first is still an open decision (Phase 5).
 Nothing changes in production until a definition is published and staff send it: the existing
 Customer Support Flow (`1616611156369254`) keeps working through its current parser.
@@ -34,7 +34,7 @@ sequenceDiagram
 
 | File | What |
 |---|---|
-| `supabase/migrations/20261211140000_whatsapp_flows.sql` | `whatsapp_flow_definitions` (versioned, one published per key), `whatsapp_flow_sessions` (unique flow_token, masked answers, no phone/doc columns). RLS admin read; writes service_role only. Rollback block in the header. |
+| `supabase/migrations/20261212060206_whatsapp_flows.sql` | `whatsapp_flow_definitions` (versioned, one published per key), `whatsapp_flow_sessions` (unique flow_token, masked answers, no phone/doc columns). RLS admin read; writes service_role only. Rollback block in the header. |
 | `src/lib/whatsapp/flows/crypto.ts` | RSA-OAEP-SHA256 key unwrap, AES-128-GCM decrypt (tag appended), response encrypt with flipped IV, PEM loader (escaped `\n`, passphrase). |
 | `src/lib/whatsapp/flows/definition.ts` | Config schema + `validateFlowConfig`, `validateScreenData` (text, long_text, phone, email, pincode, number, date, choice, multi_choice, boolean), routing, masking, `mapAnswersToLead`. No upload field type: documents never go through a Flow. |
 | `src/lib/whatsapp/flows/engine.ts` | `handleFlowRequest`: ping, client-error ack, INIT, BACK, data_exchange, completion; 427 for unknown/expired/used tokens. Pure (deps injected). |
@@ -109,7 +109,7 @@ The Flow JSON built in WhatsApp Manager must use the same screen ids and field n
   non-numeric meta_flow_id, short token and duplicate token rejected; anon cannot select, authenticated cannot insert, RLS on.
 
 ## 7. Rollout
-1. Apply `20261211140000_whatsapp_flows.sql` (additive; nothing uses it until a definition is published).
+1. ~~Apply `20261212060206_whatsapp_flows.sql`~~ — done 2026-12-12.
 2. Generate a key pair (on a trusted machine, never commit it):
    `openssl genrsa -des3 -out flow_private.pem 2048` then `openssl rsa -in flow_private.pem -outform PEM -pubout -out flow_public.pem`.
 3. Upload the public key: `POST https://graph.facebook.com/v23.0/{PHONE_NUMBER_ID}/whatsapp_business_encryption` with `business_public_key`.

@@ -196,7 +196,7 @@ All new code additive; existing exports kept stable.
 | Baseline test run (WhatsApp, communications, CRM, webhook, inbox) | ✅ 36 files / 452 tests passed |
 | Phase 2 | ✅ Code + tests; migrations applied live 2026-12-11 — see PHASE2_WEBHOOK_ENGINE.md |
 | Phase 3 | ✅ Code + tests; migration applied live 2026-12-11 (bot still off) — see PHASE3_CHATBOT.md |
-| Phase 4 | ✅ Flow engine code + tests in branch; migration **not applied**; no Flow definitions seeded — see PHASE4_FLOW_ENGINE.md |
+| Phase 4 | ✅ Flow engine code + tests; migration applied live 2026-12-12; no Flow definitions seeded — see PHASE4_FLOW_ENGINE.md |
 | Phases 5–10 | ⏳ Not started (Phase 5 needs decision 2) |
 
 ## 10. Open decisions for the owner
