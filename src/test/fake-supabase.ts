@@ -10,6 +10,22 @@
  */
 
 type Row = Record<string, unknown>;
+
+/**
+ * Numbers compare as numbers (a missing value counts as 0, as before); anything
+ * else — ISO timestamps above all — compares as text, which orders ISO dates
+ * correctly.
+ */
+function compare(cell: unknown, value: string | number): number {
+  const a = Number(cell ?? 0);
+  const b = Number(value);
+  if (Number.isFinite(a) && Number.isFinite(b) && (typeof value === "number" || String(value).trim() !== "")) {
+    return a === b ? 0 : a < b ? -1 : 1;
+  }
+  const x = String(cell ?? "");
+  const y = String(value);
+  return x === y ? 0 : x < y ? -1 : 1;
+}
 type Filter = (row: Row) => boolean;
 
 export type FakeStorageObject = { bucket: string; path: string; body: Uint8Array; contentType?: string };
@@ -88,7 +104,7 @@ class Query implements PromiseLike<{ data: unknown; error: unknown; count?: numb
     return this;
   }
   gt(column: string, value: string | number) {
-    this.filters.push((row) => Number(row[column] ?? 0) > Number(value));
+    this.filters.push((row) => compare(row[column], value) > 0);
     return this;
   }
   lte(column: string, value: string | number) {
@@ -96,7 +112,7 @@ class Query implements PromiseLike<{ data: unknown; error: unknown; count?: numb
     return this;
   }
   lt(column: string, value: string | number) {
-    this.filters.push((row) => Number(row[column] ?? 0) < Number(value));
+    this.filters.push((row) => compare(row[column], value) < 0);
     return this;
   }
   not(column: string, operator: string, value: unknown) {
@@ -225,6 +241,12 @@ class Query implements PromiseLike<{ data: unknown; error: unknown; count?: numb
         }
         if (this.table === "whatsapp_message_events" && row.meta_message_id && row.event_type && existingRows.some((r) => r.meta_message_id === row.meta_message_id && r.event_type === row.event_type)) {
           return { data: null, error: { code: "23505", message: "duplicate key value violates unique constraint whatsapp_message_events_dedupe_key" } };
+        }
+        if (this.table === "whatsapp_bot_interactions" && row.inbound_meta_message_id && existingRows.some((r) => r.inbound_meta_message_id === row.inbound_meta_message_id)) {
+          return { data: null, error: { code: "23505", message: "duplicate key value violates unique constraint whatsapp_bot_interactions_inbound_key" } };
+        }
+        if (this.table === "whatsapp_webhook_events" && row.payload_sha256 && existingRows.some((r) => r.payload_sha256 === row.payload_sha256)) {
+          return { data: null, error: { code: "23505", message: "duplicate key value violates unique constraint whatsapp_webhook_events_payload_sha256_key" } };
         }
         if (this.table === "whatsapp_conversations" && row.wa_id && existingRows.some((r) => r.wa_id === row.wa_id)) {
           return { data: null, error: { code: "23505", message: "duplicate key value violates unique constraint whatsapp_conversations_wa_id_key" } };

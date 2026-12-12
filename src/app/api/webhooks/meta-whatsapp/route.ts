@@ -1,13 +1,11 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 
-import { applyProviderDeliveryEvent } from "@/lib/communications/delivery-status";
-import { WHATSAPP_PROVIDER } from "@/lib/communications/provider-adapter";
 import { secretsEqual } from "@/lib/communications/secrets";
-import { recordInboundWhatsAppMessage } from "@/lib/crm/whatsapp-inbound";
 import { checkRateLimit, getClientIp, rateLimitResponse } from "@/lib/rate-limit";
-import { parseMetaInboundMessages, parseMetaStatusEvents, verifyMetaSignature } from "@/lib/whatsapp/meta-cloud";
-import { recordInboundInboxMessage, recordSharedInboxStatusEvent } from "@/lib/whatsapp/inbox-storage";
-import { runVleBot } from "@/lib/whatsapp/vle-bot";
+import { verifyMetaSignature } from "@/lib/whatsapp/meta-cloud";
+import { runBotJobs, type BotJob } from "@/lib/whatsapp/bot/engine";
+import { handleMetaWebhookPayload, type WebhookHandleResult } from "@/lib/whatsapp/webhook-handler";
+import { isWebhookQueueEnabled, receiveWebhookWithQueue } from "@/lib/whatsapp/webhook-queue";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -24,7 +22,9 @@ export const runtime = "nodejs";
  *        with META_APP_SECRET). Applies delivery statuses to the outbox and
  *        puts customer messages into the CRM, both idempotent on the wamid.
  *        Answers 200 once handled; 500 only when an inbound message could not
- *        be stored, so Meta redelivers it.
+ *        be stored, so Meta redelivers it. With WHATSAPP_WEBHOOK_QUEUE=on the
+ *        payload is stored in whatsapp_webhook_events first and a failure is
+ *        retried by our own cron, so the answer is 200 (see webhook-queue.ts).
  *
  * Nothing here logs a secret, a token or a message body.
  */
@@ -67,85 +67,71 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: "Invalid JSON" }, { status: 400 });
   }
 
-  // Only our own number — another number on the same WABA is not this app's traffic.
-  const ownPhoneNumberId = process.env.META_WHATSAPP_PHONE_NUMBER_ID?.trim() || null;
-  const ownWabaId = process.env.META_WHATSAPP_WABA_ID?.trim() || null;
-
-  // Known Phone Number / WABA IDs for DigiConnect Dukan (resilient to environment variable or Meta ID format differences)
-  const KNOWN_PHONE_NUMBER_IDS = new Set(
-    ["1303931342795977", "1500996433093294", ownPhoneNumberId, ownWabaId].filter(Boolean),
-  );
-
-  const statuses = parseMetaStatusEvents(payload);
-  let statusesUpdated = 0;
-  for (const event of statuses) {
-    const result = await applyProviderDeliveryEvent(WHATSAPP_PROVIDER, {
-      providerMessageId: event.messageId,
-      providerEventId: `${event.messageId}:${event.status}`,
-      deliveryStatus: event.status,
-      errorCode: event.errorCode,
-      errorMessage: event.errorMessage,
-    });
-
-    // Shared Inbox: track event deduplication and advance message status
-    const inboxStatusResult = await recordSharedInboxStatusEvent(event);
-    const inboxUpdated = "messageUpdated" in inboxStatusResult && Boolean(inboxStatusResult.messageUpdated);
-    if (result.outboxUpdated || result.otpDeliveryMetaUpdated || inboxUpdated) {
-      statusesUpdated += 1;
+  // Queue on: store the verified payload first, then process. A failure is
+  // retried by /api/cron/whatsapp-webhook-events, so Meta gets 200.
+  if (isWebhookQueueEnabled()) {
+    const queued = await receiveWebhookWithQueue(raw, payload);
+    if (queued.mode === "duplicate") {
+      console.info("[meta-webhook] duplicate payload", { eventId: queued.eventId, status: queued.status });
+      return NextResponse.json({ ok: true, duplicate: true });
     }
+    logHandled(queued.result, queued.mode);
+    scheduleBot(queued.result.botJobs);
+    if (queued.mode === "unqueued" && queued.result.failed) {
+      // The store was down too: only Meta's redelivery can save this payload.
+      return NextResponse.json({ ok: false, error: "Inbound message not stored; retry." }, { status: 500 });
+    }
+    return okResponse(queued.result);
   }
 
-  const allInbound = parseMetaInboundMessages(payload);
-  const inbound = allInbound.filter((message) => {
-    if (!message.toPhoneNumberId) return true;
-    if (KNOWN_PHONE_NUMBER_IDS.has(message.toPhoneNumberId)) return true;
-    if (!ownPhoneNumberId) return true;
-    return false;
-  });
-
-  console.info("[meta-webhook] received", {
-    statusesCount: statuses.length,
-    inboundTotal: allInbound.length,
-    inboundAccepted: inbound.length,
-    recipientPhoneIds: allInbound.map((m) => m.toPhoneNumberId),
-  });
-  const outcomes: Record<string, number> = {};
-  let failed = 0;
-  for (const message of inbound) {
-    // 1. Existing CRM lead pipeline & timeline activity
-    const outcome = await recordInboundWhatsAppMessage(message);
-    outcomes[outcome.status] = (outcomes[outcome.status] ?? 0) + 1;
-    if (outcome.status === "error") failed += 1;
-
-    // 2. Shared Inbox conversation & message persistence
-    const inboxOutcome = await recordInboundInboxMessage(message);
-    if (!inboxOutcome.ok && inboxOutcome.status === "error") {
-      failed += 1;
-    }
-
-    // 3. VLE bot: instant answer and guide to partner signup. Only for a
-    // message stored just now (not a redelivery); it never throws.
-    if (inboxOutcome.ok && inboxOutcome.status === "created") {
-      await runVleBot({
-        message,
-        conversationId: inboxOutcome.conversationId,
-        isNewConversation: inboxOutcome.isNewConversation,
-      });
-    }
-  }
-
-  if (statuses.length || inbound.length) {
-    console.info("[meta-webhook] handled", {
-      statuses: statuses.length,
-      statusesUpdated,
-      inbound: inbound.length,
-      outcomes,
-    });
-  }
-
-  if (failed) {
+  const result = await handleMetaWebhookPayload(payload);
+  logHandled(result, "inline");
+  scheduleBot(result.botJobs);
+  if (result.failed) {
     // Meta retries non-2xx deliveries; everything above is idempotent, so a retry is safe.
     return NextResponse.json({ ok: false, error: "Inbound message not stored; retry." }, { status: 500 });
   }
-  return NextResponse.json({ ok: true, statuses: statuses.length, statusesUpdated, inbound: inbound.length });
+  return okResponse(result);
+}
+
+/**
+ * The bot (Gemini can take seconds) runs after Meta has its 200, so a slow
+ * model never makes Meta time out and redeliver. Outside a request scope
+ * (`after` throws there) it runs without waiting.
+ */
+function scheduleBot(jobs: BotJob[]) {
+  if (!jobs.length) return;
+  const run = async () => {
+    const outcomes = await runBotJobs(jobs);
+    console.info("[meta-webhook] bot", { outcomes: outcomes.map((o) => ("reason" in o ? `${o.status}:${o.reason}` : o.status)) });
+  };
+  try {
+    after(run);
+  } catch {
+    void run();
+  }
+}
+
+function okResponse(result: WebhookHandleResult) {
+  return NextResponse.json({
+    ok: true,
+    statuses: result.statuses,
+    statusesUpdated: result.statusesUpdated,
+    inbound: result.inbound,
+  });
+}
+
+/** Counts and reason codes only — no phone numbers or message text. */
+function logHandled(result: WebhookHandleResult, mode: string) {
+  if (!result.statuses && !result.inboundTotal) return;
+  console.info("[meta-webhook] handled", {
+    mode,
+    statuses: result.statuses,
+    statusesUpdated: result.statusesUpdated,
+    inboundTotal: result.inboundTotal,
+    inbound: result.inbound,
+    outcomes: result.outcomes,
+    failed: result.failed,
+    failureReasons: result.failureReasons,
+  });
 }

@@ -36,7 +36,7 @@ const PATTERNS = {
   session: /getCurrentUser\(|auth\.getUser\(|getSession\(|verifyAccessToken|getCustomerSession|resolveCustomerSession|requireAdmin\(|currentUserHasCapability\(/,
   admin: /hasAdminAccess|isAdminRole\(|isAdminUser\(|requireAdmin|verifyAdminAccessToken|getAdminMembership|assertAdmin|requireAdminApi|currentUserHasCapability/,
   partner: /isActiveAgent|getPartnerMembership|getAgencyPartnerByUserId|isAgencyPartnerRole|requirePartner|requireActivePartner|resolvePartnerContext|getAgentAccessStatus/,
-  secret: /CRON_SECRET|WEBHOOK_SECRET|secretsEqual|timingSafeEqual|resolveCommsCronSecret|CRM_SYNC_SECRET|x-razorpay-signature|verifyWebhookSignature/,
+  secret: /CRON_SECRET|WEBHOOK_SECRET|secretsEqual|timingSafeEqual|resolveCommsCronSecret|CRM_SYNC_SECRET|x-razorpay-signature|verifyWebhookSignature|verifyMetaSignature/,
   station: /authenticateAgent/,
   rateLimit: /checkRateLimit|rateLimit\(|enforceRateLimit|countRecent|MAX_PER_/,
   zod: /\bz\.object|safeParse\(|\.parse\(\s*(body|json|payload|input)/,

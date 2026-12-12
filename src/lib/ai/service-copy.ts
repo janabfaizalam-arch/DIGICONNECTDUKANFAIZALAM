@@ -41,7 +41,7 @@ import { FALLBACK_TEXT_MODEL, pickLatestModel, pinnedTextModel } from "@/lib/mar
  */
 let resolvedModel: Promise<string> | null = null;
 
-async function textModel(apiKey: string): Promise<string> {
+export async function textModel(apiKey: string): Promise<string> {
   const pinned = pinnedTextModel();
   if (pinned) return pinned;
 

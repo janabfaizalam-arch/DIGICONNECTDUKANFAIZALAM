@@ -6,6 +6,7 @@ import { isOptOutMessage } from "@/lib/crm/whatsapp-inbound";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { sendAdminPush } from "@/lib/push/web-push";
 import { redactSecrets } from "@/lib/whatsapp/client";
+import { resolveFlowSubmission } from "@/lib/whatsapp/flows/submission";
 import { parseCustomerSupportFlowResponse, syncFlowResponseToCrm } from "@/lib/whatsapp/inbox-flow";
 import type { MetaInboundMessage, MetaStatusEvent } from "@/lib/whatsapp/meta-cloud";
 
@@ -278,16 +279,37 @@ export async function recordInboundInboxMessage(
     profile_name: message.profileName,
     to_phone_number_id: message.toPhoneNumberId,
   };
+  if (message.replyId) safeMeta.reply_id = message.replyId;
   if (message.mediaId) safeMeta.media_id = message.mediaId;
   if (message.mimeType) safeMeta.mime_type = message.mimeType;
   if (message.filename) safeMeta.filename = message.filename;
   if (message.referral) safeMeta.ad_referral = message.referral;
   if (message.errorCode) safeMeta.meta_error_code = message.errorCode;
   if (message.errorTitle) safeMeta.meta_error_title = message.errorTitle;
+  // A Flow we sent through the Flow engine (flow_token → session); else the legacy support Flow.
+  const registeredFlow = flowSubmitted
+    ? await resolveFlowSubmission({
+        supabase,
+        responseJson: message.flowResponse?.responseJson,
+        fallbackName: message.profileName,
+      }).catch((error) => {
+        console.error("[inbox-storage] Flow registry lookup failed", {
+          error: error instanceof Error ? error.message : String(error),
+        });
+        return null;
+      })
+    : null;
   if (flowSubmitted) {
-    safeMeta.flow_name = message.flowResponse?.name ?? "DigiConnect Customer Support";
-    safeMeta.flow_id = FLOW_CUSTOMER_SUPPORT_ID;
-    safeMeta.flow_data = flowData;
+    safeMeta.flow_name = registeredFlow?.definition.name ?? message.flowResponse?.name ?? "DigiConnect Customer Support";
+    safeMeta.flow_id = registeredFlow?.definition.metaFlowId ?? FLOW_CUSTOMER_SUPPORT_ID;
+    if (registeredFlow) {
+      safeMeta.flow_key = registeredFlow.definition.key;
+      safeMeta.flow_session_id = registeredFlow.session.id;
+      // Masked, validated answers only — not the raw response_json.
+      safeMeta.flow_data = registeredFlow.session.answers;
+    } else {
+      safeMeta.flow_data = flowData;
+    }
   }
 
   const messageRow = {
@@ -341,18 +363,22 @@ export async function recordInboundInboxMessage(
 
   // 5. If WhatsApp Flow submission, map to CRM lead & alert admin
   if (flowSubmitted) {
-    const parsedFlow = parseCustomerSupportFlowResponse(
-      message.flowResponse?.responseJson,
-      message.profileName,
-    );
+    const parsedFlow =
+      registeredFlow?.flow ?? parseCustomerSupportFlowResponse(message.flowResponse?.responseJson, message.profileName);
     if (parsedFlow) {
-      await syncFlowResponseToCrm({
+      const synced = await syncFlowResponseToCrm({
         flow: parsedFlow,
         mobile: localMobile,
         messageId: message.messageId,
         conversationId,
         supabaseOverride: supabase,
       });
+      if (registeredFlow && synced.ok) {
+        await supabase
+          .from("whatsapp_flow_sessions")
+          .update({ lead_id: synced.leadId, updated_at: new Date().toISOString() })
+          .eq("id", registeredFlow.session.id);
+      }
     } else {
       const flowTitle = message.flowResponse?.name || "Customer Support";
       const detail = flowData ? Object.entries(flowData).map(([k, v]) => `${k}: ${v}`).join(", ") : displayBody;
