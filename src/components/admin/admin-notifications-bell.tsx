@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Bell, BellRing, CheckCheck, LoaderCircle, Volume2, VolumeX } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { ensureAdminPushSubscription } from "@/lib/push/admin-push-client";
+import { ensureAdminPushSubscription, setupAdminPush } from "@/lib/push/admin-push-client";
 import { createClient } from "@/lib/supabase/browser";
 import { cn } from "@/lib/utils";
 import {
@@ -61,6 +61,7 @@ export function AdminNotificationsBell() {
   const [notifications, setNotifications] = useState<AdminNotification[]>([]);
   const [permission, setPermission] = useState<NotificationPermission | "unsupported">("default");
   const [muted, setMuted] = useState(false);
+  const [testStatus, setTestStatus] = useState("");
   const containerRef = useRef<HTMLDivElement>(null);
   // IDs already seen in this tab. `null` until the first load, so old items do not ring.
   const seenIdsRef = useRef<Set<string> | null>(null);
@@ -121,6 +122,20 @@ export function AdminNotificationsBell() {
         tag: "admin-notif-enabled",
         url: "/admin",
       });
+    }
+  }
+
+  async function sendTestAlert() {
+    setTestStatus("Test bhej rahe hain…");
+    const result = await setupAdminPush({ sendTest: true });
+    if (result.ok && result.test === "sent") {
+      setTestStatus(
+        "Server ne test bhej diya. 10 second mein notification na dikhe to computer/phone ki settings mein is browser ke notifications On karein.",
+      );
+    } else if (result.ok) {
+      setTestStatus(`Push service ne mana kiya (${result.test ?? "unknown"}). Page refresh karke dobara try karein.`);
+    } else {
+      setTestStatus(`Setup nahi hua: ${result.reason ?? "unknown"}`);
     }
   }
 
@@ -260,7 +275,18 @@ export function AdminNotificationsBell() {
                 </p>
               )}
             </div>
-          ) : null}
+          ) : (
+            <div className="border-b border-ds-border px-4 py-2">
+              <button
+                type="button"
+                className="text-xs font-bold text-ds-primary hover:underline"
+                onClick={sendTestAlert}
+              >
+                Test notification bhejein
+              </button>
+              {testStatus ? <p className="mt-1 text-xs text-ds-text-muted">{testStatus}</p> : null}
+            </div>
+          )}
 
           <div className="max-h-[24rem] overflow-y-auto p-2">
             {loading ? (

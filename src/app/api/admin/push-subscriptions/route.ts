@@ -71,11 +71,12 @@ export async function POST(request: Request) {
 
   const url = new URL(request.url);
   if (url.searchParams.get("test") === "1") {
-    await sendWebPush(
+    const result = await sendWebPush(
       subscription,
-      { title: "DigiConnect alerts chalu ✅", body: "Panel band hone par bhi naye alerts yahan milenge.", url: "/admin" },
+      { title: "DigiConnect test alert ✅", body: "Ye notification dikh raha hai to alerts sahi chal rahe hain.", url: "/admin", tag: `test-${Date.now()}` },
       vapid,
     );
+    return NextResponse.json({ ok: true, test: result });
   }
 
   return NextResponse.json({ ok: true });

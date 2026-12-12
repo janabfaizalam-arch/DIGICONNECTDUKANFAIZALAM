@@ -101,6 +101,8 @@ export function encryptPushPayload(
 
 type SendResult = "sent" | "gone" | "failed";
 
+export type { SendResult };
+
 export async function sendWebPush(
   subscription: PushSubscriptionKeys,
   payload: AdminPushPayload,
@@ -122,9 +124,17 @@ export async function sendWebPush(
       signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
     });
 
+    if (response.ok) return "sent";
+    const detail = (await response.text().catch(() => "")).slice(0, 200);
+    console.warn("[web-push] push service rejected", {
+      host: new URL(subscription.endpoint).host,
+      status: response.status,
+      detail,
+    });
     if (response.status === 404 || response.status === 410) return "gone";
-    return response.ok ? "sent" : "failed";
-  } catch {
+    return "failed";
+  } catch (err) {
+    console.warn("[web-push] send failed", err instanceof Error ? err.message : String(err));
     return "failed";
   }
 }
@@ -154,6 +164,12 @@ export async function sendAdminPush(payload: AdminPushPayload): Promise<void> {
         ),
       })),
     );
+
+    console.info("[web-push] admin push", {
+      title: payload.title.slice(0, 60),
+      devices: results.length,
+      sent: results.filter((item) => item.result === "sent").length,
+    });
 
     const gone = results.filter((item) => item.result === "gone").map((item) => item.id);
     if (gone.length) {
