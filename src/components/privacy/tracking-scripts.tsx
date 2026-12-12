@@ -7,6 +7,7 @@ import { usePathname } from "next/navigation";
 import { VisitTracker } from "@/components/analytics/visit-tracker";
 import { GoogleAnalytics } from "@/components/google-analytics";
 import { MetaPixelEvents } from "@/components/meta-pixel-events";
+import { AttributionCapture } from "@/components/privacy/attribution-capture";
 import { isPixelAllowedPath } from "@/lib/meta-pixel";
 import { useConsent } from "@/lib/consent/use-consent";
 
@@ -68,6 +69,9 @@ export function TrackingScripts({ gaMeasurementId, metaPixelId }: TrackingScript
 
   return (
     <>
+      {/* First-party campaign tags for signup attribution; no cookie, nothing sent to a third party. */}
+      <AttributionCapture />
+
       {gaMeasurementId && analyticsAllowed ? <GoogleAnalytics measurementId={gaMeasurementId} /> : null}
 
       {metaPixelId && marketingAllowed && pixelPage ? (

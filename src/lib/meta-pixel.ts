@@ -7,7 +7,12 @@ type MetaPixelParameters = Record<string, string | number | boolean | undefined>
 
 declare global {
   interface Window {
-    fbq?: (command: "track", event: MetaPixelEvent, parameters?: MetaPixelParameters) => void;
+    fbq?: (
+      command: "track",
+      event: MetaPixelEvent,
+      parameters?: MetaPixelParameters,
+      options?: { eventID?: string },
+    ) => void;
   }
 }
 
@@ -52,7 +57,7 @@ export function isMetaPixelEnabled() {
   return Boolean(process.env.NEXT_PUBLIC_META_PIXEL_ID?.trim());
 }
 
-function track(event: MetaPixelEvent, parameters?: MetaPixelParameters) {
+function track(event: MetaPixelEvent, parameters?: MetaPixelParameters, eventId?: string) {
   if (
     typeof window === "undefined" ||
     !isMetaPixelEnabled() ||
@@ -63,7 +68,8 @@ function track(event: MetaPixelEvent, parameters?: MetaPixelParameters) {
     return;
   }
 
-  window.fbq("track", event, parameters);
+  // The event id lets Meta merge this with the server's Conversions API copy.
+  window.fbq("track", event, parameters ?? {}, eventId ? { eventID: eventId } : undefined);
 }
 
 export function trackPageView() {
@@ -74,8 +80,8 @@ export function trackLead() {
   track("Lead");
 }
 
-export function trackSubmitApplication() {
-  track("SubmitApplication");
+export function trackSubmitApplication(eventId?: string) {
+  track("SubmitApplication", undefined, eventId);
 }
 
 export function trackPurchase(value: number) {
