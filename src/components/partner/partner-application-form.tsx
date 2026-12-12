@@ -8,6 +8,7 @@ import { AuthButton, TextField } from "@/components/auth/ui";
 import { FormPrivacyNotice } from "@/components/privacy/form-privacy-notice";
 import { useToast } from "@/components/providers/toast-provider";
 import { DIGI_PARTNER_LOGIN_ROUTE } from "@/lib/auth/partner-access";
+import { describeAttribution, fbcFromAttribution, readAttribution } from "@/lib/marketing/attribution";
 import { trackSubmitApplication } from "@/lib/meta-pixel";
 import { isValidMobile } from "@/lib/partner-applications";
 
@@ -50,6 +51,12 @@ const EMPTY: Form = {
 };
 
 const digits = (value: string, max: number) => value.replace(/\D/g, "").slice(0, max);
+
+/** One id per signup attempt, for Meta's Pixel / Conversions API de-duplication. */
+function newEventId() {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  return `sa-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
 
 /** What the applicant ends on: a code, and whether we already had one from them. */
 type Finished = { code: string | null; alreadyApplied: boolean };
@@ -213,10 +220,26 @@ export function PartnerApplicationForm() {
 
     startTransition(async () => {
       try {
+        /*
+          Where they came from (an ad, the WhatsApp bot, …) and one id for this
+          signup, shared by the browser Pixel and the server's Conversions API
+          so Meta counts it once. See lib/marketing/attribution.ts.
+        */
+        const attribution = readAttribution();
+        const eventId = newEventId();
         const response = await fetch("/api/partner-applications", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify(form),
+          body: JSON.stringify({
+            ...form,
+            // Not asked of the applicant: read from the ad / bot link they came by.
+            tracking: {
+              eventId,
+              source: describeAttribution(attribution),
+              fbc: fbcFromAttribution(attribution),
+              pageUrl: window.location.href.split("?")[0],
+            },
+          }),
         });
         const result = (await response.json().catch(() => ({}))) as {
           ok?: boolean;
@@ -252,7 +275,7 @@ export function PartnerApplicationForm() {
         // A new partner signup: tells Meta which ad brought the applicant, so
         // the "Become DC Partner" ads can be measured (and later optimised) on
         // real signups, not just clicks. Runs only with marketing consent.
-        trackSubmitApplication();
+        trackSubmitApplication(eventId);
         setFinished({ code: result.trackingCode ?? null, alreadyApplied: false });
         success("Application submitted.");
       } catch (err) {
