@@ -77,16 +77,20 @@ export async function upsertCustomerProfile(
   const supabase = getSupabaseAdmin();
   if (!supabase) return { ok: false, error: "Service unavailable" };
 
+  const now = new Date().toISOString();
+  // Production customers columns: id, name, mobile, email, address, pincode,
+  // city, district, state (no full_name / user_id / source).
   const row = {
     id: input.userId,
-    user_id: input.userId,
-    full_name: input.fullName,
+    name: input.fullName,
     email: input.email,
     mobile: input.mobile,
     address: input.address,
+    pincode: input.pincode,
     city: input.city,
-    source: "online" as const,
-    updated_at: new Date().toISOString(),
+    district: input.district,
+    state: input.state,
+    updated_at: now,
   };
 
   const { error } = await supabase.from("customers").upsert(row, { onConflict: "id" });
@@ -99,7 +103,63 @@ export async function upsertCustomerProfile(
     return { ok: false, error: "Could not save your profile." };
   }
 
+  // reward_wallets.user_id references profiles(id), so a customer without a
+  // profiles row cannot get a wallet. Create it alongside the customers row.
+  const profileError = await ensureCustomerProfilesRow(supabase, {
+    userId: input.userId,
+    fullName: input.fullName,
+    email: input.email,
+    mobile: input.mobile,
+    pincode: input.pincode,
+    city: input.city,
+    district: input.district,
+    state: input.state,
+  });
+  if (profileError) {
+    return { ok: false, error: "Could not save your profile." };
+  }
+
   return { ok: true };
+}
+
+/**
+ * Insert the profiles row for a new customer. Never overwrites an existing
+ * row, so an account that already has a role (partner, admin) keeps it.
+ */
+async function ensureCustomerProfilesRow(
+  supabase: NonNullable<ReturnType<typeof getSupabaseAdmin>>,
+  input: {
+    userId: string;
+    fullName: string;
+    email: string;
+    mobile: string;
+    pincode?: string;
+    city?: string;
+    district?: string;
+    state?: string;
+  },
+): Promise<string | null> {
+  const { error } = await supabase.from("profiles").upsert(
+    {
+      id: input.userId,
+      full_name: input.fullName,
+      email: input.email,
+      mobile: input.mobile,
+      role: "customer",
+      pincode: input.pincode ?? "",
+      city: input.city ?? "",
+      district: input.district ?? "",
+      state: input.state ?? "",
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "id", ignoreDuplicates: true },
+  );
+
+  if (error) {
+    console.error("[customer-account] profiles_insert_failed", { code: error.code, error: error.message });
+    return error.message;
+  }
+  return null;
 }
 
 /**
@@ -135,15 +195,14 @@ export async function ensureSocialCustomerProfile(user: {
     String(user.email ?? "").split("@")[0] ||
     "Customer";
 
+  const email = String(user.email ?? "").trim().toLowerCase();
   const { error: insertError } = await supabase.from("customers").insert({
     id: user.id,
-    user_id: user.id,
-    full_name: fullName,
-    email: String(user.email ?? "").trim().toLowerCase(),
+    name: fullName,
+    email,
     mobile: "",
     address: "",
     city: "",
-    source: "online",
   });
 
   if (insertError) {
@@ -151,6 +210,10 @@ export async function ensureSocialCustomerProfile(user: {
       code: insertError.code,
       error: insertError.message,
     });
+  }
+
+  if (email) {
+    await ensureCustomerProfilesRow(supabase, { userId: user.id, fullName, email, mobile: "" });
   }
 }
 

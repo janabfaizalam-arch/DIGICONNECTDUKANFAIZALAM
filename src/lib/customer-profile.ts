@@ -94,7 +94,8 @@ export async function getCustomerDashboardProfile(userId: string) {
 
   const [profileResult, customerResult, customerProfileResult] = await Promise.allSettled([
     supabaseAdmin.from("profiles").select("id, full_name, mobile, email, avatar_url").eq("id", userId).maybeSingle(),
-    supabaseAdmin.from("customers").select("id, full_name, mobile, email").eq("user_id", userId).limit(1).maybeSingle(),
+    // customers has `name` (no full_name / user_id); its id is the auth user id.
+    supabaseAdmin.from("customers").select("id, full_name:name, mobile, email").eq("id", userId).limit(1).maybeSingle(),
     supabaseAdmin.from("customer_profiles").select("id, full_name, mobile, email, photo_url").eq("id", userId).maybeSingle(),
   ]);
 
