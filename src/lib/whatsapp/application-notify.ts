@@ -122,9 +122,39 @@ async function resolveApplicationReference(input: SendApplicationWhatsAppInput):
  * queue: enqueue only (no WhatsApp API call). direct: sync adapter send. disabled: skip.
  * OTP must not call this. Idempotency key remains `${applicationId}:${eventType}:${version}`.
  */
-export async function sendApplicationWhatsApp(
+/**
+ * A DC partner's customer pays the partner, not us, and at the partner's own
+ * price. So the customer never sees our partner rate or our invoice: no
+ * amount in any message, and the invoice message becomes a plain "form mil
+ * gaya" message.
+ */
+export function customerSafeApplicationInput(
   input: SendApplicationWhatsAppInput,
+  viaPartner: boolean,
+): SendApplicationWhatsAppInput {
+  if (!viaPartner) return input;
+  const safe: SendApplicationWhatsAppInput = { ...input, amount: undefined };
+  if (input.eventType === "invoice_generated") {
+    return { ...safe, eventType: "application_submitted", invoiceNumber: undefined, invoiceLink: undefined, notes: undefined };
+  }
+  return safe;
+}
+
+async function isPartnerApplication(applicationId: string): Promise<boolean> {
+  const supabase = getSupabaseAdmin();
+  if (!supabase || !applicationId) return false;
+  const { data } = await supabase
+    .from("applications")
+    .select("agency_partner_id")
+    .eq("id", applicationId)
+    .maybeSingle();
+  return Boolean((data as { agency_partner_id?: string | null } | null)?.agency_partner_id);
+}
+
+export async function sendApplicationWhatsApp(
+  rawInput: SendApplicationWhatsAppInput,
 ): Promise<SendApplicationWhatsAppResult> {
+  const input = customerSafeApplicationInput(rawInput, await isPartnerApplication(rawInput.applicationId));
   const mode = resolveCrmNotificationDeliveryMode();
   if (mode === "disabled") {
     return recordDisabledApplicationWhatsApp(input);

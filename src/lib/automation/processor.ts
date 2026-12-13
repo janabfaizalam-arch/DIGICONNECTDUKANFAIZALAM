@@ -375,7 +375,7 @@ async function enqueueFromEvent(
   const { data: app } = await supabase
     .from("applications")
     .select(
-      "id, customer_id, customer_mobile, customer_mobile_normalized, customer_name, service_name, status, total_amount, amount, created_at",
+      "id, customer_id, customer_mobile, customer_mobile_normalized, customer_details, agency_partner_id, service_name, status, total_amount, amount, created_at",
     )
     .eq("id", applicationId)
     .maybeSingle();
@@ -406,7 +406,7 @@ async function enqueueFromEvent(
   }
 
   const templateParams = buildApplicationTemplateParams(templateEvent, {
-    customerName: String(app.customer_name || "Customer"),
+    customerName: String(((app.customer_details ?? {}) as Record<string, unknown>).name || "Customer"),
     serviceName: String(app.service_name || "Service"),
     applicationId,
     applicationNumber: applicationReference({
@@ -415,7 +415,8 @@ async function enqueueFromEvent(
       created_at: app.created_at ? String(app.created_at) : null,
     }),
     status: String(meta.status || app.status || ""),
-    amount: app.total_amount ?? app.amount,
+    // A DC partner's customer never sees the partner rate.
+    amount: app.agency_partner_id ? undefined : (app.total_amount ?? app.amount),
     notes: meta.notes ? String(meta.notes) : undefined,
   });
 
@@ -434,7 +435,7 @@ async function enqueueFromEvent(
     eventKeyParts: [applicationId, templateEvent, String(version)],
     idempotencyKey: queueOutboxKey,
     templateParams,
-    userName: String(app.customer_name || "Customer"),
+    userName: String(((app.customer_details ?? {}) as Record<string, unknown>).name || "Customer"),
     templateName,
     classification: rule.classification ?? "transactional",
     consentBasis: "transactional_ops",
