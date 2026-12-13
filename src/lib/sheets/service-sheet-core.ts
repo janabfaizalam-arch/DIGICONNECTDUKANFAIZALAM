@@ -23,6 +23,9 @@ export const SERVICE_SHEET_SUMMARY_TAB = "Summary";
 
 /** Bumped when the layout changes, so an older tab is rebuilt once. */
 export const SERVICE_SHEET_LAYOUT_VERSION = 2;
+/** Bump to re-apply the look (and refresh every system row) on the next sync. */
+export const SERVICE_SHEET_DESIGN_VERSION = "3";
+export const SERVICE_SHEET_DESIGN_KEY = "dc_service_sheet_design";
 
 export type SheetColumn = {
   header: string;
@@ -33,7 +36,7 @@ export type SheetColumn = {
   choices?: string[];
 };
 
-export const SOURCE_CHOICES = ["Online", "Offline (Office)", "Offline (Agent)", "Offline (DC Partner)", "Offline (Camp)"];
+export const SOURCE_CHOICES = ["Online", "Online (DC Partner)", "Offline (Office)", "Offline (Agent)", "Offline (Camp)"];
 export const PAYMENT_CHOICES = ["Paid", "Pending", "Failed", "Refunded", "Cash"];
 export const STATUS_CHOICES = [
   "Payment pending",
@@ -115,7 +118,8 @@ function text(value: unknown): string {
 
 /** Online when the customer applied themselves; who entered it otherwise. */
 export function applicationSourceLabel(app: AnyRecord): string {
-  if (text(app.agency_partner_id)) return "Offline (DC Partner)";
+  // DC partners apply through their online portal.
+  if (text(app.agency_partner_id)) return "Online (DC Partner)";
   const role = text(app.submitted_by_role).toLowerCase();
   const source = [app.application_source, app.source, app.source_channel].map((v) => text(v).toLowerCase()).join(" ");
   if (role === "customer" || source.includes("customer_self") || source.includes("online")) return "Online";
@@ -253,7 +257,8 @@ export function summaryRows(tab: string): Array<[string, string]> {
   const date = col("Date");
   return [
     ["Kul aavedan", `=COUNTA(${naam})`],
-    ["Online", `=COUNTIF(${source},"Online")`],
+    ["Online", `=COUNTIF(${source},"Online*")`],
+    ["DC Partner se", `=COUNTIF(${source},"*DC Partner*")`],
     ["Offline", `=COUNTIF(${source},"Offline*")`],
     ["Aaj ke aavedan", `=COUNTIF(${date},TEXT(TODAY(),"dd/mm/yyyy"))`],
     ["Paid", `=COUNTIF(${payment},"Paid")+COUNTIF(${payment},"Cash")`],

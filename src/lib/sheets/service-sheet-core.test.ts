@@ -72,7 +72,7 @@ describe("serviceSheetRow", () => {
 
   it("labels offline entries by who made them", () => {
     expect(applicationSourceLabel({ submitted_by_role: "admin", source: "walk_in" })).toBe("Offline (Office)");
-    expect(applicationSourceLabel({ agency_partner_id: "ap-1", submitted_by_role: "agency_partner" })).toBe("Offline (DC Partner)");
+    expect(applicationSourceLabel({ agency_partner_id: "ap-1", submitted_by_role: "agency_partner" })).toBe("Online (DC Partner)");
     expect(applicationSourceLabel({ submitted_by_role: "agent", agent_id: "ag-1" })).toBe("Offline (Agent)");
   });
 });

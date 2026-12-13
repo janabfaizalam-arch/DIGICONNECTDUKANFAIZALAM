@@ -5,6 +5,8 @@ import {
   NOTES_COLUMN_INDEX,
   carryOverV1Rows,
   SERVICE_SHEET_COLUMNS,
+  SERVICE_SHEET_DESIGN_KEY,
+  SERVICE_SHEET_DESIGN_VERSION,
   SERVICE_SHEET_HEADERS,
   SERVICE_SHEET_SUMMARY_TAB,
   SYSTEM_ID_COLUMN_INDEX,
@@ -70,10 +72,13 @@ function hex(value: string): Rgb {
 }
 
 const INK = hex("#0F172A");
-const HEADER_TEXT = hex("#FFFFFF");
-const NOTES_HEADER = hex("#B45309");
-const BAND = hex("#F8FAFC");
+const HEADER_BG = hex("#F1F5F9");
+const NOTES_HEADER = hex("#FEF3C7");
+const NOTES_HEADER_TEXT = hex("#92400E");
+const BAND = hex("#FAFBFC");
 const WHITE = hex("#FFFFFF");
+const LINE = hex("#E2E8F0");
+const ACCENT = hex("#E8590C");
 
 type Tone = { bg: string; fg: string };
 const GREEN: Tone = { bg: "#DCFCE7", fg: "#166534" };
@@ -110,7 +115,12 @@ type SheetMeta = {
   gridProperties?: { rowCount?: number };
   bandedRanges?: Array<{ bandedRangeId: number }>;
   conditionalFormats?: unknown[];
+  developerMetadata?: Array<{ metadataId: number; metadataKey?: string; metadataValue?: string }>;
 };
+
+function designVersion(meta: SheetMeta): string | null {
+  return meta.developerMetadata?.find((item) => item.metadataKey === SERVICE_SHEET_DESIGN_KEY)?.metadataValue ?? null;
+}
 
 function designRequests(meta: SheetMeta): unknown[] {
   const sheetId = meta.sheetId;
@@ -128,14 +138,19 @@ function designRequests(meta: SheetMeta): unknown[] {
   for (let i = (meta.conditionalFormats ?? []).length - 1; i >= 0; i -= 1) {
     requests.push({ deleteConditionalFormatRule: { sheetId, index: i } });
   }
+  for (const item of meta.developerMetadata ?? []) {
+    if (item.metadataKey !== SERVICE_SHEET_DESIGN_KEY) continue;
+    requests.push({ deleteDeveloperMetadata: { dataFilter: { developerMetadataLookup: { metadataId: item.metadataId } } } });
+  }
+  const rowCount = Math.max(2, meta.gridProperties?.rowCount ?? 1000);
 
   requests.push(
     {
       updateSheetProperties: {
         properties: {
           sheetId,
-          gridProperties: { frozenRowCount: 1, frozenColumnCount: 1, hideGridlines: true },
-          tabColorStyle: { rgbColor: hex("#E8590C") },
+          gridProperties: { frozenRowCount: 1, frozenColumnCount: 1, hideGridlines: false },
+          tabColorStyle: { rgbColor: ACCENT },
         },
         fields: "gridProperties.frozenRowCount,gridProperties.frozenColumnCount,gridProperties.hideGridlines,tabColorStyle",
       },
@@ -162,8 +177,8 @@ function designRequests(meta: SheetMeta): unknown[] {
         range: { sheetId, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: COLS },
         cell: {
           userEnteredFormat: {
-            backgroundColorStyle: { rgbColor: INK },
-            textFormat: { fontFamily: "Roboto", fontSize: 10, bold: true, foregroundColorStyle: { rgbColor: HEADER_TEXT } },
+            backgroundColorStyle: { rgbColor: HEADER_BG },
+            textFormat: { fontFamily: "Roboto", fontSize: 10, bold: true, foregroundColorStyle: { rgbColor: INK } },
             verticalAlignment: "MIDDLE",
             horizontalAlignment: "LEFT",
             wrapStrategy: "CLIP",
@@ -176,14 +191,19 @@ function designRequests(meta: SheetMeta): unknown[] {
     {
       repeatCell: {
         range: { sheetId, startRowIndex: 0, endRowIndex: 1, startColumnIndex: NOTES_COLUMN_INDEX, endColumnIndex: NOTES_COLUMN_INDEX + 1 },
-        cell: { userEnteredFormat: { backgroundColorStyle: { rgbColor: NOTES_HEADER } } },
-        fields: "userEnteredFormat.backgroundColorStyle",
+        cell: {
+          userEnteredFormat: {
+            backgroundColorStyle: { rgbColor: NOTES_HEADER },
+            textFormat: { fontFamily: "Roboto", fontSize: 10, bold: true, foregroundColorStyle: { rgbColor: NOTES_HEADER_TEXT } },
+          },
+        },
+        fields: "userEnteredFormat(backgroundColorStyle,textFormat)",
       },
     },
     { updateDimensionProperties: { range: { sheetId, dimension: "ROWS", startIndex: 0, endIndex: 1 }, properties: { pixelSize: 40 }, fields: "pixelSize" } },
     {
       updateDimensionProperties: {
-        range: { sheetId, dimension: "ROWS", startIndex: 1, endIndex: Math.max(2, meta.gridProperties?.rowCount ?? 1000) },
+        range: { sheetId, dimension: "ROWS", startIndex: 1, endIndex: rowCount },
         properties: { pixelSize: 30 },
         fields: "pixelSize",
       },
@@ -237,21 +257,33 @@ function designRequests(meta: SheetMeta): unknown[] {
         bandedRange: {
           range: { sheetId, startRowIndex: 0, startColumnIndex: 0, endColumnIndex: COLS },
           rowProperties: {
-            headerColorStyle: { rgbColor: INK },
+            headerColorStyle: { rgbColor: HEADER_BG },
             firstBandColorStyle: { rgbColor: WHITE },
             secondBandColorStyle: { rgbColor: BAND },
           },
         },
       },
     },
-    // A thin rule under the header.
+    // Clear lines on every cell of the table, and an accent rule under the header.
+    {
+      updateBorders: {
+        range: { sheetId, startRowIndex: 0, endRowIndex: rowCount, startColumnIndex: 0, endColumnIndex: COLS },
+        top: { style: "SOLID", colorStyle: { rgbColor: LINE } },
+        bottom: { style: "SOLID", colorStyle: { rgbColor: LINE } },
+        left: { style: "SOLID", colorStyle: { rgbColor: LINE } },
+        right: { style: "SOLID", colorStyle: { rgbColor: LINE } },
+        innerHorizontal: { style: "SOLID", colorStyle: { rgbColor: LINE } },
+        innerVertical: { style: "SOLID", colorStyle: { rgbColor: LINE } },
+      },
+    },
     {
       updateBorders: {
         range: { sheetId, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: COLS },
-        bottom: { style: "SOLID_MEDIUM", colorStyle: { rgbColor: hex("#E8590C") } },
+        bottom: { style: "SOLID_MEDIUM", colorStyle: { rgbColor: ACCENT } },
       },
     },
-    // Dropdowns for rows typed by hand; anything else is still accepted.
+    // Choices offered when a row is typed by hand (no arrow on every empty row);
+    // anything else is still accepted.
     ...SERVICE_SHEET_COLUMNS.flatMap((column, index) =>
       column.choices
         ? [
@@ -261,7 +293,7 @@ function designRequests(meta: SheetMeta): unknown[] {
                 rule: {
                   condition: { type: "ONE_OF_LIST", values: column.choices.map((value) => ({ userEnteredValue: value })) },
                   strict: false,
-                  showCustomUi: true,
+                  showCustomUi: false,
                 },
               },
             },
@@ -304,13 +336,23 @@ function designRequests(meta: SheetMeta): unknown[] {
         rule: {
           ranges: [range(col("Source"), col("Source") + 1)],
           booleanRule: {
-            condition: { type: "TEXT_EQ", values: [{ userEnteredValue: "Online" }] },
+            condition: { type: "TEXT_STARTS_WITH", values: [{ userEnteredValue: "Online" }] },
             format: { textFormat: { foregroundColorStyle: { rgbColor: hex("#1D4ED8") } } },
           },
         },
       },
     },
     { setBasicFilter: { filter: { range: { sheetId, startRowIndex: 0, startColumnIndex: 0, endColumnIndex: COLS } } } },
+    {
+      createDeveloperMetadata: {
+        developerMetadata: {
+          metadataKey: SERVICE_SHEET_DESIGN_KEY,
+          metadataValue: SERVICE_SHEET_DESIGN_VERSION,
+          location: { sheetId },
+          visibility: "DOCUMENT",
+        },
+      },
+    },
   );
   return requests;
 }
@@ -390,11 +432,16 @@ const READY_TTL_MS = 10 * 60 * 1000;
 
 async function readMeta(spreadsheetId: string): Promise<{ ok: true; sheets: SheetMeta[] } | { ok: false; error: string }> {
   const meta = await sheets(
-    `spreadsheets/${spreadsheetId}?fields=sheets(properties(sheetId,title,gridProperties(rowCount)),bandedRanges(bandedRangeId),conditionalFormats(ranges))`,
+    `spreadsheets/${spreadsheetId}?fields=sheets(properties(sheetId,title,gridProperties(rowCount)),bandedRanges(bandedRangeId),conditionalFormats(ranges),developerMetadata(metadataId,metadataKey,metadataValue))`,
   );
   if (!meta.ok) return { ok: false, error: meta.error };
-  const list = ((meta.body as { sheets?: Array<{ properties: { sheetId: number; title: string; gridProperties?: { rowCount?: number } }; bandedRanges?: Array<{ bandedRangeId: number }>; conditionalFormats?: unknown[] }> })?.sheets ?? []).map(
-    (sheet) => ({ ...sheet.properties, bandedRanges: sheet.bandedRanges, conditionalFormats: sheet.conditionalFormats }),
+  const list = ((meta.body as { sheets?: Array<{ properties: { sheetId: number; title: string; gridProperties?: { rowCount?: number } }; bandedRanges?: Array<{ bandedRangeId: number }>; conditionalFormats?: unknown[]; developerMetadata?: SheetMeta["developerMetadata"] }> })?.sheets ?? []).map(
+    (sheet) => ({
+      ...sheet.properties,
+      bandedRanges: sheet.bandedRanges,
+      conditionalFormats: sheet.conditionalFormats,
+      developerMetadata: sheet.developerMetadata,
+    }),
   );
   return { ok: true, sheets: list };
 }
@@ -405,10 +452,10 @@ async function batchUpdate(spreadsheetId: string, requests: unknown[]): Promise<
 
 async function ensureLayout(
   config: ServiceSheetConfig,
-): Promise<{ ok: true; rebuilt: boolean; carried: string[][] } | { ok: false; error: string }> {
+): Promise<{ ok: true; rebuilt: boolean; refresh: boolean; carried: string[][] } | { ok: false; error: string }> {
   const key = `${config.spreadsheetId}:${config.tab}`;
   const checked = readyTabs.get(key);
-  if (checked && Date.now() - checked < READY_TTL_MS) return { ok: true, rebuilt: false, carried: [] };
+  if (checked && Date.now() - checked < READY_TTL_MS) return { ok: true, rebuilt: false, refresh: false, carried: [] };
 
   let meta = await readMeta(config.spreadsheetId);
   if (!meta.ok) return meta;
@@ -458,20 +505,35 @@ async function ensureLayout(
     await ensureSummary(config, meta.sheets);
   }
 
+  // Same headings, older look: re-apply the design, then refresh every row.
+  let refresh = false;
+  if (!rebuilt && designVersion(tab) !== SERVICE_SHEET_DESIGN_VERSION) {
+    const designed = await batchUpdate(config.spreadsheetId, designRequests(tab));
+    if (designed.ok) {
+      refresh = true;
+      await ensureSummary(config, meta.sheets, true);
+    } else console.error("[service-sheet] design_failed", { error: designed.error });
+  }
+
   readyTabs.set(key, Date.now());
-  return { ok: true, rebuilt, carried };
+  return { ok: true, rebuilt, refresh, carried };
 }
 
 /** A small dashboard next to the data: counts and fees, live formulas. */
-async function ensureSummary(config: ServiceSheetConfig, existing: SheetMeta[]): Promise<void> {
+async function ensureSummary(config: ServiceSheetConfig, existing: SheetMeta[], replace = false): Promise<void> {
   const title = `${config.tab} ${SERVICE_SHEET_SUMMARY_TAB}`.slice(0, 90);
-  if (existing.some((sheet) => sheet.title === title)) return;
-  const added = await batchUpdate(config.spreadsheetId, [{ addSheet: { properties: { title } } }]);
+  const current = existing.find((sheet) => sheet.title === title);
+  if (current && !replace) return;
+  // The summary is all system formulas, so a new design simply rebuilds it.
+  const added = await batchUpdate(config.spreadsheetId, [
+    ...(current ? [{ deleteSheet: { sheetId: current.sheetId } }] : []),
+    { addSheet: { properties: { title } } },
+  ]);
   if (!added.ok) {
     console.error("[service-sheet] summary_add_failed", { error: added.error });
     return;
   }
-  const sheetId = (added.body as { replies?: Array<{ addSheet?: { properties?: { sheetId?: number } } }> })?.replies?.[0]?.addSheet?.properties
+  const sheetId = (added.body as { replies?: Array<{ addSheet?: { properties?: { sheetId?: number } } }> })?.replies?.at(-1)?.addSheet?.properties
     ?.sheetId;
   if (sheetId == null) return;
 
@@ -537,35 +599,68 @@ export async function syncApplicationToServiceSheet(
       return filled.ok ? { ok: true } : { ok: false, error: `sheet: ${filled.error}` };
     }
 
-    const ids = await sheets(`spreadsheets/${config.spreadsheetId}/values/${encodeURIComponent(a1(config.tab, `${SYSTEM}:${SYSTEM}`))}`);
-    if (!ids.ok) return { ok: false, error: `sheet: ${ids.error}` };
-    const existingRow = findApplicationRow((ids.body as { values?: string[][] })?.values ?? [], applicationId);
-
-    const row = serviceSheetRow(app as Record<string, unknown>);
-    const beforeNotes = row.slice(0, NOTES_COLUMN_INDEX);
-    const afterNotes = row.slice(NOTES_COLUMN_INDEX + 1);
-
-    const written = existingRow
-      ? // Two ranges, so the team's notes in between are never overwritten.
-        await sheets(`spreadsheets/${config.spreadsheetId}/values:batchUpdate`, {
-          method: "POST",
-          body: JSON.stringify({
-            valueInputOption: "RAW",
-            data: [
-              { range: a1(config.tab, `A${existingRow}:${columnLetter(NOTES_COLUMN_INDEX - 1)}${existingRow}`), values: [beforeNotes] },
-              { range: a1(config.tab, `${columnLetter(NOTES_COLUMN_INDEX + 1)}${existingRow}:${LAST}${existingRow}`), values: [afterNotes] },
-            ],
-          }),
-        })
-      : // Below the last row of the table, hand-typed offline rows included.
-        await sheets(
-          `spreadsheets/${config.spreadsheetId}/values/${encodeURIComponent(a1(config.tab, `A1:${LAST}1`))}:append?valueInputOption=RAW&insertDataOption=OVERWRITE`,
-          { method: "POST", body: JSON.stringify({ values: [row.map((cell) => cell ?? "")] }) },
-        );
-    if (!written.ok) return { ok: false, error: `sheet: ${written.error}` };
-    return { ok: true, row: existingRow ?? undefined };
+    let apps: Array<Record<string, unknown>> = [app as Record<string, unknown>];
+    if (ready.refresh) {
+      const { data: all, error: listError } = await supabase
+        .from("applications")
+        .select("*")
+        .eq("service_slug", slug)
+        .order("created_at", { ascending: true })
+        .limit(2000);
+      if (listError) return { ok: false, error: listError.message };
+      apps = (all ?? []) as Array<Record<string, unknown>>;
+    }
+    return await writeRows(config, apps, applicationId);
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : "unknown" };
   }
 }
 
+/**
+ * Update each application's own row in place (never the Team Notes between)
+ * and add the ones the tab does not have yet below the last row.
+ */
+async function writeRows(
+  config: ServiceSheetConfig,
+  apps: Array<Record<string, unknown>>,
+  focusId: string,
+): Promise<{ ok: true; row?: number } | { ok: false; error: string }> {
+  const ids = await sheets(`spreadsheets/${config.spreadsheetId}/values/${encodeURIComponent(a1(config.tab, `${SYSTEM}:${SYSTEM}`))}`);
+  if (!ids.ok) return { ok: false, error: `sheet: ${ids.error}` };
+  const systemIds = (ids.body as { values?: string[][] })?.values ?? [];
+
+  const data: Array<{ range: string; values: unknown[][] }> = [];
+  const missing: unknown[][] = [];
+  let focusRow: number | undefined;
+  for (const item of apps) {
+    const id = String(item.id ?? "");
+    const row = serviceSheetRow(item);
+    const existingRow = findApplicationRow(systemIds, id);
+    if (!existingRow) {
+      missing.push(row.map((cell) => cell ?? ""));
+      continue;
+    }
+    if (id === focusId) focusRow = existingRow;
+    data.push(
+      { range: a1(config.tab, `A${existingRow}:${columnLetter(NOTES_COLUMN_INDEX - 1)}${existingRow}`), values: [row.slice(0, NOTES_COLUMN_INDEX)] },
+      { range: a1(config.tab, `${columnLetter(NOTES_COLUMN_INDEX + 1)}${existingRow}:${LAST}${existingRow}`), values: [row.slice(NOTES_COLUMN_INDEX + 1)] },
+    );
+  }
+
+  if (data.length) {
+    const updated = await sheets(`spreadsheets/${config.spreadsheetId}/values:batchUpdate`, {
+      method: "POST",
+      body: JSON.stringify({ valueInputOption: "RAW", data }),
+    });
+    if (!updated.ok) return { ok: false, error: `sheet: ${updated.error}` };
+  }
+  if (missing.length) {
+    // Below the last row of the table, hand-typed offline rows included.
+    const appended = await sheets(
+      `spreadsheets/${config.spreadsheetId}/values/${encodeURIComponent(a1(config.tab, `A1:${LAST}1`))}:append?valueInputOption=RAW&insertDataOption=OVERWRITE`,
+      { method: "POST", body: JSON.stringify({ values: missing }) },
+    );
+    if (!appended.ok) return { ok: false, error: `sheet: ${appended.error}` };
+  }
+  return { ok: true, row: focusRow };
+}
