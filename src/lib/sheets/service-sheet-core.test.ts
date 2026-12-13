@@ -1,12 +1,19 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  NOTES_COLUMN_INDEX,
   SERVICE_SHEET_HEADERS,
+  SYSTEM_ID_COLUMN_INDEX,
   applicationSourceLabel,
+  carryOverV1Rows,
+  columnLetter,
   findApplicationRow,
+  hasCurrentHeaders,
+  isV1Layout,
   parseSpreadsheetId,
   serviceSheetConfig,
   serviceSheetRow,
+  summaryRows,
 } from "@/lib/sheets/service-sheet-core";
 
 const SHEET_ID = "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcd";
@@ -44,7 +51,9 @@ describe("serviceSheetRow", () => {
     expect(row).toHaveLength(SERVICE_SHEET_HEADERS.length);
     const byHeader = Object.fromEntries(SERVICE_SHEET_HEADERS.map((h, i) => [h, row[i]]));
     expect(byHeader).toMatchObject({
-      "Application ID": app.id,
+      "Ref No": expect.stringMatching(/^[A-Z]+-261213-7A49$/),
+      "System ID": app.id,
+      "Team Notes": null,
       Source: "Online",
       Date: "13/12/2026",
       Naam: "Janab",
@@ -53,8 +62,8 @@ describe("serviceSheetRow", () => {
       "Gaon / Mohalla": "Orai",
       Pincode: "285123",
       City: "Atra Kalan BO",
-      State: "UTTAR PRADESH",
-      "Fee (₹)": "199",
+      State: "Uttar Pradesh",
+      Fee: 199,
       Payment: "Failed",
       Status: "Payment failed",
       "Work ID": "W-20261213-7A4923",
@@ -70,8 +79,49 @@ describe("serviceSheetRow", () => {
 
 describe("findApplicationRow", () => {
   it("finds only the system's own rows, never hand-typed ones", () => {
-    const columnA = [["Application ID"], ["app-1"], [""], ["Offline entry"], ["app-2"]];
-    expect(findApplicationRow(columnA, "app-2")).toBe(5);
-    expect(findApplicationRow(columnA, "app-3")).toBeNull();
+    const systemIds = [["System ID"], ["app-1"], [""], ["Offline entry"], ["app-2"]];
+    expect(findApplicationRow(systemIds, "app-2")).toBe(5);
+    expect(findApplicationRow(systemIds, "app-3")).toBeNull();
+  });
+});
+
+describe("layout", () => {
+  it("keeps the notes column for people and the key column last", () => {
+    expect(SERVICE_SHEET_HEADERS[NOTES_COLUMN_INDEX]).toBe("Team Notes");
+    expect(SYSTEM_ID_COLUMN_INDEX).toBe(SERVICE_SHEET_HEADERS.length - 1);
+    expect(columnLetter(0)).toBe("A");
+    expect(columnLetter(25)).toBe("Z");
+    expect(columnLetter(26)).toBe("AA");
+  });
+
+  it("tells the new layout from the old one", () => {
+    expect(hasCurrentHeaders(SERVICE_SHEET_HEADERS)).toBe(true);
+    expect(isV1Layout(["Application ID", "Source", "Date"])).toBe(true);
+    expect(hasCurrentHeaders(["Application ID", "Source"])).toBe(false);
+    expect(isV1Layout(SERVICE_SHEET_HEADERS)).toBe(false);
+  });
+
+  it("builds summary formulas against the tab", () => {
+    const rows = summaryRows("CM KAMAL Yojna");
+    expect(rows.length).toBeGreaterThan(5);
+    for (const [, formula] of rows) {
+      expect(formula.startsWith("=")).toBe(true);
+      expect(formula).toContain("'CM KAMAL Yojna'!");
+    }
+  });
+});
+
+describe("carryOverV1Rows", () => {
+  it("keeps hand-typed rows and drops the system's own", () => {
+    const v1 = [
+      ["Application ID", "Source", "Date", "Naam", "Mobile", "Mata ka naam", "Gaon / Mohalla", "Pincode", "City", "District", "State", "Fee (₹)"],
+      ["7a492369-4556-42af-b12e-7e62dd91feb4", "Online", "13/12/2026", "Janab"],
+      ["", "Offline (Office)", "13/12/2026", "Ramesh", "9000000000", "Sita", "", "", "", "", "", "199"],
+      [""],
+    ];
+    const rows = carryOverV1Rows(v1);
+    expect(rows).toHaveLength(1);
+    const byHeader = Object.fromEntries(SERVICE_SHEET_HEADERS.map((h, i) => [h, rows[0][i]]));
+    expect(byHeader).toMatchObject({ Naam: "Ramesh", Mobile: "9000000000", "Mata ka naam": "Sita", Fee: "199", "System ID": "" });
   });
 });

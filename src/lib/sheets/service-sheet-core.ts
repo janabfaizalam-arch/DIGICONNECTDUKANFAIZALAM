@@ -3,36 +3,85 @@
  *
  * Some services (CM KAMAL Yojana first) keep a sheet the team works from:
  * every application the system knows about, online or entered offline in
- * admin, lands there as one row keyed by its Application ID, and the team adds
- * paper-form entries by hand in the same tab. The system only ever writes rows
- * whose first cell is one of its own Application IDs, so hand-typed rows are
- * never touched.
+ * admin, lands there as one row, and the team adds paper-form entries by hand
+ * in the same tab.
+ *
+ * Each system row carries the application's database id in the hidden last
+ * column ("System ID"); that is the only key the system matches on. A row
+ * typed by hand has no System ID, so it is never matched and never rewritten.
+ * "Team Notes" is never written by the system either, on any row.
  *
  * Configured per service in `services.metadata`:
- *   google_sheet_id   the spreadsheet id (from its URL)
+ *   google_sheet_id   the spreadsheet id (or its URL)
  *   google_sheet_tab  the tab name, default "Applications"
  */
 
-export const SERVICE_SHEET_DEFAULT_TAB = "Applications";
+import { applicationReference } from "@/lib/applications/reference";
 
-export const SERVICE_SHEET_HEADERS = [
-  "Application ID",
-  "Source",
-  "Date",
-  "Naam",
-  "Mobile",
-  "Mata ka naam",
-  "Gaon / Mohalla",
-  "Pincode",
-  "City",
-  "District",
-  "State",
-  "Fee (₹)",
-  "Payment",
-  "Status",
-  "Work ID",
-  "Last updated",
-] as const;
+export const SERVICE_SHEET_DEFAULT_TAB = "Applications";
+export const SERVICE_SHEET_SUMMARY_TAB = "Summary";
+
+/** Bumped when the layout changes, so an older tab is rebuilt once. */
+export const SERVICE_SHEET_LAYOUT_VERSION = 2;
+
+export type SheetColumn = {
+  header: string;
+  /** Pixel width. */
+  width: number;
+  kind?: "text" | "money" | "date" | "phone" | "notes" | "system";
+  /** Dropdown choices offered when a row is typed by hand. */
+  choices?: string[];
+};
+
+export const SOURCE_CHOICES = ["Online", "Offline (Office)", "Offline (Agent)", "Offline (DC Partner)", "Offline (Camp)"];
+export const PAYMENT_CHOICES = ["Paid", "Pending", "Failed", "Refunded", "Cash"];
+export const STATUS_CHOICES = [
+  "Payment pending",
+  "Submitted",
+  "In progress",
+  "Documents required",
+  "Form jama",
+  "Completed",
+  "Rejected",
+  "Cancelled",
+  "Payment failed",
+];
+
+export const SERVICE_SHEET_COLUMNS: SheetColumn[] = [
+  { header: "Ref No", width: 150 },
+  { header: "Date", width: 92, kind: "date" },
+  { header: "Source", width: 140, choices: SOURCE_CHOICES },
+  { header: "Naam", width: 170 },
+  { header: "Mobile", width: 112, kind: "phone" },
+  { header: "Mata ka naam", width: 150 },
+  { header: "Gaon / Mohalla", width: 180 },
+  { header: "Pincode", width: 82, kind: "phone" },
+  { header: "City", width: 130 },
+  { header: "District", width: 120 },
+  { header: "State", width: 120 },
+  { header: "Fee", width: 72, kind: "money" },
+  { header: "Payment", width: 96, choices: PAYMENT_CHOICES },
+  { header: "Status", width: 150, choices: STATUS_CHOICES },
+  { header: "Work ID", width: 160 },
+  { header: "Last updated", width: 150 },
+  { header: "Team Notes", width: 260, kind: "notes" },
+  { header: "System ID", width: 120, kind: "system" },
+];
+
+export const SERVICE_SHEET_HEADERS = SERVICE_SHEET_COLUMNS.map((column) => column.header);
+export const NOTES_COLUMN_INDEX = SERVICE_SHEET_HEADERS.indexOf("Team Notes");
+export const SYSTEM_ID_COLUMN_INDEX = SERVICE_SHEET_HEADERS.indexOf("System ID");
+
+export function columnLetter(index: number): string {
+  let n = index + 1;
+  let out = "";
+  while (n > 0) {
+    const rem = (n - 1) % 26;
+    out = String.fromCharCode(65 + rem) + out;
+    n = Math.floor((n - 1) / 26);
+  }
+  return out;
+}
 
 export type ServiceSheetConfig = { spreadsheetId: string; tab: string };
 
@@ -90,10 +139,10 @@ const STATUS_LABELS: Record<string, string> = {
   payment_pending: "Payment pending",
   payment_failed: "Payment failed",
   submitted: "Submitted",
-  pending: "Pending",
+  pending: "Submitted",
   in_progress: "In progress",
   processing: "In progress",
-  under_review: "Under review",
+  under_review: "In progress",
   documents_required: "Documents required",
   completed: "Completed",
   rejected: "Rejected",
@@ -115,8 +164,16 @@ function answer(form: AnyRecord, ...labels: string[]): string {
   return "";
 }
 
-/** The sheet row for one application, in SERVICE_SHEET_HEADERS order. */
-export function serviceSheetRow(app: AnyRecord, now: Date = new Date()): string[] {
+function titleCase(value: string): string {
+  if (!value || value !== value.toUpperCase()) return value;
+  return value.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+/**
+ * The sheet row for one application, in SERVICE_SHEET_COLUMNS order.
+ * The Team Notes cell is `null`: the writer skips it, so notes survive.
+ */
+export function serviceSheetRow(app: AnyRecord, now: Date = new Date()): Array<string | number | null> {
   const form = record(app.form_data);
   const details = record(app.customer_details);
   const pick = (...keys: string[]) => {
@@ -131,29 +188,103 @@ export function serviceSheetRow(app: AnyRecord, now: Date = new Date()): string[
   const date = created
     ? new Date(created).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "2-digit", year: "numeric" })
     : "";
+  const fee = Number(app.total_amount ?? app.amount);
 
-  return [
-    text(app.id),
-    applicationSourceLabel(app),
+  const row: Array<string | number | null> = [
+    applicationReference({ id: text(app.id), service_name: text(app.service_name), created_at: created || null }),
     date,
+    applicationSourceLabel(app),
     pick("name", "full_name") || text(app.customer_name),
     pick("mobile") || text(app.customer_mobile),
     answer(form, "Mata ka naam", "mother_name", "mother name", "Mother's name"),
     pick("address", "full_address"),
     pick("pincode"),
-    pick("city"),
-    pick("district"),
-    pick("state"),
-    text(app.total_amount ?? app.amount),
+    titleCase(pick("city")),
+    titleCase(pick("district")),
+    titleCase(pick("state")),
+    Number.isFinite(fee) ? fee : "",
     humanize(text(app.payment_status), PAYMENT_LABELS),
     humanize(text(app.status), STATUS_LABELS),
     text(app.work_id),
-    now.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }),
+    now.toLocaleString("en-IN", {
+      timeZone: "Asia/Kolkata",
+      day: "2-digit",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+    }),
+    null,
+    text(app.id),
+  ];
+  return row;
+}
+
+/** 1-based sheet row whose System ID cell holds this application, or null. */
+export function findApplicationRow(systemIdColumn: string[][], applicationId: string): number | null {
+  const index = systemIdColumn.findIndex((row) => text(row?.[0]) === applicationId);
+  return index >= 0 ? index + 1 : null;
+}
+
+/** Does row 1 already carry this layout's headers? */
+export function hasCurrentHeaders(headerRow: unknown[]): boolean {
+  return SERVICE_SHEET_HEADERS.every((header, index) => text(headerRow[index]) === header);
+}
+
+/**
+ * The first layout (v1) keyed rows by the database id in column A. Its rows
+ * are all the system's own and are rebuilt, so the tab is cleared once.
+ */
+export function isV1Layout(headerRow: unknown[]): boolean {
+  return text(headerRow[0]) === "Application ID" && text(headerRow[1]) === "Source";
+}
+
+/** Formulas for the Summary tab, reading the applications tab. */
+export function summaryRows(tab: string): Array<[string, string]> {
+  const t = `'${tab.replace(/'/g, "''")}'`;
+  const col = (header: string) => {
+    const letter = columnLetter(SERVICE_SHEET_HEADERS.indexOf(header));
+    return `${t}!${letter}2:${letter}`;
+  };
+  const source = col("Source");
+  const payment = col("Payment");
+  const status = col("Status");
+  const fee = col("Fee");
+  const naam = col("Naam");
+  const date = col("Date");
+  return [
+    ["Kul aavedan", `=COUNTA(${naam})`],
+    ["Online", `=COUNTIF(${source},"Online")`],
+    ["Offline", `=COUNTIF(${source},"Offline*")`],
+    ["Aaj ke aavedan", `=COUNTIF(${date},TEXT(TODAY(),"dd/mm/yyyy"))`],
+    ["Paid", `=COUNTIF(${payment},"Paid")+COUNTIF(${payment},"Cash")`],
+    ["Payment pending", `=COUNTIF(${payment},"Pending")`],
+    ["Payment failed", `=COUNTIF(${payment},"Failed")`],
+    ["Completed", `=COUNTIF(${status},"Completed")`],
+    ["Form jama", `=COUNTIF(${status},"Form jama")`],
+    ["Kul fees (Paid)", `=SUMIF(${payment},"Paid",${fee})+SUMIF(${payment},"Cash",${fee})`],
   ];
 }
 
-/** 1-based sheet row holding this Application ID in column A, or null. */
-export function findApplicationRow(columnA: string[][], applicationId: string): number | null {
-  const index = columnA.findIndex((row) => text(row?.[0]) === applicationId);
-  return index >= 0 ? index + 1 : null;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Rows of an old (v1) tab that a person typed by hand, moved under the new
+ * headings. The system's own v1 rows (an application uuid in column A) are
+ * left out: the backfill writes those again.
+ */
+export function carryOverV1Rows(v1Rows: unknown[][]): Array<Array<string>> {
+  const v1Headers = (v1Rows[0] ?? []).map((cell) => String(cell ?? "").trim());
+  const rename: Record<string, string> = { "Fee (₹)": "Fee", "Application ID": "Team Notes" };
+  return v1Rows
+    .slice(1)
+    .filter((row) => row.some((cell) => String(cell ?? "").trim()) && !UUID.test(String(row[0] ?? "").trim()))
+    .map((row) => {
+      const out = SERVICE_SHEET_HEADERS.map(() => "");
+      v1Headers.forEach((header, index) => {
+        const target = SERVICE_SHEET_HEADERS.indexOf(rename[header] ?? header);
+        const value = String(row[index] ?? "").trim();
+        if (target >= 0 && target !== SYSTEM_ID_COLUMN_INDEX && value) out[target] = value;
+      });
+      return out;
+    });
 }
