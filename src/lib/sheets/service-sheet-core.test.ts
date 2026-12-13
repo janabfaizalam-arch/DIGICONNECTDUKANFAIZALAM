@@ -8,7 +8,11 @@ import {
   carryOverV1Rows,
   columnLetter,
   findApplicationRow,
+  carryOverRows,
   hasCurrentHeaders,
+  isOwnLayout,
+  sheetPaymentToDb,
+  sheetStatusToDb,
   isV1Layout,
   parseSpreadsheetId,
   serviceSheetConfig,
@@ -54,6 +58,7 @@ describe("serviceSheetRow", () => {
       "Ref No": expect.stringMatching(/^[A-Z]+-261213-7A49$/),
       "System ID": app.id,
       "Team Notes": null,
+      Sync: "Failed|Payment failed",
       Source: "Online",
       Date: "13/12/2026",
       Naam: "Janab",
@@ -88,7 +93,9 @@ describe("findApplicationRow", () => {
 describe("layout", () => {
   it("keeps the notes column for people and the key column last", () => {
     expect(SERVICE_SHEET_HEADERS[NOTES_COLUMN_INDEX]).toBe("Team Notes");
-    expect(SYSTEM_ID_COLUMN_INDEX).toBe(SERVICE_SHEET_HEADERS.length - 1);
+    expect(SYSTEM_ID_COLUMN_INDEX).toBe(SERVICE_SHEET_HEADERS.length - 2);
+    expect(SERVICE_SHEET_HEADERS.at(-1)).toBe("Sync");
+    expect(SERVICE_SHEET_HEADERS.indexOf("Pincode")).toBe(SERVICE_SHEET_HEADERS.indexOf("Mobile") + 1);
     expect(columnLetter(0)).toBe("A");
     expect(columnLetter(25)).toBe("Z");
     expect(columnLetter(26)).toBe("AA");
@@ -97,6 +104,8 @@ describe("layout", () => {
   it("tells the new layout from the old one", () => {
     expect(hasCurrentHeaders(SERVICE_SHEET_HEADERS)).toBe(true);
     expect(isV1Layout(["Application ID", "Source", "Date"])).toBe(true);
+    expect(isOwnLayout(["Ref No", "Date"])).toBe(true);
+    expect(isOwnLayout(["Name", "Phone"])).toBe(false);
     expect(hasCurrentHeaders(["Application ID", "Source"])).toBe(false);
     expect(isV1Layout(SERVICE_SHEET_HEADERS)).toBe(false);
   });
@@ -123,5 +132,30 @@ describe("carryOverV1Rows", () => {
     expect(rows).toHaveLength(1);
     const byHeader = Object.fromEntries(SERVICE_SHEET_HEADERS.map((h, i) => [h, rows[0][i]]));
     expect(byHeader).toMatchObject({ Naam: "Ramesh", Mobile: "9000000000", "Mata ka naam": "Sita", Fee: "199", "System ID": "" });
+  });
+});
+
+describe("carryOverRows", () => {
+  it("keeps Team Notes of system rows by id and moves hand rows", () => {
+    const old = [
+      ["Ref No", "Naam", "Mobile", "Team Notes", "System ID"],
+      ["CKY-1", "Janab", "7007595931", "call back", "7a492369-4556-42af-b12e-7e62dd91feb4"],
+      ["", "Rani Sahu", "7881107281", "", ""],
+    ];
+    const { handRows, notesById } = carryOverRows(old);
+    expect(notesById.get("7a492369-4556-42af-b12e-7e62dd91feb4")).toBe("call back");
+    expect(handRows).toHaveLength(1);
+    expect(handRows[0][SERVICE_SHEET_HEADERS.indexOf("Naam")]).toBe("Rani Sahu");
+  });
+});
+
+describe("sheet choices back to the system", () => {
+  it("maps Status and Payment picked in the sheet", () => {
+    expect(sheetStatusToDb("Form jama")).toBe("submitted_to_department");
+    expect(sheetStatusToDb("Documents required")).toBe("documents_required");
+    expect(sheetStatusToDb("whatever")).toBeNull();
+    expect(sheetPaymentToDb("Cash")).toEqual({ status: "paid", cash: true });
+    expect(sheetPaymentToDb("Unpaid")).toEqual({ status: "pending", cash: false });
+    expect(sheetPaymentToDb("")).toBeNull();
   });
 });

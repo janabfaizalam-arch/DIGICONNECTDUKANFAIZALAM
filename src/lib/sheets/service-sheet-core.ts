@@ -24,7 +24,7 @@ export const SERVICE_SHEET_SUMMARY_TAB = "Summary";
 /** Bumped when the layout changes, so an older tab is rebuilt once. */
 export const SERVICE_SHEET_LAYOUT_VERSION = 2;
 /** Bump to re-apply the look (and refresh every system row) on the next sync. */
-export const SERVICE_SHEET_DESIGN_VERSION = "3";
+export const SERVICE_SHEET_DESIGN_VERSION = "4";
 export const SERVICE_SHEET_DESIGN_KEY = "dc_service_sheet_design";
 
 export type SheetColumn = {
@@ -37,17 +37,16 @@ export type SheetColumn = {
 };
 
 export const SOURCE_CHOICES = ["Online", "Online (DC Partner)", "Offline (Office)", "Offline (Agent)", "Offline (Camp)"];
-export const PAYMENT_CHOICES = ["Paid", "Pending", "Failed", "Refunded", "Cash"];
+export const PAYMENT_CHOICES = ["Unpaid", "Paid", "Cash", "Failed"];
 export const STATUS_CHOICES = [
   "Payment pending",
   "Submitted",
-  "In progress",
   "Documents required",
+  "In progress",
   "Form jama",
+  "Objection",
   "Completed",
-  "Rejected",
   "Cancelled",
-  "Payment failed",
 ];
 
 export const SERVICE_SHEET_COLUMNS: SheetColumn[] = [
@@ -56,12 +55,12 @@ export const SERVICE_SHEET_COLUMNS: SheetColumn[] = [
   { header: "Source", width: 140, choices: SOURCE_CHOICES },
   { header: "Naam", width: 170 },
   { header: "Mobile", width: 112, kind: "phone" },
-  { header: "Mata ka naam", width: 150 },
-  { header: "Gaon / Mohalla", width: 180 },
   { header: "Pincode", width: 82, kind: "phone" },
   { header: "City", width: 130 },
   { header: "District", width: 120 },
   { header: "State", width: 120 },
+  { header: "Mata ka naam", width: 150 },
+  { header: "Gaon / Mohalla", width: 180 },
   { header: "Fee", width: 72, kind: "money" },
   { header: "Payment", width: 96, choices: PAYMENT_CHOICES },
   { header: "Status", width: 150, choices: STATUS_CHOICES },
@@ -69,11 +68,16 @@ export const SERVICE_SHEET_COLUMNS: SheetColumn[] = [
   { header: "Last updated", width: 150 },
   { header: "Team Notes", width: 260, kind: "notes" },
   { header: "System ID", width: 120, kind: "system" },
+  // What the system last wrote in Payment|Status, so a person's change is
+  // told apart from a change made in the admin panel.
+  { header: "Sync", width: 120, kind: "system" },
 ];
 
 export const SERVICE_SHEET_HEADERS = SERVICE_SHEET_COLUMNS.map((column) => column.header);
 export const NOTES_COLUMN_INDEX = SERVICE_SHEET_HEADERS.indexOf("Team Notes");
 export const SYSTEM_ID_COLUMN_INDEX = SERVICE_SHEET_HEADERS.indexOf("System ID");
+export const SYNC_COLUMN_INDEX = SERVICE_SHEET_HEADERS.indexOf("Sync");
+export const sheetColumn = (header: string) => SERVICE_SHEET_HEADERS.indexOf(header);
 
 export function columnLetter(index: number): string {
   let n = index + 1;
@@ -133,8 +137,11 @@ const PAYMENT_LABELS: Record<string, string> = {
   captured: "Paid",
   success: "Paid",
   verified: "Paid",
-  pending: "Pending",
-  created: "Pending",
+  pending: "Unpaid",
+  unpaid: "Unpaid",
+  created: "Unpaid",
+  submitted: "Unpaid",
+  rejected: "Failed",
   failed: "Failed",
   refunded: "Refunded",
 };
@@ -148,10 +155,52 @@ const STATUS_LABELS: Record<string, string> = {
   processing: "In progress",
   under_review: "In progress",
   documents_required: "Documents required",
+  document_pending: "Documents required",
+  documents_pending: "Documents required",
+  payment_success: "Submitted",
+  submitted_to_department: "Form jama",
+  under_government_review: "Form jama",
+  objection: "Objection",
   completed: "Completed",
+  delivered: "Completed",
   rejected: "Rejected",
   cancelled: "Cancelled",
 };
+
+export function paymentLabel(app: AnyRecord): string {
+  const label = humanize(text(app.payment_status), PAYMENT_LABELS);
+  if (label === "Paid" && text(record(app.metadata).payment_method).toLowerCase() === "cash") return "Cash";
+  return label;
+}
+
+export function statusLabel(app: AnyRecord): string {
+  return humanize(text(app.status), STATUS_LABELS);
+}
+
+/** A Status the team picked in the sheet, as the application status it means. */
+export function sheetStatusToDb(label: string): string | null {
+  const map: Record<string, string> = {
+    "payment pending": "payment_pending",
+    submitted: "submitted",
+    "documents required": "documents_required",
+    "in progress": "in_progress",
+    "form jama": "submitted_to_department",
+    objection: "objection",
+    completed: "completed",
+    cancelled: "cancelled",
+  };
+  return map[label.trim().toLowerCase()] ?? null;
+}
+
+/** A Payment the team picked in the sheet. */
+export function sheetPaymentToDb(label: string): { status: string; cash: boolean } | null {
+  const key = label.trim().toLowerCase();
+  if (key === "paid") return { status: "paid", cash: false };
+  if (key === "cash") return { status: "paid", cash: true };
+  if (key === "unpaid" || key === "pending") return { status: "pending", cash: false };
+  if (key === "failed") return { status: "failed", cash: false };
+  return null;
+}
 
 function humanize(value: string, labels: Record<string, string>): string {
   const key = value.toLowerCase();
@@ -200,15 +249,15 @@ export function serviceSheetRow(app: AnyRecord, now: Date = new Date()): Array<s
     applicationSourceLabel(app),
     pick("name", "full_name") || text(app.customer_name),
     pick("mobile") || text(app.customer_mobile),
-    answer(form, "Mata ka naam", "mother_name", "mother name", "Mother's name"),
-    pick("address", "full_address"),
     pick("pincode"),
     titleCase(pick("city")),
     titleCase(pick("district")),
     titleCase(pick("state")),
+    answer(form, "Mata ka naam", "mother_name", "mother name", "Mother's name"),
+    pick("address", "full_address"),
     Number.isFinite(fee) ? fee : "",
-    humanize(text(app.payment_status), PAYMENT_LABELS),
-    humanize(text(app.status), STATUS_LABELS),
+    paymentLabel(app),
+    statusLabel(app),
     text(app.work_id),
     now.toLocaleString("en-IN", {
       timeZone: "Asia/Kolkata",
@@ -219,6 +268,7 @@ export function serviceSheetRow(app: AnyRecord, now: Date = new Date()): Array<s
     }),
     null,
     text(app.id),
+    `${paymentLabel(app)}|${statusLabel(app)}`,
   ];
   return row;
 }
@@ -234,10 +284,13 @@ export function hasCurrentHeaders(headerRow: unknown[]): boolean {
   return SERVICE_SHEET_HEADERS.every((header, index) => text(headerRow[index]) === header);
 }
 
-/**
- * The first layout (v1) keyed rows by the database id in column A. Its rows
- * are all the system's own and are rebuilt, so the tab is cleared once.
- */
+/** Row 1 of a layout this system wrote earlier (any version). */
+export function isOwnLayout(headerRow: unknown[]): boolean {
+  const first = text(headerRow[0]);
+  return first === "Application ID" || first === "Ref No";
+}
+
+/** @deprecated kept for callers of the first layout check. */
 export function isV1Layout(headerRow: unknown[]): boolean {
   return text(headerRow[0]) === "Application ID" && text(headerRow[1]) === "Source";
 }
@@ -262,7 +315,7 @@ export function summaryRows(tab: string): Array<[string, string]> {
     ["Offline", `=COUNTIF(${source},"Offline*")`],
     ["Aaj ke aavedan", `=COUNTIF(${date},TEXT(TODAY(),"dd/mm/yyyy"))`],
     ["Paid", `=COUNTIF(${payment},"Paid")+COUNTIF(${payment},"Cash")`],
-    ["Payment pending", `=COUNTIF(${payment},"Pending")`],
+    ["Unpaid", `=COUNTIF(${payment},"Unpaid")`],
     ["Payment failed", `=COUNTIF(${payment},"Failed")`],
     ["Completed", `=COUNTIF(${status},"Completed")`],
     ["Form jama", `=COUNTIF(${status},"Form jama")`],
@@ -273,23 +326,37 @@ export function summaryRows(tab: string): Array<[string, string]> {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * Rows of an old (v1) tab that a person typed by hand, moved under the new
- * headings. The system's own v1 rows (an application uuid in column A) are
- * left out: the backfill writes those again.
+ * An older tab of ours, read under the new headings. The system's own rows
+ * (an application uuid as key) are rewritten from the database, so only their
+ * Team Notes are kept; rows a person typed are moved over as they are.
  */
-export function carryOverV1Rows(v1Rows: unknown[][]): Array<Array<string>> {
-  const v1Headers = (v1Rows[0] ?? []).map((cell) => String(cell ?? "").trim());
+export function carryOverRows(oldRows: unknown[][]): { handRows: string[][]; notesById: Map<string, string> } {
+  const oldHeaders = (oldRows[0] ?? []).map((cell) => String(cell ?? "").trim());
   const rename: Record<string, string> = { "Fee (₹)": "Fee", "Application ID": "Team Notes" };
-  return v1Rows
-    .slice(1)
-    .filter((row) => row.some((cell) => String(cell ?? "").trim()) && !UUID.test(String(row[0] ?? "").trim()))
-    .map((row) => {
-      const out = SERVICE_SHEET_HEADERS.map(() => "");
-      v1Headers.forEach((header, index) => {
-        const target = SERVICE_SHEET_HEADERS.indexOf(rename[header] ?? header);
-        const value = String(row[index] ?? "").trim();
-        if (target >= 0 && target !== SYSTEM_ID_COLUMN_INDEX && value) out[target] = value;
-      });
-      return out;
+  const keyIndex = [oldHeaders.indexOf("System ID"), oldHeaders.indexOf("Application ID")].filter((i) => i >= 0);
+  const notesIndex = oldHeaders.indexOf("Team Notes");
+  const notesById = new Map<string, string>();
+  const handRows: string[][] = [];
+  for (const row of oldRows.slice(1)) {
+    if (!row.some((cell) => String(cell ?? "").trim())) continue;
+    const id = keyIndex.map((i) => String(row[i] ?? "").trim()).find((value) => UUID.test(value));
+    if (id) {
+      const notes = notesIndex >= 0 ? String(row[notesIndex] ?? "").trim() : "";
+      if (notes) notesById.set(id, notes);
+      continue;
+    }
+    const out = SERVICE_SHEET_HEADERS.map(() => "");
+    oldHeaders.forEach((header, index) => {
+      const target = SERVICE_SHEET_HEADERS.indexOf(rename[header] ?? header);
+      const value = String(row[index] ?? "").trim();
+      if (target >= 0 && target !== SYSTEM_ID_COLUMN_INDEX && target !== SYNC_COLUMN_INDEX && value) out[target] = value;
     });
+    handRows.push(out);
+  }
+  return { handRows, notesById };
+}
+
+/** @deprecated use carryOverRows. */
+export function carryOverV1Rows(v1Rows: unknown[][]): Array<Array<string>> {
+  return carryOverRows(v1Rows).handRows;
 }

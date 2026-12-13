@@ -3,7 +3,7 @@ import "server-only";
 import { getGoogleAccessToken } from "@/lib/google";
 import {
   NOTES_COLUMN_INDEX,
-  carryOverV1Rows,
+  carryOverRows,
   SERVICE_SHEET_COLUMNS,
   SERVICE_SHEET_DESIGN_KEY,
   SERVICE_SHEET_DESIGN_VERSION,
@@ -13,7 +13,7 @@ import {
   columnLetter,
   findApplicationRow,
   hasCurrentHeaders,
-  isV1Layout,
+  isOwnLayout,
   serviceSheetConfig,
   serviceSheetRow,
   summaryRows,
@@ -34,7 +34,7 @@ import { getSupabaseAdmin } from "@/lib/supabase/admin";
 
 type SheetsResult = { ok: true; body: unknown } | { ok: false; status: number; error: string };
 
-async function sheets(path: string, init?: RequestInit): Promise<SheetsResult> {
+export async function sheets(path: string, init?: RequestInit): Promise<SheetsResult> {
   const token = await getGoogleAccessToken();
   if (!token.ok) return { ok: false, status: 0, error: token.error };
   const response = await fetch(`https://sheets.googleapis.com/v4/${path}`, {
@@ -55,7 +55,7 @@ async function sheets(path: string, init?: RequestInit): Promise<SheetsResult> {
   return { ok: true, body };
 }
 
-function a1(tab: string, range: string): string {
+export function a1(tab: string, range: string): string {
   return `'${tab.replace(/'/g, "''")}'!${range}`;
 }
 
@@ -86,15 +86,13 @@ const AMBER: Tone = { bg: "#FEF3C7", fg: "#92400E" };
 const RED: Tone = { bg: "#FEE2E2", fg: "#991B1B" };
 const BLUE: Tone = { bg: "#DBEAFE", fg: "#1E40AF" };
 const VIOLET: Tone = { bg: "#F3E8FF", fg: "#6B21A8" };
-const INDIGO: Tone = { bg: "#E0E7FF", fg: "#3730A3" };
 
 const TONES: Record<string, Array<[string, Tone]>> = {
   Payment: [
     ["Paid", GREEN],
     ["Cash", GREEN],
-    ["Pending", AMBER],
+    ["Unpaid", AMBER],
     ["Failed", RED],
-    ["Refunded", INDIGO],
   ],
   Status: [
     ["Completed", GREEN],
@@ -103,6 +101,7 @@ const TONES: Record<string, Array<[string, Tone]>> = {
     ["Submitted", BLUE],
     ["Documents required", AMBER],
     ["Payment pending", AMBER],
+    ["Objection", RED],
     ["Payment failed", RED],
     ["Rejected", RED],
     ["Cancelled", RED],
@@ -450,12 +449,12 @@ async function batchUpdate(spreadsheetId: string, requests: unknown[]): Promise<
   return sheets(`spreadsheets/${spreadsheetId}:batchUpdate`, { method: "POST", body: JSON.stringify({ requests }) });
 }
 
-async function ensureLayout(
+export async function ensureLayout(
   config: ServiceSheetConfig,
-): Promise<{ ok: true; rebuilt: boolean; refresh: boolean; carried: string[][] } | { ok: false; error: string }> {
+): Promise<{ ok: true; rebuilt: boolean; refresh: boolean; carried: string[][]; notesById: Map<string, string> } | { ok: false; error: string }> {
   const key = `${config.spreadsheetId}:${config.tab}`;
   const checked = readyTabs.get(key);
-  if (checked && Date.now() - checked < READY_TTL_MS) return { ok: true, rebuilt: false, refresh: false, carried: [] };
+  if (checked && Date.now() - checked < READY_TTL_MS) return { ok: true, rebuilt: false, refresh: false, carried: [], notesById: new Map() };
 
   let meta = await readMeta(config.spreadsheetId);
   if (!meta.ok) return meta;
@@ -474,15 +473,18 @@ async function ensureLayout(
 
   let rebuilt = false;
   let carried: string[][] = [];
+  let notesById = new Map<string, string>();
   if (!hasCurrentHeaders(headerRow)) {
     rebuilt = true;
     const empty = headerRow.every((cell) => !String(cell ?? "").trim());
-    if (isV1Layout(headerRow)) {
-      // The system's own v1 rows are rewritten by the backfill; rows typed by
-      // hand are kept and moved under the new headings.
-      const old = await sheets(`spreadsheets/${config.spreadsheetId}/values/${encodeURIComponent(a1(config.tab, "A1:P"))}`);
+    if (isOwnLayout(headerRow)) {
+      // An older layout of ours: the system's rows are rewritten by the
+      // backfill (keeping their Team Notes); rows typed by hand move over.
+      const old = await sheets(`spreadsheets/${config.spreadsheetId}/values/${encodeURIComponent(a1(config.tab, "A1:Z"))}`);
       if (!old.ok) return { ok: false, error: old.error };
-      carried = carryOverV1Rows((old.body as { values?: unknown[][] })?.values ?? []);
+      const moved = carryOverRows((old.body as { values?: unknown[][] })?.values ?? []);
+      carried = moved.handRows;
+      notesById = moved.notesById;
       const cleared = await sheets(
         `spreadsheets/${config.spreadsheetId}/values/${encodeURIComponent(a1(config.tab, "A1:Z"))}:clear`,
         { method: "POST", body: "{}" },
@@ -516,7 +518,7 @@ async function ensureLayout(
   }
 
   readyTabs.set(key, Date.now());
-  return { ok: true, rebuilt, refresh, carried };
+  return { ok: true, rebuilt, refresh, carried, notesById };
 }
 
 /** A small dashboard next to the data: counts and fees, live formulas. */
@@ -574,42 +576,12 @@ export async function syncApplicationToServiceSheet(
     const config = serviceSheetConfig(service?.metadata);
     if (!config) return { ok: true, skipped: true };
 
-    const ready = await ensureLayout(config);
+    const ready = await prepareServiceSheet(config, slug);
     if (!ready.ok) return { ok: false, error: `sheet: ${ready.error}` };
+    // Every row was just written (new layout or new look): nothing more to do.
+    if (ready.filled) return { ok: true };
 
-    // A tab laid out just now starts empty: fill it with every application of
-    // this service, oldest first, in one write.
-    if (ready.rebuilt) {
-      const { data: all, error: listError } = await supabase
-        .from("applications")
-        .select("*")
-        .eq("service_slug", slug)
-        .order("created_at", { ascending: true })
-        .limit(2000);
-      if (listError) return { ok: false, error: listError.message };
-      const rows: Array<Array<string | number>> = [
-        ...(all ?? []).map((item) => serviceSheetRow(item as Record<string, unknown>).map((cell) => cell ?? "")),
-        ...ready.carried,
-      ];
-      if (!rows.length) return { ok: true };
-      const filled = await sheets(
-        `spreadsheets/${config.spreadsheetId}/values/${encodeURIComponent(a1(config.tab, `A2:${LAST}${rows.length + 1}`))}?valueInputOption=RAW`,
-        { method: "PUT", body: JSON.stringify({ values: rows }) },
-      );
-      return filled.ok ? { ok: true } : { ok: false, error: `sheet: ${filled.error}` };
-    }
-
-    let apps: Array<Record<string, unknown>> = [app as Record<string, unknown>];
-    if (ready.refresh) {
-      const { data: all, error: listError } = await supabase
-        .from("applications")
-        .select("*")
-        .eq("service_slug", slug)
-        .order("created_at", { ascending: true })
-        .limit(2000);
-      if (listError) return { ok: false, error: listError.message };
-      apps = (all ?? []) as Array<Record<string, unknown>>;
-    }
+    const apps: Array<Record<string, unknown>> = [app as Record<string, unknown>];
     return await writeRows(config, apps, applicationId);
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : "unknown" };
@@ -620,7 +592,7 @@ export async function syncApplicationToServiceSheet(
  * Update each application's own row in place (never the Team Notes between)
  * and add the ones the tab does not have yet below the last row.
  */
-async function writeRows(
+export async function writeRows(
   config: ServiceSheetConfig,
   apps: Array<Record<string, unknown>>,
   focusId: string,
@@ -663,4 +635,50 @@ async function writeRows(
     if (!appended.ok) return { ok: false, error: `sheet: ${appended.error}` };
   }
   return { ok: true, row: focusRow };
+}
+
+/**
+ * Lay the tab out if needed; when its layout or look was just (re)built,
+ * write every application of the service back into it, Team Notes and rows
+ * typed by hand kept. `filled` says the rows are already up to date.
+ */
+export async function prepareServiceSheet(
+  config: ServiceSheetConfig,
+  slug: string,
+): Promise<{ ok: true; filled: boolean } | { ok: false; error: string }> {
+  const ready = await ensureLayout(config);
+  if (!ready.ok) return ready;
+  if (!ready.rebuilt && !ready.refresh) return { ok: true, filled: false };
+
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return { ok: false, error: "Supabase admin unavailable" };
+  const { data: all, error: listError } = await supabase
+    .from("applications")
+    .select("*")
+    .eq("service_slug", slug)
+    .order("created_at", { ascending: true })
+    .limit(2000);
+  if (listError) return { ok: false, error: listError.message };
+  const apps = (all ?? []) as Array<Record<string, unknown>>;
+
+  if (ready.refresh) {
+    const written = await writeRows(config, apps, "");
+    return written.ok ? { ok: true, filled: true } : written;
+  }
+
+  // A tab laid out just now starts empty: one write, oldest first.
+  const rows: Array<Array<string | number>> = [
+    ...apps.map((item) => {
+      const row = serviceSheetRow(item).map((cell) => cell ?? "");
+      row[NOTES_COLUMN_INDEX] = ready.notesById.get(String(item.id ?? "")) ?? "";
+      return row;
+    }),
+    ...ready.carried,
+  ];
+  if (!rows.length) return { ok: true, filled: true };
+  const filled = await sheets(
+    `spreadsheets/${config.spreadsheetId}/values/${encodeURIComponent(a1(config.tab, `A2:${LAST}${rows.length + 1}`))}?valueInputOption=RAW`,
+    { method: "PUT", body: JSON.stringify({ values: rows }) },
+  );
+  return filled.ok ? { ok: true, filled: true } : { ok: false, error: filled.error };
 }
