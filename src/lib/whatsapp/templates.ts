@@ -63,54 +63,54 @@ export function buildApplicationTemplateParams(
   let detail: string;
   switch (eventType) {
     case "application_submitted":
-      detail = truncate(ctx.notes || `Status: ${clean(ctx.status, "submitted")}`);
+      detail = truncate(ctx.notes || "Aapka form mil gaya hai. Hum jaldi kaam shuru karenge");
       break;
     case "payment_pending":
     case "payment_reminder":
       detail = truncate(
-        [amount ? `Amount due: ${amount}` : null, ctx.notes || "Please complete payment to continue."]
+        [amount ? `${amount} ka payment baaki hai` : null, ctx.notes || "Payment hote hi aapka kaam shuru ho jayega"]
           .filter(Boolean)
-          .join(" · "),
+          .join(". "),
       );
       break;
     case "payment_success":
       detail = truncate(
-        [amount ? `Amount paid: ${amount}` : null, ctx.notes || "Payment received. Processing started."]
+        [amount ? `${amount} ka payment mil gaya hai` : null, ctx.notes || "Aapka kaam shuru ho gaya hai"]
           .filter(Boolean)
-          .join(" · "),
+          .join(". "),
       );
       break;
     case "documents_required":
       detail = truncate(
         ctx.requiredDocuments ||
           ctx.notes ||
-          "Additional documents are required. Please check DigiConnect Dukan.",
+          "Kuch documents aur chahiye. Kripya isi number par bhej dijiye",
       );
       break;
     case "documents_received":
-      detail = truncate(ctx.notes || "Documents received. We are reviewing your application.");
+      detail = truncate(ctx.notes || "Aapke documents mil gaye hain. Hum check kar rahe hain");
       break;
     case "under_review":
-      detail = truncate(ctx.notes || `Status: ${clean(ctx.status, "under review")}`);
+      detail = truncate(ctx.notes || "Aapka form check ho raha hai");
       break;
     case "processing_started":
-      detail = truncate(ctx.progressMessage || ctx.notes || "Processing has started on your application.");
+      detail = truncate(ctx.progressMessage || ctx.notes || "Aapka kaam shuru ho gaya hai");
       break;
     case "progress_update":
       detail = truncate(
-        ctx.progressMessage || ctx.notes || "Your application progress was updated. Please check DigiConnect Dukan.",
+        ctx.progressMessage || ctx.notes || "Aapke kaam mein aage badhat hui hai",
       );
       break;
     case "objection":
       detail = truncate(
-        ctx.objectionMessage || ctx.notes || "Action needed on your application. Please respond soon.",
+        ctx.objectionMessage || ctx.notes || "Form mein kuch kami hai. Kripya jaldi sampark kijiye",
       );
       break;
     case "objection_resolved":
-      detail = truncate(ctx.notes || "Objection resolved. Processing continues.");
+      detail = truncate(ctx.notes || "Kami door ho gayi hai. Kaam aage badh raha hai");
       break;
     case "completed":
-      detail = truncate(ctx.notes || "Your application is completed.");
+      detail = truncate(ctx.notes || "Aapka kaam pura ho gaya hai");
       break;
     case "final_document":
       detail = truncate(

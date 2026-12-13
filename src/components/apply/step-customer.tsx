@@ -32,6 +32,7 @@ export function StepCustomer({ flow }: { flow: Flow }) {
     extraFields,
     extraValues,
     setExtraValue,
+    simpleForm,
   } = flow;
 
   const set = (key: keyof typeof customer) => (value: string) =>
@@ -118,13 +119,13 @@ export function StepCustomer({ flow }: { flow: Flow }) {
             </Field>
           </div>
 
-          <Field label="Address" required error={validationErrors.address} hint="House or building, street, area.">
+          <Field label={simpleForm ? "Gaon / mohalla" : "Address"} required={!simpleForm} error={validationErrors.address} hint={simpleForm ? "Optional — gaon ya mohalla ka naam, agar batana chahein." : "House or building, street, area."}>
             <TextArea
               value={customer.address}
               onChange={(event) => set("address")(event.target.value)}
               invalid={!!validationErrors.address}
               autoComplete="street-address"
-              placeholder="Where you live"
+              placeholder={simpleForm ? "Gaon / mohalla (optional)" : "Where you live"}
             />
           </Field>
         </div>

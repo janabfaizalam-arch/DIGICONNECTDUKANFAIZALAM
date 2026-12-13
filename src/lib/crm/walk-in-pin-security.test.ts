@@ -23,6 +23,23 @@ describe("Walk-in PIN security surfaces", () => {
     }
   });
 
+  it("derives an Auth password the password policy accepts (upper, lower, digit, symbol)", () => {
+    const previous = process.env.AUTH_HMAC_SECRET;
+    try {
+      process.env.AUTH_HMAC_SECRET = "x".repeat(40);
+      const password = derivePinPassword("9876543210", "482913");
+      expect(password).toMatch(/[A-Z]/);
+      expect(password).toMatch(/[a-z]/);
+      expect(password).toMatch(/\d/);
+      expect(password).toMatch(/[^A-Za-z0-9]/);
+      expect(password).toBe(derivePinPassword("9876543210", "482913"));
+      expect(password.length).toBeLessThanOrEqual(72);
+    } finally {
+      if (previous === undefined) delete process.env.AUTH_HMAC_SECRET;
+      else process.env.AUTH_HMAC_SECRET = previous;
+    }
+  });
+
   it("does not log or persist temporary PIN in walk-in create / application modules", () => {
     const walkIn = readSrc("src/lib/crm/walk-in.ts");
     const walkInApp = readSrc("src/lib/crm/walk-in-application.ts");

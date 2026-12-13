@@ -100,7 +100,13 @@ class Query implements PromiseLike<{ data: unknown; error: unknown; count?: numb
     return this;
   }
   not(column: string, operator: string, value: unknown) {
-    if (operator !== "eq") throw new Error("fake not() supports eq only");
+    if (operator === "in") {
+      // PostgREST list syntax: "(a,b,c)"
+      const list = String(value).replace(/^\(|\)$/g, "").split(",").map((v) => v.trim());
+      this.filters.push((row) => !list.includes(String(row[column])));
+      return this;
+    }
+    if (operator !== "eq") throw new Error("fake not() supports eq and in only");
     this.filters.push((row) => row[column] !== value);
     return this;
   }

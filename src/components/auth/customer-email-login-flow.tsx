@@ -16,7 +16,14 @@ const CALLBACK_ERRORS: Record<string, string> = {
   unavailable: "Sign-in is unavailable right now. Please try again shortly.",
 };
 
-export function CustomerEmailLoginFlow({ initialError }: { initialError?: string }) {
+export function CustomerEmailLoginFlow({
+  initialError,
+  redirectTo,
+}: {
+  initialError?: string;
+  /** Where to go after signing in — a same-site path, already checked by the page. */
+  redirectTo?: string;
+}) {
   const { error: toastError } = useToast();
 
   const [identifier, setIdentifier] = useState("");
@@ -53,7 +60,7 @@ export function CustomerEmailLoginFlow({ initialError }: { initialError?: string
       }
 
       // Full navigation so the new session cookie is picked up server-side.
-      window.location.replace(result.data.redirectTo || "/customer/dashboard");
+      window.location.replace(redirectTo || result.data.redirectTo || "/customer/dashboard");
     } finally {
       setLoading(false);
     }

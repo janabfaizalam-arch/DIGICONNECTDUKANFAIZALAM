@@ -7,7 +7,10 @@ import { isOptOutMessage } from "@/lib/crm/whatsapp-inbound";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { sendWhatsAppInteractive, sendWhatsAppText } from "@/lib/whatsapp/client";
 import type { MetaInboundMessage } from "@/lib/whatsapp/meta-cloud";
-import { decideBotReply, readBotState, type BotMessage } from "@/lib/whatsapp/vle-bot-core";
+import { getSiteUrl } from "@/lib/site-url";
+import { createJourneyLink, loadApplyCatalog, lookupApplicationsForMobile } from "@/lib/whatsapp/journey";
+import { journeyLinkMessage, linkFailedMessage, statusMessage } from "@/lib/whatsapp/journey-core";
+import { decideBotReply, readBotState, type BotDecision, type BotMessage } from "@/lib/whatsapp/vle-bot-core";
 
 const STAFF_QUIET_MS = 24 * 60 * 60 * 1000;
 
@@ -66,13 +69,15 @@ export async function runVleBot(
       isFlowSubmission: Boolean(input.message.flowResponse?.responseJson),
       state: readBotState(metadata),
       now: new Date(),
+      catalog: await loadApplyCatalog(),
     });
     if (decision.action === "none") return { ran: false, reason: decision.reason };
 
     const destination = String(input.message.from || conv.wa_id || conv.phone_number);
+    const messages = [...decision.messages, ...(await effectMessages(decision, conv, destination))];
     let sent = 0;
     let failed = 0;
-    for (const botMessage of decision.messages) {
+    for (const botMessage of messages) {
       const ok = await sendAndRecord(supabase, { conv, destination, botMessage, intent: decision.intent });
       if (ok) sent += 1;
       else failed += 1;
@@ -101,6 +106,40 @@ export async function runVleBot(
     console.error("[vle-bot] failed", { error: error instanceof Error ? error.message : String(error) });
     return { ran: false, reason: "error" };
   }
+}
+
+/**
+ * The messages a decision's effects produce: the personal application link,
+ * or this number's application status.
+ */
+async function effectMessages(
+  decision: Extract<BotDecision, { action: "send" }>,
+  conv: { id: string; phone_number: string | null },
+  destination: string,
+): Promise<BotMessage[]> {
+  const mobile = String(conv.phone_number || destination);
+  const journey = decision.effects?.createJourney;
+  if (journey) {
+    const link = await createJourneyLink({
+      conversationId: conv.id,
+      mobile,
+      name: journey.name,
+      serviceSlug: journey.slug,
+      serviceTitle: journey.title,
+      lang: journey.lang,
+    });
+    if (!link.ok) {
+      console.error("[vle-bot] journey_link_failed", { error: link.error });
+      return [linkFailedMessage(journey.lang)];
+    }
+    return [journeyLinkMessage({ lang: journey.lang, name: journey.name, serviceTitle: journey.title, url: link.url })];
+  }
+  const status = decision.effects?.lookupStatus;
+  if (status) {
+    const applications = await lookupApplicationsForMobile(mobile);
+    return [statusMessage({ lang: status.lang, applications, trackUrl: `${getSiteUrl()}/track-application` })];
+  }
+  return [];
 }
 
 async function sendAndRecord(

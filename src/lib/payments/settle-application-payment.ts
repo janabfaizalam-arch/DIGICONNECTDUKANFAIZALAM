@@ -7,6 +7,7 @@ import { markPaymentLinksPaid } from "@/lib/payments/mark-payment-links-paid";
 import { processRewardsOnPaymentVerified } from "@/lib/rewards-wallet";
 import { redeemWalletForApplication } from "@/lib/wallet";
 import { triggerWhatsAppNotification } from "@/lib/whatsapp-automation";
+import { onApplicationsPaid } from "@/lib/whatsapp/journey";
 
 /**
  * Everything that happens to a set of applications once Razorpay tells us
@@ -313,6 +314,10 @@ export async function settleApplicationPayment(
   }
 
   await scheduleCrmSyncMany(applicationIds, "payment_updated");
+
+  // WhatsApp journey → paid, CRM lead → won, team auto-assigned. Once per
+  // application (transitionedIds), never throws.
+  await onApplicationsPaid(supabase, transitionedIds);
 
   // Only the applications that just became paid get a message; a replayed
   // webhook must not tell the customer twice.

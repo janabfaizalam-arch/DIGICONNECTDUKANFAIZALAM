@@ -59,7 +59,7 @@ export async function triggerWhatsAppNotification(
     const { data: application, error: appError } = await supabase
       .from("applications")
       .select(
-        "id, status, payment_status, service_name, amount, total_amount, customer_mobile, customer_mobile_normalized, customer_name, customer_details, form_data, customer_id, user_id",
+        "id, status, payment_status, service_name, amount, total_amount, customer_mobile, customer_mobile_normalized, customer_details, form_data, customer_id, user_id",
       )
       .eq("id", applicationId)
       .maybeSingle();
@@ -99,7 +99,7 @@ export async function triggerWhatsAppNotification(
     ).trim();
     const customerName =
       String(
-        customer?.full_name || application.customer_name || details.name || formData.name || "Customer",
+        customer?.full_name || details.name || formData.name || "Customer",
       ).trim() || "Customer";
 
     if (!customerMobile) {
