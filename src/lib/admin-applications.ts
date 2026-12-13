@@ -7,6 +7,7 @@ export async function getAdminApplicationRows(filters: AdminApplicationFilters =
     rows: result.rows,
     agents: result.agents,
     stats: result.stats,
+    viewCounts: result.viewCounts,
     alerts: result.alerts,
     filterOptions: result.filterOptions,
     total: result.total,

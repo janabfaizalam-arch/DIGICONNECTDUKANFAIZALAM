@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { AdminApplications } from "@/components/portal/admin-applications";
 import { getCurrentUser, getCurrentUserRole, isAdminRole } from "@/lib/auth";
 import { getAdminApplicationRows } from "@/lib/admin-applications";
+import { isApplicationViewKey } from "@/lib/admin/application-views";
 
 export const dynamic = "force-dynamic";
 
@@ -11,6 +12,7 @@ export default async function AdminApplicationsPage({
 }: {
   searchParams: Promise<{
     q?: string;
+    view?: string;
     status?: string;
     payment?: string;
     agent?: string;
@@ -29,18 +31,27 @@ export default async function AdminApplicationsPage({
     redirect("/dashboard");
   }
 
-  const { q, status, payment, agent, range, page } = await searchParams;
+  const { q, view, status, payment, agent, range, page } = await searchParams;
+
+  /*
+    `?view=` is how the tabs work now. `?status=` is kept because other
+    screens still link straight to an exact status — the dashboard's queue
+    tiles, mostly — and those links should not break just because the tabs
+    above them changed shape.
+  */
+  const activeView = isApplicationViewKey(view) ? view : "all";
+
   const {
     rows,
     agents,
-    stats,
-    alerts,
+    viewCounts,
     filterOptions,
     total,
     page: currentPage,
     pageSize,
   } = await getAdminApplicationRows({
     query: q,
+    view: activeView,
     status,
     paymentStatus: payment,
     agent,
@@ -53,14 +64,13 @@ export default async function AdminApplicationsPage({
     <AdminApplications
       rows={rows}
       agents={agents}
-      stats={stats}
-      alerts={alerts}
+      viewCounts={viewCounts}
       filterOptions={filterOptions}
       total={total}
       page={currentPage}
       pageSize={pageSize}
       initialSearch={q ?? ""}
-      initialStatus={status ?? "all"}
+      initialView={activeView}
       initialPaymentStatus={payment ?? "all"}
       initialAgentId={agent?.startsWith("agent:") ? agent.slice("agent:".length) : agent === "unassigned" ? "none" : "all"}
       initialDateRange={range ?? "all"}
