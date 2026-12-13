@@ -337,6 +337,21 @@ async function findCustomerAccount(
   supabase: SupabaseClient,
   mobile: string,
 ): Promise<{ id: string; role: string } | null> {
+  /*
+    The customer's own profile first. An account made on the website before
+    WhatsApp existed can have a profiles row with this mobile and no customers
+    row — missing it here created a second, profile-less account for the same
+    number, which then had no wallet and could not pay.
+  */
+  const variants = [mobile, `91${mobile}`, `+91${mobile}`, `+91 ${mobile}`];
+  const { data: profiles } = await supabase
+    .from("profiles")
+    .select("id, role, created_at")
+    .in("mobile", variants)
+    .order("created_at", { ascending: true });
+  const customerProfile = (profiles ?? []).find((p) => String(p.role ?? "customer").toLowerCase() === "customer");
+  if (customerProfile?.id) return { id: String(customerProfile.id), role: "customer" };
+
   const { data: customers } = await supabase
     .from("customers")
     .select("id")
@@ -381,6 +396,7 @@ async function createWhatsAppCustomer(
     },
   });
   let userId = data?.user?.id ?? null;
+  const createdNow = Boolean(userId && !error);
   if (error || !userId) {
     // Created on an earlier attempt that failed later: find it by its email.
     const { data: list } = await supabase.auth.admin.listUsers({ page: 1, perPage: 200 });
@@ -401,7 +417,13 @@ async function createWhatsAppCustomer(
     district: "",
     state: "",
   });
-  if (!profile.ok) console.error("[wa-journey] profile_failed", { userId });
+  if (!profile.ok) {
+    // An account without a profiles row cannot hold a wallet, so it cannot
+    // pay. Never hand one out: undo it and send the customer to sign in.
+    console.error("[wa-journey] profile_failed", { userId });
+    if (createdNow) await supabase.auth.admin.deleteUser(userId).catch(() => undefined);
+    return null;
+  }
   return { id: userId, role: "customer" };
 }
 

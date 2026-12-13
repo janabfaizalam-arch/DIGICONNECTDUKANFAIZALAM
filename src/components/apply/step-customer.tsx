@@ -32,6 +32,7 @@ export function StepCustomer({ flow }: { flow: Flow }) {
     extraFields,
     extraValues,
     setExtraValue,
+    simpleForm,
   } = flow;
 
   const set = (key: keyof typeof customer) => (value: string) =>
@@ -62,63 +63,68 @@ export function StepCustomer({ flow }: { flow: Flow }) {
             />
           </Field>
 
-          <Field
-            label="Pincode"
-            required
-            error={validationErrors.pincode}
-            hint="Enter this and we will fill in your city, district and state."
-          >
-            <div className="relative">
-              <TextInput
-                value={customer.pincode}
-                onChange={(event) => handlePincodeChange(event.target.value.replace(/\D/g, "").slice(0, 6))}
-                invalid={!!validationErrors.pincode}
-                inputMode="numeric"
-                autoComplete="postal-code"
-                placeholder="6-digit pincode"
-                className="pr-11"
-              />
-              {pincodeLoading ? (
-                <Loader2
-                  className="absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-[var(--dc-blue-mid)]"
-                  aria-label="Looking up your pincode"
-                />
-              ) : null}
-            </div>
-          </Field>
+          {simpleForm ? null : (
+            <>
+              <Field
+                label="Pincode"
+                required
+                error={validationErrors.pincode}
+                hint="Enter this and we will fill in your city, district and state."
+              >
+                <div className="relative">
+                  <TextInput
+                    value={customer.pincode}
+                    onChange={(event) => handlePincodeChange(event.target.value.replace(/\D/g, "").slice(0, 6))}
+                    invalid={!!validationErrors.pincode}
+                    inputMode="numeric"
+                    autoComplete="postal-code"
+                    placeholder="6-digit pincode"
+                    className="pr-11"
+                  />
+                  {pincodeLoading ? (
+                    <Loader2
+                      className="absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-[var(--dc-blue-mid)]"
+                      aria-label="Looking up your pincode"
+                    />
+                  ) : null}
+                </div>
+              </Field>
 
-          {/* Filled from the pincode, and still editable — the lookup is right
-              most of the time, not all of the time. */}
-          <div className="grid gap-4 sm:grid-cols-3">
-            <Field label="City" required error={validationErrors.city}>
-              <TextInput
-                value={customer.city}
-                onChange={(event) => set("city")(event.target.value)}
-                invalid={!!validationErrors.city}
-                placeholder="City"
-              />
-            </Field>
+              {/* Filled from the pincode, and still editable — the lookup is right
+                  most of the time, not all of the time. */}
+              <div className="grid gap-4 sm:grid-cols-3">
+                <Field label="City" required error={validationErrors.city}>
+                  <TextInput
+                    value={customer.city}
+                    onChange={(event) => set("city")(event.target.value)}
+                    invalid={!!validationErrors.city}
+                    placeholder="City"
+                  />
+                </Field>
 
-            <Field label="District" required error={validationErrors.district}>
-              <TextInput
-                value={customer.district}
-                onChange={(event) => set("district")(event.target.value)}
-                invalid={!!validationErrors.district}
-                placeholder="District"
-              />
-            </Field>
+                <Field label="District" required error={validationErrors.district}>
+                  <TextInput
+                    value={customer.district}
+                    onChange={(event) => set("district")(event.target.value)}
+                    invalid={!!validationErrors.district}
+                    placeholder="District"
+                  />
+                </Field>
 
-            <Field label="State" required error={validationErrors.state}>
-              <TextInput
-                value={customer.state}
-                onChange={(event) => set("state")(event.target.value)}
-                invalid={!!validationErrors.state}
-                placeholder="State"
-              />
-            </Field>
-          </div>
+                <Field label="State" required error={validationErrors.state}>
+                  <TextInput
+                    value={customer.state}
+                    onChange={(event) => set("state")(event.target.value)}
+                    invalid={!!validationErrors.state}
+                    placeholder="State"
+                  />
+                </Field>
+              </div>
 
-          <Field label="Address" required error={validationErrors.address} hint="House or building, street, area.">
+            </>
+          )}
+
+          <Field label="Address" required error={validationErrors.address} hint={simpleForm ? "Gaon / mohalla, post, tehsil, zila — jo bhi aap bata sakein." : "House or building, street, area."}>
             <TextArea
               value={customer.address}
               onChange={(event) => set("address")(event.target.value)}

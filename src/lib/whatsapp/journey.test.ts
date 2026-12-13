@@ -155,6 +155,21 @@ describe("openJourneyLink", () => {
     expect(signIn).not.toHaveBeenCalled();
   });
 
+  it("signs in the website account that already owns the number", async () => {
+    // A profiles row with the mobile and no customers row: made on the website.
+    db.tables.profiles.push(
+      { id: "partner-1", role: "agency_partner", mobile: MOBILE, created_at: "2026-09-01" },
+      { id: "web-1", role: "customer", mobile: MOBILE, created_at: "2026-05-01" },
+    );
+    authUsers.push({ id: "web-1", email: "web@example.com" });
+    const { token } = await mint();
+    const signIn = vi.fn(async () => true);
+    const result = await openJourneyLink({ token, currentUserId: null, signIn });
+    expect(result).toMatchObject({ ok: true, kind: "signed_in" });
+    expect(signIn).toHaveBeenCalledWith("web@example.com");
+    expect(db.tables.customers).toHaveLength(0);
+  });
+
   it("rejects unknown and expired links", async () => {
     const signIn = vi.fn(async () => true);
     expect(await openJourneyLink({ token: "x".repeat(43), currentUserId: null, signIn })).toEqual({ ok: false, kind: "invalid" });

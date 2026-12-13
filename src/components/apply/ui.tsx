@@ -57,14 +57,15 @@ export function Field({
 }
 
 const CONTROL =
-  "w-full rounded-[0.9rem] border px-3.5 text-[15px] font-semibold text-[var(--dc-ink)] outline-none transition duration-200 placeholder:font-medium placeholder:text-[var(--dc-ink)]/35 focus:ring-4";
+  "w-full rounded-[0.9rem] border px-3.5 text-[16px] font-semibold text-[var(--dc-ink)] outline-none transition duration-200 placeholder:font-medium placeholder:text-[var(--dc-ink)]/35 focus:ring-4";
 
 /**
- * 15px, not the 13px the old form used.
+ * 16px, not the 13px the old form used.
  *
- * iOS zooms the whole page in when a focused input's text is under 16px, and
- * the flow is mostly used on a phone. This sits at the edge of that, and the
- * fields are the one place on the site where the type does not go smaller.
+ * Phones (iOS Safari and some in-app browsers, WhatsApp's included) zoom the
+ * whole page in when a focused input's text is under 16px, and the page then
+ * zooms back out on blur — the "form keeps zooming" complaint. At 16px it
+ * never starts.
  */
 export function TextInput({
   invalid,

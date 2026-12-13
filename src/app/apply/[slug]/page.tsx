@@ -59,14 +59,21 @@ export default async function ApplySlugPage({ params, searchParams }: PageProps)
 
   const supabaseAdmin = getSupabaseAdmin();
   let userProfile = null;
+  let simpleForm: { defaultState?: string } | null = null;
 
   if (supabaseAdmin) {
-    const { data } = await supabaseAdmin
-      .from("profiles")
-      .select("mobile, pincode, city, state")
-      .eq("id", user.id)
-      .maybeSingle();
+    const [{ data }, { data: serviceRow }] = await Promise.all([
+      supabaseAdmin.from("profiles").select("mobile, pincode, city, state").eq("id", user.id).maybeSingle(),
+      supabaseAdmin.from("services").select("metadata").eq("slug", resolvedSlug).maybeSingle(),
+    ]);
     userProfile = data;
+    // A service can ask for the short form: name, mobile and address only.
+    const metadata = (serviceRow?.metadata ?? null) as Record<string, unknown> | null;
+    if (metadata?.apply_simple_form === true) {
+      simpleForm = {
+        defaultState: typeof metadata.apply_default_state === "string" ? metadata.apply_default_state : undefined,
+      };
+    }
   }
 
   // Arrived from a WhatsApp application link: greet, and pre-fill what the bot
@@ -94,6 +101,7 @@ export default async function ApplySlugPage({ params, searchParams }: PageProps)
     <ApplyFlow
       initialServiceSlug={resolvedSlug}
       initialProfileFields={profileFields}
+      simpleForm={simpleForm}
       whatsappJourney={journey ? { firstName: journey.name.split(" ")[0] ?? "", lang: journey.lang } : null}
     />
   );
