@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const openJourneyLink = vi.fn();
 vi.mock("@/lib/whatsapp/journey", () => ({ openJourneyLink: (...a: unknown[]) => openJourneyLink(...a) }));
@@ -19,10 +19,30 @@ function post(body: string, headers: Record<string, string> = {}) {
 }
 
 describe("POST /api/whatsapp-journey/open", () => {
+  beforeEach(() => openJourneyLink.mockReset());
+
   it("refuses a cross-site form post", async () => {
     const res = await POST(post(`token=${TOKEN}`, { origin: "https://evil.example" }));
     expect(res.status).toBe(403);
     expect(openJourneyLink).not.toHaveBeenCalled();
+  });
+
+  it("accepts our own form from an in-app browser that sends Origin: null", async () => {
+    openJourneyLink.mockResolvedValueOnce({ ok: true, kind: "signed_in", redirectTo: "/apply/passport?wj=y", userId: "u" });
+    const res = await POST(post(`token=${TOKEN}`, { origin: "null", "sec-fetch-site": "same-origin" }));
+    expect(res.status).toBe(303);
+    expect(res.headers.get("location")).toBe("https://www.rnos.in/apply/passport?wj=y");
+  });
+
+  it("matches the Origin against the public host, not the internal URL", async () => {
+    openJourneyLink.mockResolvedValueOnce({ ok: false, kind: "invalid" });
+    const res = await POST(post(`token=${TOKEN}`, { origin: "https://rnos.in", host: "www.rnos.in" }));
+    expect(res.status).toBe(303);
+  });
+
+  it("refuses a post the browser marks cross-site", async () => {
+    const res = await POST(post(`token=${TOKEN}`, { origin: "null", "sec-fetch-site": "cross-site" }));
+    expect(res.status).toBe(403);
   });
 
   it("sends a malformed token to the expired page without a lookup", async () => {

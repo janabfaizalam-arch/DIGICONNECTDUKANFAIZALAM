@@ -65,6 +65,7 @@ export function detectJourneyLang(text: string | null, previous: JourneyLang | n
 
 /** Words customers use for a service → its slug. Only slugs in the live catalog are ever offered. */
 const SERVICE_ALIASES: Array<{ slug: string; re: RegExp }> = [
+  { slug: "cm-kamal-yojana", re: /(kamal|कमल)/i },
   { slug: "driving-licence", re: /(driving|licen[cs]e|\bdl\b|ड्राइविंग|लाइसेंस)/i },
   { slug: "voter-card", re: /(voter|वोटर|मतदाता)/i },
   { slug: "passport", re: /(passport|पासपोर्ट)/i },
@@ -110,6 +111,7 @@ export function matchCatalogService(text: string | null, catalog: CatalogService
 
 /** Order the catalog for the WhatsApp list: the most asked-for first. */
 const PREFERRED_ORDER = [
+  "cm-kamal-yojana",
   "driving-licence",
   "voter-card",
   "passport",
