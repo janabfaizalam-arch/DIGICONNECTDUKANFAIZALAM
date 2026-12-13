@@ -33,10 +33,9 @@ describe("application status machine", () => {
     expect(result.ok).toBe(false);
   });
 
-  it("blocks completed without final document", () => {
-    const result = canTransitionStatus("in_progress", "completed", { hasFinalDocument: false });
-    expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.message).toMatch(/final document/i);
+  it("allows completed without a final document", () => {
+    const result = canTransitionStatus("in_progress", "completed", { hasFinalDocument: false, paymentStatus: "paid" });
+    expect(result.ok).toBe(true);
   });
 
   it("blocks completion when required documents missing", () => {
@@ -82,7 +81,7 @@ describe("application status machine", () => {
     expect(whatsappEventForStatusChange("in_progress", "objection")).toBe("objection");
     expect(whatsappEventForStatusChange("objection", "in_progress")).toBe("objection_resolved");
     expect(whatsappEventForStatusChange("submitted", "assigned_to_agent")).toBeNull();
-    expect(whatsappEventForStatusChange("in_progress", "completed")).toBeNull();
+    expect(whatsappEventForStatusChange("in_progress", "completed")).toBe("completed");
   });
 });
 
