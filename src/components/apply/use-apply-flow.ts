@@ -61,11 +61,19 @@ export interface ApplyFlowOptions {
   };
   /** Set when the customer arrived from their WhatsApp application link. */
   whatsappJourney?: { firstName: string; lang: "hinglish" | "hi" | "en" } | null;
+  /**
+   * A short form: name, mobile and address only, no pincode, city, district or
+   * state. Set per service (`services.metadata.apply_simple_form`) for schemes
+   * whose office form is filled in by the team from a phone call anyway.
+   * `defaultState` fills the state the server still files the order under.
+   */
+  simpleForm?: { defaultState?: string } | null;
 }
 
 export function useApplyFlow({
   initialServiceSlug,
   initialProfileFields,
+  simpleForm,
 }: ApplyFlowOptions) {
   const searchParams = useSearchParams();
   const { success: toastSuccess, error: toastError } = useToast();
@@ -94,7 +102,7 @@ export function useApplyFlow({
     pincode:  initialProfileFields?.pincode ?? "",
     city:     initialProfileFields?.city    ?? "",
     district: "",
-    state:    initialProfileFields?.state   ?? "",
+    state:    initialProfileFields?.state || simpleForm?.defaultState || "",
     address:  "",
   });
 
@@ -506,17 +514,19 @@ export function useApplyFlow({
     const e: Record<string, string> = {};
     if (!customer.name.trim())                  e.name     = "Full name is required.";
     if (!/^[6-9]\d{9}$/.test(customer.mobile)) e.mobile   = "Enter valid 10-digit mobile.";
-    if (!/^\d{6}$/.test(customer.pincode))      e.pincode  = "Enter valid 6-digit pincode.";
-    if (!customer.city.trim())                  e.city     = "City is required.";
-    if (!customer.district.trim())              e.district = "District is required.";
-    if (!customer.state.trim())                 e.state    = "State is required.";
+    if (!simpleForm) {
+      if (!/^\d{6}$/.test(customer.pincode))    e.pincode  = "Enter valid 6-digit pincode.";
+      if (!customer.city.trim())                e.city     = "City is required.";
+      if (!customer.district.trim())            e.district = "District is required.";
+      if (!customer.state.trim())               e.state    = "State is required.";
+    }
     if (!customer.address.trim())               e.address  = "Address is required.";
 
     Object.assign(e, validateApplyFields(extraFields, extraValues));
 
     setValidationErrors(e);
     return Object.keys(e).length === 0;
-  }, [customer, extraFields, extraValues]);
+  }, [customer, extraFields, extraValues, simpleForm]);
 
   const handleFileChange = useCallback((slotId: DocSlotId, file: File) => {
     // Check if file is too large (> 5MB)
@@ -863,6 +873,7 @@ export function useApplyFlow({
   }, [currentStep]);
 
   return {
+    simpleForm: Boolean(simpleForm),
     // catalogue
     dbServices,
     loadingServices,

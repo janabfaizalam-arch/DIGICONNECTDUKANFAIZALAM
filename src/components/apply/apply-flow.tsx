@@ -296,19 +296,19 @@ export function ApplyFlow(options: ApplyFlowOptions) {
               was competing with the step name. It says the thing that stops
               somebody being afraid to close the tab.
             */}
-            <AnimatePresence>
-              {autoSaved ? (
-                <m.p
-                  initial={{ opacity: 0, y: 6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0 }}
-                  className="mx-auto mt-1.5 flex max-w-md items-center justify-center gap-1.5 text-[11px] font-bold text-[var(--dc-ink)]/45"
-                >
-                  <CloudUpload className="h-3.5 w-3.5" aria-hidden="true" />
-                  Saved — you can come back to this
-                </m.p>
-              ) : null}
-            </AnimatePresence>
+            {/* Always rendered, only faded: the bar's height feeds the page's
+                bottom padding, so a line that came and went made the whole
+                form jump every time a draft was saved. */}
+            <p
+              aria-live="polite"
+              className={cn(
+                "mx-auto mt-1.5 flex h-4 max-w-md items-center justify-center gap-1.5 text-[11px] font-bold text-[var(--dc-ink)]/45 transition-opacity duration-300",
+                autoSaved ? "opacity-100" : "opacity-0",
+              )}
+            >
+              <CloudUpload className="h-3.5 w-3.5" aria-hidden="true" />
+              {autoSaved ? "Saved — you can come back to this" : null}
+            </p>
           </div>
         ) : null}
       </div>
