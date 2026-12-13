@@ -60,7 +60,7 @@ function Unavailable() {
           karein, ya apne DigiConnect Dukan account mein login karke invoice dekhein.
         </p>
         <a
-          href={buildWhatsAppUrl("Namaste, mujhe apna invoice dobara chahiye.")}
+          href={buildWhatsAppUrl("Hi, mujhe apna invoice dobara chahiye.")}
           className="mt-5 inline-flex h-11 items-center gap-2 rounded-full bg-emerald-600 px-5 text-sm font-bold text-white"
         >
           <MessageCircle className="h-4 w-4" aria-hidden="true" />

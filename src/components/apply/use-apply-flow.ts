@@ -24,6 +24,7 @@ import {
 import {
   CATEGORY_ICONS,
   DOC_SLOTS,
+  DEFAULT_DOC_SLOT_IDS,
   payLog,
   type CartEntry,
   type CartItem,
@@ -62,18 +63,20 @@ export interface ApplyFlowOptions {
   /** Set when the customer arrived from their WhatsApp application link. */
   whatsappJourney?: { firstName: string; lang: "hinglish" | "hi" | "en" } | null;
   /**
-   * A short form: name, mobile and address only, no pincode, city, district or
-   * state. Set per service (`services.metadata.apply_simple_form`) for schemes
-   * whose office form is filled in by the team from a phone call anyway.
-   * `defaultState` fills the state the server still files the order under.
+   * The short form (`services.metadata.apply_simple_form`): the pincode fills
+   * city, district and state, and the village / mohalla line is optional.
+   * `defaultState` pre-fills the state before the pincode is entered.
    */
   simpleForm?: { defaultState?: string } | null;
+  /** Which document slots to show, in order. Defaults to Aadhaar, PAN, Other. */
+  docSlotIds?: DocSlotId[] | null;
 }
 
 export function useApplyFlow({
   initialServiceSlug,
   initialProfileFields,
   simpleForm,
+  docSlotIds,
 }: ApplyFlowOptions) {
   const searchParams = useSearchParams();
   const { success: toastSuccess, error: toastError } = useToast();
@@ -120,14 +123,18 @@ export function useApplyFlow({
   const [pincodeLoading,   setPincodeLoading]   = useState(false);
 
   const [docFiles, setDocFiles] = useState<Record<DocSlotId, File | null>>({
-    aadhaar: null, pan: null, other: null,
+    aadhaar: null, pan: null, passbook: null, other: null,
   });
   const [uploadProgress, setUploadProgress] = useState<Record<DocSlotId, number>>({
-    aadhaar: 0, pan: 0, other: 0,
+    aadhaar: 0, pan: 0, passbook: 0, other: 0,
   });
   const [uploadErrors, setUploadErrors] = useState<Record<DocSlotId, string | null>>({
-    aadhaar: null, pan: null, other: null,
+    aadhaar: null, pan: null, passbook: null, other: null,
   });
+  const docSlots = useMemo(() => {
+    const ids = docSlotIds?.length ? docSlotIds : DEFAULT_DOC_SLOT_IDS;
+    return ids.flatMap((id) => DOC_SLOTS.filter((slot) => slot.id === id));
+  }, [docSlotIds]);
 
   useWizardLayoutMetrics([currentStep]);
 
@@ -514,13 +521,12 @@ export function useApplyFlow({
     const e: Record<string, string> = {};
     if (!customer.name.trim())                  e.name     = "Full name is required.";
     if (!/^[6-9]\d{9}$/.test(customer.mobile)) e.mobile   = "Enter valid 10-digit mobile.";
-    if (!simpleForm) {
-      if (!/^\d{6}$/.test(customer.pincode))    e.pincode  = "Enter valid 6-digit pincode.";
-      if (!customer.city.trim())                e.city     = "City is required.";
-      if (!customer.district.trim())            e.district = "District is required.";
-      if (!customer.state.trim())               e.state    = "State is required.";
-    }
-    if (!customer.address.trim())               e.address  = "Address is required.";
+    if (!/^\d{6}$/.test(customer.pincode))      e.pincode  = "Enter valid 6-digit pincode.";
+    if (!customer.city.trim())                  e.city     = "City is required.";
+    if (!customer.district.trim())              e.district = "District is required.";
+    if (!customer.state.trim())                 e.state    = "State is required.";
+    // The short form leaves the village / mohalla to the customer.
+    if (!simpleForm && !customer.address.trim()) e.address = "Address is required.";
 
     Object.assign(e, validateApplyFields(extraFields, extraValues));
 
@@ -665,7 +671,7 @@ export function useApplyFlow({
       fd.append("payload", JSON.stringify(payload));
 
       const docLabels: string[] = [];
-      for (const slot of DOC_SLOTS) {
+      for (const slot of docSlots) {
         const file = docFiles[slot.id];
         if (file) {
           docLabels.push(slot.label);
@@ -693,7 +699,7 @@ export function useApplyFlow({
     } finally {
       setIsSubmitting(false);
     }
-  }, [cartItems, cartTotal, customer, docFiles, toastSuccess, toastError]);
+  }, [cartItems, cartTotal, customer, docFiles, docSlots, toastSuccess, toastError]);
 
   // Razorpay checkout
   const triggerRazorpayCheckout = useCallback(async () => {
@@ -874,6 +880,7 @@ export function useApplyFlow({
 
   return {
     simpleForm: Boolean(simpleForm),
+    docSlots,
     // catalogue
     dbServices,
     loadingServices,

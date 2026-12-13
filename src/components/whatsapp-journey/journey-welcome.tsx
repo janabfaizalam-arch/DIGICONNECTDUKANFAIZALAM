@@ -71,8 +71,8 @@ export function JourneyWelcome({
         };
 
   const greeting = firstName
-    ? t(lang, { hinglish: `Namaste, ${firstName} ji`, hi: `नमस्ते, ${firstName} जी`, en: `Hello, ${firstName}` })
-    : t(lang, { hinglish: "Namaste", hi: "नमस्ते", en: "Hello" });
+    ? t(lang, { hinglish: `Hi ${firstName} ji`, hi: `हाय ${firstName} जी`, en: `Hello, ${firstName}` })
+    : t(lang, { hinglish: "Hi", hi: "हाय", en: "Hello" });
 
   return (
     <LazyMotion features={domAnimation} strict>

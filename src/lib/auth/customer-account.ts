@@ -62,7 +62,27 @@ export async function emailForMobile(mobile: string): Promise<string | null> {
   }
 
   const email = String(data?.email ?? "").trim();
-  return email || null;
+  if (email) return email;
+
+  /*
+    No email on the customers row: a WhatsApp customer, whose account has an
+    internal login email the customer never sees. Their login is their mobile,
+    so read the email from the auth account that owns the number.
+  */
+  const { data: owner } = await supabase
+    .from("customers")
+    .select("id")
+    .eq("mobile", mobile)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  const { data: profile } = owner?.id
+    ? { data: null }
+    : await supabase.from("profiles").select("id, role").eq("mobile", mobile).eq("role", "customer").limit(1).maybeSingle();
+  const userId = owner?.id ?? profile?.id ?? null;
+  if (!userId) return null;
+  const { data: authUser } = await supabase.auth.admin.getUserById(String(userId));
+  return authUser?.user?.email?.trim() || null;
 }
 
 /**

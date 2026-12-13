@@ -42,7 +42,7 @@ export default async function CreditCardsIndexPage() {
   const socialLinks = await getCachedFooterSocialLinks().catch(() => undefined);
   const siteUrl = getSiteUrl();
   const whatsappHref = buildWhatsAppUrl(
-    `Namaste! Mujhe ${business.brand} se credit card ke baare mein jaankari chahiye. Kaunsa card mere liye sahi rahega?`,
+    `Hi! Mujhe ${business.brand} se credit card ke baare mein jaankari chahiye. Kaunsa card mere liye sahi rahega?`,
   );
 
   const schema = {

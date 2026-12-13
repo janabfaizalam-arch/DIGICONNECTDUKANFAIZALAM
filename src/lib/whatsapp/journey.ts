@@ -3,6 +3,8 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { createAdminNotification } from "@/lib/admin-notifications";
+import { ensureCustomerCode } from "@/lib/customerMaster";
+import { sendWhatsAppText } from "@/lib/whatsapp/client";
 import { upsertCustomerProfile } from "@/lib/auth/customer-account";
 import { recordApplicationAssignmentEvent } from "@/lib/automation/producers/assignment";
 import { applicationReference } from "@/lib/applications/reference";
@@ -14,6 +16,8 @@ import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import {
   JOURNEY_LINK_TTL_MS,
   JOURNEY_SIGNIN_TTL_MS,
+  accountDetailsMessage,
+  createCustomerPassword,
   createJourneyToken,
   hashJourneyToken,
   isWellFormedJourneyToken,
@@ -383,8 +387,10 @@ async function createWhatsAppCustomer(
   row: JourneyRow,
 ): Promise<{ id: string; role: string } | null> {
   const email = internalEmailFor(row.mobile);
+  const password = createCustomerPassword();
   const { data, error } = await supabase.auth.admin.createUser({
     email,
+    password,
     email_confirm: true,
     app_metadata: { role: "customer", signup_source: "whatsapp" },
     user_metadata: {
@@ -405,6 +411,8 @@ async function createWhatsAppCustomer(
       console.error("[wa-journey] create_user_failed", { status: error?.status });
       return null;
     }
+    // Its password was never delivered, so give it the one sent below.
+    await supabase.auth.admin.updateUserById(userId, { password });
   }
   const profile = await upsertCustomerProfile({
     userId,
@@ -424,7 +432,59 @@ async function createWhatsAppCustomer(
     if (createdNow) await supabase.auth.admin.deleteUser(userId).catch(() => undefined);
     return null;
   }
+  await sendAccountDetails(supabase, row, userId, password);
   return { id: userId, role: "customer" };
+}
+
+/**
+ * Customer ID and login on WhatsApp, so the customer can come back without
+ * the link. Best effort: a failed send never blocks the application.
+ *
+ * The password goes to the WhatsApp number that asked for the account and
+ * nowhere else; the inbox records that it was sent, never the password.
+ */
+async function sendAccountDetails(
+  supabase: SupabaseClient,
+  row: JourneyRow,
+  userId: string,
+  password: string,
+): Promise<void> {
+  try {
+    const code = await ensureCustomerCode({ customerId: userId, mobile: row.mobile, name: row.customer_name });
+    const message = accountDetailsMessage(row.language, {
+      customerCode: code.ok ? code.customerCode : null,
+      mobile: row.mobile,
+      password,
+      loginUrl: `${getSiteUrl()}/customer/login`,
+    });
+    if (message.kind !== "text") return;
+    const destination = `91${row.mobile}`;
+    const result = await sendWhatsAppText({ destination, body: message.body, source: "wa_journey_account", dedupe: false });
+    const now = new Date().toISOString();
+    if (row.conversation_id) {
+      await supabase.from("whatsapp_messages").insert({
+        conversation_id: row.conversation_id,
+        direction: "outbound",
+        message_type: "text",
+        message_body: `Login details bheje gaye (Customer ID ${code.ok ? code.customerCode : "—"}, password chhupaya gaya).`,
+        message_status: result.ok ? "sent" : "failed",
+        status: result.ok ? "sent" : "failed",
+        sender_type: "bot",
+        recipient: destination,
+        meta_message_id: result.providerMessageId,
+        provider_message_id: result.providerMessageId,
+        timestamp: now,
+        sent_at: result.ok ? now : null,
+        failed_at: result.ok ? null : now,
+        raw_metadata: { source: "wa_journey_account" },
+        safe_metadata: { source: "wa_journey_account" },
+        created_at: now,
+      });
+    }
+    if (!result.ok) console.error("[wa-journey] account_details_send_failed", { userId });
+  } catch (error) {
+    console.error("[wa-journey] account_details_failed", { message: error instanceof Error ? error.message : "unknown" });
+  }
 }
 
 /** For the apply page: the journey, if it belongs to this signed-in customer. */

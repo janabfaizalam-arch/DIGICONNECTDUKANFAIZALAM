@@ -11,6 +11,7 @@ type AuthUser = { id: string; email: string | null };
 
 let db: FakeSupabase & { auth?: unknown };
 let authUsers: AuthUser[];
+let createdPasswords: string[] = [];
 
 vi.mock("@/lib/supabase/admin", () => ({ getSupabaseAdmin: () => db }));
 vi.mock("@/lib/services", () => ({ getPublicServices: async () => [] }));
@@ -29,6 +30,17 @@ vi.mock("@/lib/admin-notifications", () => ({ createAdminNotification: (...a: un
 const recordAssignment = vi.fn(async () => ({ ok: true }));
 vi.mock("@/lib/automation/producers/assignment", () => ({
   recordApplicationAssignmentEvent: (...a: unknown[]) => recordAssignment(...(a as [])),
+}));
+
+const sendWhatsAppText = vi.fn(async (input: { destination: string; body: string }) => {
+  void input;
+  return { ok: true, providerMessageId: "wamid.1" };
+});
+vi.mock("@/lib/whatsapp/client", () => ({
+  sendWhatsAppText: (input: { destination: string; body: string }) => sendWhatsAppText(input),
+}));
+vi.mock("@/lib/customerMaster", () => ({
+  ensureCustomerCode: async () => ({ ok: true, customerCode: "C-9876543210", customerId: null }),
 }));
 
 import {
@@ -50,7 +62,8 @@ function fakeAuth() {
         const user = authUsers.find((u) => u.id === id);
         return { data: { user: user ?? null }, error: user ? null : { status: 404 } };
       },
-      createUser: async (attrs: { email: string }) => {
+      createUser: async (attrs: { email: string; password?: string }) => {
+        createdPasswords.push(attrs.password ?? "");
         const user = { id: db.nextId(), email: attrs.email };
         authUsers.push(user);
         return { data: { user }, error: null };
@@ -66,6 +79,8 @@ function fakeAuth() {
 }
 
 beforeEach(() => {
+  sendWhatsAppText.mockClear();
+  createdPasswords = [];
   authUsers = [];
   db = new FakeSupabase({
     whatsapp_journey_links: [],
@@ -75,6 +90,7 @@ beforeEach(() => {
     lead_stage_history: [],
     customers: [],
     profiles: [],
+    whatsapp_messages: [],
     applications: [],
     assignments: [],
     application_assignment_history: [],
@@ -134,6 +150,18 @@ describe("openJourneyLink", () => {
     expect(first.redirectTo).toMatch(/^\/apply\/passport\?wj=/);
     expect(signIn).toHaveBeenCalledWith(`wa-${MOBILE}@customers.rnos.invalid`);
     expect(db.tables.customers[0].mobile).toBe(MOBILE);
+
+    // Customer ID and login go to the customer's WhatsApp; the inbox keeps
+    // only a note that they were sent, never the password.
+    const password = createdPasswords.at(-1) ?? "";
+    expect(password).toMatch(/^[A-Za-z]{6}[2-9]{4}$/);
+    expect(sendWhatsAppText).toHaveBeenCalledTimes(1);
+    const sent = sendWhatsAppText.mock.calls[0][0];
+    expect(sent.destination).toBe(`91${MOBILE}`);
+    expect(sent.body).toContain("C-9876543210");
+    expect(sent.body).toContain(`Login ID: ${MOBILE}`);
+    expect(sent.body).toContain(`Password: ${password}`);
+    expect(JSON.stringify(db.tables.whatsapp_messages)).not.toContain(password);
 
     const again = await openJourneyLink({ token, currentUserId: null, signIn });
     expect(again).toMatchObject({ ok: true, kind: "login_required" });

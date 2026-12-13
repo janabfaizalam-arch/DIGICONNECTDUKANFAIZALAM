@@ -189,10 +189,10 @@ export function ApplyFlow(options: ApplyFlowOptions) {
               <span className="min-w-0 leading-snug text-[var(--dc-muted)]">
                 <strong className="block font-bold text-[var(--dc-ink)]">
                   {options.whatsappJourney.lang === "en"
-                    ? `Welcome from WhatsApp, ${options.whatsappJourney.firstName}`
+                    ? `Hi ${options.whatsappJourney.firstName}`
                     : options.whatsappJourney.lang === "hi"
-                      ? `WhatsApp से स्वागत है, ${options.whatsappJourney.firstName} जी`
-                      : `WhatsApp se swagat hai, ${options.whatsappJourney.firstName} ji`}
+                      ? `हाय ${options.whatsappJourney.firstName} जी`
+                      : `Hi ${options.whatsappJourney.firstName} ji`}
                 </strong>
                 {options.whatsappJourney.lang === "en"
                   ? "Your details are pre-filled. Every update will reach you on WhatsApp."
