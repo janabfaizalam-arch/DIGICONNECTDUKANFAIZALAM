@@ -156,13 +156,13 @@ function Slot({
 }
 
 export function StepDocuments({ flow }: { flow: Flow }) {
-  const { docFiles, uploadProgress, uploadErrors, handleFileChange, removeFile, openCamera } = flow;
+  const { docFiles, docSlots, uploadProgress, uploadErrors, handleFileChange, removeFile, openCamera } = flow;
 
   return (
     <div className="space-y-5">
 
       <div className="space-y-3">
-        {DOC_SLOTS.map((slot) => (
+        {docSlots.map((slot) => (
           <Slot
             key={slot.id}
             slot={slot}

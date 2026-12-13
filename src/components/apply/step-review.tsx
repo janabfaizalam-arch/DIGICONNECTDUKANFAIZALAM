@@ -3,7 +3,7 @@
 import { Check, X } from "lucide-react";
 
 import { PortalCard } from "@/components/customer/ui";
-import { DOC_SLOTS, formatINR } from "@/components/apply/shared";
+import { formatINR } from "@/components/apply/shared";
 import { SummaryRow } from "@/components/apply/ui";
 import type { useApplyFlow } from "@/components/apply/use-apply-flow";
 
@@ -16,7 +16,7 @@ type Flow = ReturnType<typeof useApplyFlow>;
  * mistake but not the way to fix it is worse than no review screen.
  */
 export function StepReview({ flow }: { flow: Flow }) {
-  const { customer, cartItems, cartTotal, docFiles, setCurrentStep, extraFields, extraValues } = flow;
+  const { customer, cartItems, cartTotal, docFiles, docSlots, setCurrentStep, extraFields, extraValues } = flow;
 
   return (
     <div className="space-y-5">
@@ -96,7 +96,7 @@ export function StepReview({ flow }: { flow: Flow }) {
           </button>
         </div>
         <ul className="mt-2.5 space-y-1.5">
-          {DOC_SLOTS.map((slot) => {
+          {docSlots.map((slot) => {
             const file = docFiles[slot.id];
             return (
               <li key={slot.id} className="flex items-center gap-2 text-[13px]">

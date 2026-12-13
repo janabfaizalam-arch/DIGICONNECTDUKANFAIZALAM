@@ -7,6 +7,7 @@ import {
   FileText,
   HeartHandshake,
   Shield,
+  Landmark,
   UserCheck,
   type LucideIcon,
 } from "lucide-react";
@@ -90,10 +91,18 @@ export const CATEGORIES = [
 export const DOC_SLOTS = [
   { id: "aadhaar", label: "Aadhaar Card", hint: "Front and back. JPG or PDF.", icon: UserCheck },
   { id: "pan", label: "PAN Card", hint: "A clear photo of the card.", icon: CreditCard },
+  { id: "passbook", label: "Bank Passbook", hint: "First page, with the account number and IFSC.", icon: Landmark },
   { id: "other", label: "Other Document", hint: "Anything else that supports this filing.", icon: FileText },
 ] as const;
 
-export type DocSlotId = "aadhaar" | "pan" | "other";
+export type DocSlotId = "aadhaar" | "pan" | "passbook" | "other";
+
+/** The slots a service shows unless it lists its own (`services.metadata.apply_doc_slots`). */
+export const DEFAULT_DOC_SLOT_IDS: readonly DocSlotId[] = ["aadhaar", "pan", "other"];
+
+export function isDocSlotId(value: unknown): value is DocSlotId {
+  return DOC_SLOTS.some((slot) => slot.id === value);
+}
 
 /**
  * What every application asks, whatever the service.

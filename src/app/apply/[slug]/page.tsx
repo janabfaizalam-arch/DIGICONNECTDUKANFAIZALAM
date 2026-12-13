@@ -4,7 +4,11 @@ import { getCurrentUser } from "@/lib/auth";
 import { portalServices } from "@/lib/portal-data";
 import { getPublicServiceBySlug } from "@/lib/services";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
+import { after } from "next/server";
+
 import { ApplyFlow } from "@/components/apply/apply-flow";
+import { recordApplyVisit } from "@/lib/crm/apply-visit";
+import { isDocSlotId, type DocSlotId } from "@/components/apply/shared";
 import { resolveItrServiceSlug } from "@/lib/itr/constants";
 import { getJourneyForApplyPage } from "@/lib/whatsapp/journey";
 
@@ -57,9 +61,14 @@ export default async function ApplySlugPage({ params, searchParams }: PageProps)
     redirect(`/customer/login?redirect=${encodeURIComponent(back)}`);
   }
 
+  // The office sees this customer in the CRM from the moment the form opens,
+  // paid or not. After the response, so the page never waits on it.
+  after(() => recordApplyVisit({ userId: user.id, serviceSlug: resolvedSlug, serviceTitle: service.title }));
+
   const supabaseAdmin = getSupabaseAdmin();
   let userProfile = null;
   let simpleForm: { defaultState?: string } | null = null;
+  let docSlotIds: DocSlotId[] | null = null;
 
   if (supabaseAdmin) {
     const [{ data }, { data: serviceRow }] = await Promise.all([
@@ -69,6 +78,9 @@ export default async function ApplySlugPage({ params, searchParams }: PageProps)
     userProfile = data;
     // A service can ask for the short form: name, mobile and address only.
     const metadata = (serviceRow?.metadata ?? null) as Record<string, unknown> | null;
+    if (Array.isArray(metadata?.apply_doc_slots)) {
+      docSlotIds = metadata.apply_doc_slots.filter(isDocSlotId);
+    }
     if (metadata?.apply_simple_form === true) {
       simpleForm = {
         defaultState: typeof metadata.apply_default_state === "string" ? metadata.apply_default_state : undefined,
@@ -102,6 +114,7 @@ export default async function ApplySlugPage({ params, searchParams }: PageProps)
       initialServiceSlug={resolvedSlug}
       initialProfileFields={profileFields}
       simpleForm={simpleForm}
+      docSlotIds={docSlotIds}
       whatsappJourney={journey ? { firstName: journey.name.split(" ")[0] ?? "", lang: journey.lang } : null}
     />
   );

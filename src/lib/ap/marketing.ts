@@ -13,7 +13,7 @@ export function buildPartnerWhatsAppCaption(input: {
   const code = input.partnerCode.trim() || "—";
 
   return [
-    `Namaste! I am ${name} (DC Partner ${code}) with DigiConnect Dukan.`,
+    `Hi! I am ${name} (DC Partner ${code}) with DigiConnect Dukan.`,
     `I can help you with ${title} — document guidance, application support and status updates.`,
     `DigiConnect Dukan — Connecting People. Empowering Digital India.`,
     `Powered by RNoS India Pvt. Ltd.`,

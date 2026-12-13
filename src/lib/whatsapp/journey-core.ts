@@ -8,7 +8,7 @@
  * reads (Hinglish, Hindi, English). The IO lives in journey.ts.
  */
 
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomInt } from "node:crypto";
 
 export type JourneyLang = "hinglish" | "hi" | "en";
 
@@ -300,6 +300,56 @@ export function linkFailedMessage(lang: JourneyLang): JourneyMessage {
       hinglish: "Maaf kijiye, abhi link banane mein dikkat aayi 🙏 Hamari team aapko jaldi yahin link bhejegi.",
       hi: "माफ़ कीजिए, अभी लिंक बनाने में दिक्कत आई 🙏 हमारी टीम जल्दी ही आपको यहीं लिंक भेजेगी।",
       en: "Sorry, we couldn't create your link just now 🙏 Our team will send it to you here shortly.",
+    }),
+  };
+}
+
+/*
+  Login details for an account the bot made.
+
+  Easy to read aloud and type on a phone: no 0/O, 1/l/I, and the digits are
+  kept together. 10 characters from a 54-symbol alphabet is ~57 bits.
+*/
+const PASSWORD_LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz";
+const PASSWORD_DIGITS = "23456789";
+
+export function createCustomerPassword(): string {
+  let letters = "";
+  for (let i = 0; i < 6; i += 1) letters += PASSWORD_LETTERS[randomInt(PASSWORD_LETTERS.length)];
+  let digits = "";
+  for (let i = 0; i < 4; i += 1) digits += PASSWORD_DIGITS[randomInt(PASSWORD_DIGITS.length)];
+  return `${letters}${digits}`;
+}
+
+export function accountDetailsMessage(
+  lang: JourneyLang,
+  input: { customerCode: string | null; mobile: string; password: string; loginUrl: string },
+): JourneyMessage {
+  const id = input.customerCode ? `${input.customerCode}\n` : "";
+  return {
+    kind: "text",
+    body: pick(lang, {
+      hinglish:
+        "Aapka DigiConnect account ban gaya ✅\n\n" +
+        (id ? `Customer ID: ${id}` : "") +
+        `Login ID: ${input.mobile}\n` +
+        `Password: ${input.password}\n\n` +
+        `Login: ${input.loginUrl}\n` +
+        "Isse apni applications aur receipt kabhi bhi dekh sakte hain. Password kisi ke saath share na karein.",
+      hi:
+        "आपका DigiConnect अकाउंट बन गया ✅\n\n" +
+        (id ? `कस्टमर ID: ${id}` : "") +
+        `लॉगिन ID: ${input.mobile}\n` +
+        `पासवर्ड: ${input.password}\n\n` +
+        `लॉगिन: ${input.loginUrl}\n` +
+        "इससे अपनी एप्लिकेशन और रसीद कभी भी देख सकते हैं। पासवर्ड किसी के साथ साझा न करें।",
+      en:
+        "Your DigiConnect account is ready ✅\n\n" +
+        (id ? `Customer ID: ${id}` : "") +
+        `Login ID: ${input.mobile}\n` +
+        `Password: ${input.password}\n\n` +
+        `Log in: ${input.loginUrl}\n` +
+        "See your applications and receipts any time. Don't share this password with anyone.",
     }),
   };
 }
