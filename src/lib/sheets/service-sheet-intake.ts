@@ -435,7 +435,7 @@ async function applyStatus(applicationId: string, next: string, options: { quiet
       customerId,
     });
   } else if (next === "completed") {
-    await triggerWhatsAppNotification("completed", applicationId, { actorOrigin: "admin" });
+    // The "kaam pura" WhatsApp goes with the status change above.
     const settled = await settleCommissionForCompletedApplication({ applicationId, actorId });
     if (!settled.ok) console.error("[service-sheet-intake] commission_settlement_failed", { applicationId });
   }

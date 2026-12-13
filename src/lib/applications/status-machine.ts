@@ -151,9 +151,7 @@ export function canTransitionStatus(
   }
 
   if (COMPLETION_STATUSES.includes(toStatus)) {
-    if (!ctx.hasFinalDocument) {
-      return { ok: false, message: "Upload a final document before marking completed." };
-    }
+    // A final document is optional: many services finish with nothing to hand over.
     if (ctx.missingRequiredDocuments) {
       return { ok: false, message: "Required documents are still missing." };
     }
@@ -163,7 +161,6 @@ export function canTransitionStatus(
     if (fromKey === "cancelled" || fromKey === "refunded") {
       return { ok: false, message: `Application is ${fromKey} and cannot be completed.` };
     }
-    // Allow complete from active workflow states when final document present.
     return { ok: true };
   }
 
@@ -224,6 +221,7 @@ export function whatsappEventForStatusChange(
   | "processing_started"
   | "objection_resolved"
   | "under_review"
+  | "completed"
   | null {
   const prev = normalizeWorkflowStatus(previousStatus);
   const next = normalizeWorkflowStatus(nextStatus);
@@ -239,5 +237,6 @@ export function whatsappEventForStatusChange(
   // `under_review` normalizes to in_progress — detect raw value for the dedicated campaign.
   if (rawNext === "under_review" || rawNext === "review") return "under_review";
   if (next === "in_progress") return "processing_started";
+  if (next === "completed") return "completed";
   return null;
 }

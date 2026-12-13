@@ -29,9 +29,9 @@ describe("final document can be attached from the Save Changes panel", () => {
   const route = readSrc("src/app/api/admin/applications/[id]/route.ts");
   const machine = readSrc("src/lib/applications/status-machine.ts");
 
-  it("still gates completion on a final document", () => {
-    // The gate is correct; it was the missing control that was the bug.
-    expect(machine).toContain("Upload a final document before marking completed.");
+  it("does not require a final document to complete", () => {
+    // Optional by request: many services finish with nothing to hand over.
+    expect(machine).not.toContain("Upload a final document before marking completed.");
   });
 
   it("offers a file input outside the Complete & Send dialog", () => {

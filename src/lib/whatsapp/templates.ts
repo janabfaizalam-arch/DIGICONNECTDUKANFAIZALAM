@@ -110,7 +110,7 @@ export function buildApplicationTemplateParams(
       detail = truncate(ctx.notes || "Kami door ho gayi hai. Kaam aage badh raha hai");
       break;
     case "completed":
-      detail = truncate(ctx.notes || "Aapka kaam pura ho gaya hai");
+      detail = truncate(ctx.notes || "Aapka kaam pura ho gaya hai. DigiConnect Dukan chunne ke liye dhanyavaad");
       break;
     case "final_document":
       detail = truncate(
