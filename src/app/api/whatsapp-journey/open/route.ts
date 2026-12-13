@@ -17,13 +17,36 @@ export const runtime = "nodejs";
  * submit forms, so a preview cannot spend the one-time sign-in. The token is
  * the credential; it was delivered only to the customer's WhatsApp number.
  */
+/**
+ * Refuse only a post that is clearly from another site.
+ *
+ * In-app browsers (WhatsApp's included) and pages with a strict referrer
+ * policy send `Origin: null` for our own form, and behind Vercel the request
+ * URL's host is not always the public one — so the Origin is compared with
+ * the Host the browser used, and `null` is decided by Sec-Fetch-Site.
+ */
+function isCrossSite(request: Request): boolean {
+  const fetchSite = request.headers.get("sec-fetch-site");
+  if (fetchSite === "cross-site") return true;
+  const origin = request.headers.get("origin");
+  if (!origin || origin === "null") return false;
+  const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? new URL(request.url).host;
+  try {
+    const originHost = new URL(origin).host;
+    // www.rnos.in and rnos.in are the same site.
+    const bare = (h: string) => h.toLowerCase().replace(/^www\./, "");
+    return bare(originHost) !== bare(host.split(",")[0].trim());
+  } catch {
+    return true;
+  }
+}
+
 export async function POST(request: Request) {
   const rate = checkRateLimit(`wa-journey-open:${getClientIp(request)}`, 20, 60_000);
   if (!rate.ok) return rateLimitResponse(rate.retryAfter);
 
   const url = new URL(request.url);
-  const origin = request.headers.get("origin");
-  if (origin && origin !== url.origin) {
+  if (isCrossSite(request)) {
     return NextResponse.json({ ok: false, error: "Forbidden" }, { status: 403 });
   }
 

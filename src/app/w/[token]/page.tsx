@@ -8,9 +8,10 @@ export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Your application | DigiConnect Dukan",
-  // A personal link: never index it, never send the token on as a referrer.
+  // A personal link: never index it, and never send its path to another site.
+  // ("no-referrer" made browsers post our own form with Origin: null.)
   robots: { index: false, follow: false },
-  referrer: "no-referrer",
+  referrer: "same-origin",
 };
 
 /**
