@@ -81,7 +81,9 @@ export function getAuthHmacSecret(): string {
 /** HMAC_SHA256(SERVER_SECRET, normalizedPhone + ":" + pin) — used as Supabase Auth password. */
 export function derivePinPassword(localPhone: string, pin: string): string {
   const secret = getAuthHmacSecret();
-  return crypto.createHmac("sha256", secret).update(`${localPhone}:${pin}`).digest("hex");
+  // The prefix gives an upper-case letter, a digit and a symbol, so the Auth
+  // password policy (which rejected plain hex as weak_password) accepts it.
+  return `Dc9!${crypto.createHmac("sha256", secret).update(`${localPhone}:${pin}`).digest("hex")}`;
 }
 
 export function hashOtp(otp: string): string {
