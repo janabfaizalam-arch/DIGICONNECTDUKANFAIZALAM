@@ -412,7 +412,8 @@ async function applyStatus(applicationId: string, next: string, options: { quiet
       newStatus: next,
       actorId,
       actorOrigin: "admin",
-      note,
+      // The history note is for the office; the customer gets the standard message.
+      note: null,
       dispatchCustomerWhatsApp: Boolean(mobile),
       recipientMobile: mobile || null,
       customerName,
@@ -430,7 +431,7 @@ async function applyStatus(applicationId: string, next: string, options: { quiet
       customerName,
       serviceName: String(app.service_name ?? ""),
       status: next,
-      progressMessage: "Aapka form vibhag mein jama kar diya gaya hai. Aage ki jaankari hum WhatsApp par denge.",
+      progressMessage: "Aapka form vibhag mein jama ho gaya hai. Aage ki jaankari WhatsApp par milegi.",
       customerId,
     });
   } else if (next === "completed") {
