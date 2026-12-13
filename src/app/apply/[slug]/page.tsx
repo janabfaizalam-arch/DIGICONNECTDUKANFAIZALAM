@@ -6,10 +6,11 @@ import { getPublicServiceBySlug } from "@/lib/services";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { ApplyFlow } from "@/components/apply/apply-flow";
 import { resolveItrServiceSlug } from "@/lib/itr/constants";
+import { getJourneyForApplyPage } from "@/lib/whatsapp/journey";
 
 type PageProps = {
   params: Promise<{ slug: string }>;
-  searchParams?: Promise<{ services?: string; plan?: string }>;
+  searchParams?: Promise<{ services?: string; plan?: string; wj?: string }>;
 };
 
 export const dynamic = "force-dynamic";
@@ -39,8 +40,9 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   };
 }
 
-export default async function ApplySlugPage({ params }: PageProps) {
+export default async function ApplySlugPage({ params, searchParams }: PageProps) {
   const { slug } = await params;
+  const query = (await searchParams) ?? {};
   const resolvedSlug = resolveItrServiceSlug(slug);
   const service = await getPublicServiceBySlug(resolvedSlug);
 
@@ -51,7 +53,8 @@ export default async function ApplySlugPage({ params }: PageProps) {
   const user = await getCurrentUser();
 
   if (!user) {
-    redirect(`/login/customer?redirect=${encodeURIComponent(`/apply/${slug}`)}`);
+    const back = `/apply/${slug}${query.wj ? `?wj=${encodeURIComponent(query.wj)}` : ""}`;
+    redirect(`/customer/login?redirect=${encodeURIComponent(back)}`);
   }
 
   const supabaseAdmin = getSupabaseAdmin();
@@ -66,8 +69,13 @@ export default async function ApplySlugPage({ params }: PageProps) {
     userProfile = data;
   }
 
+  // Arrived from a WhatsApp application link: greet, and pre-fill what the bot
+  // was told. Only a journey this signed-in customer opened is honoured.
+  const journey = await getJourneyForApplyPage(query.wj, user.id);
+
   const profileFields = {
-    mobile: userProfile?.mobile ?? "",
+    name: journey?.name ?? "",
+    mobile: userProfile?.mobile || journey?.mobile || "",
     pincode: userProfile?.pincode ?? "",
     city: userProfile?.city ?? "",
     state: userProfile?.state ?? "",
@@ -82,5 +90,11 @@ export default async function ApplySlugPage({ params }: PageProps) {
     this one flow asks them, so there is a single form to maintain and a single
     place a question can be added from.
   */
-  return <ApplyFlow initialServiceSlug={resolvedSlug} initialProfileFields={profileFields} />;
+  return (
+    <ApplyFlow
+      initialServiceSlug={resolvedSlug}
+      initialProfileFields={profileFields}
+      whatsappJourney={journey ? { firstName: journey.name.split(" ")[0] ?? "", lang: journey.lang } : null}
+    />
+  );
 }

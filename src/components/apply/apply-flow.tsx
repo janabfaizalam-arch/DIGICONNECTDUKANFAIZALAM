@@ -3,12 +3,13 @@
 import dynamic from "next/dynamic";
 import Script from "next/script";
 import Image from "@/components/ui/safe-image";
-import { AnimatePresence, LazyMotion, domAnimation, m } from "framer-motion";
+import { AnimatePresence, LazyMotion, MotionConfig, domAnimation, m } from "framer-motion";
 import {
   ArrowLeft,
   ArrowRight,
   Camera,
   Check,
+  MessageCircle,
   CloudUpload,
   Loader2,
   RotateCcw,
@@ -104,6 +105,8 @@ export function ApplyFlow(options: ApplyFlowOptions) {
 
   return (
     <LazyMotion features={domAnimation} strict>
+      {/* Every transition below follows the device's reduce-motion setting. */}
+      <MotionConfig reducedMotion="user">
       <Script
         src="https://checkout.razorpay.com/v1/checkout.js"
         strategy="afterInteractive"
@@ -175,6 +178,30 @@ export function ApplyFlow(options: ApplyFlowOptions) {
               "calc(var(--wizard-bottom-nav-height, 0px) + var(--sticky-action-bar-height, 0px) + env(safe-area-inset-bottom) + 2rem)",
           }}
         >
+          {options.whatsappJourney && !done ? (
+            <div
+              role="status"
+              className="mb-4 flex items-center gap-3 rounded-2xl bg-white/80 px-4 py-3 text-[13.5px] ring-1 ring-black/[0.05] backdrop-blur"
+            >
+              <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[#e7f8ee] text-[#128c4a]">
+                <MessageCircle aria-hidden="true" className="size-[18px]" />
+              </span>
+              <span className="min-w-0 leading-snug text-[var(--dc-muted)]">
+                <strong className="block font-bold text-[var(--dc-ink)]">
+                  {options.whatsappJourney.lang === "en"
+                    ? `Welcome from WhatsApp, ${options.whatsappJourney.firstName}`
+                    : options.whatsappJourney.lang === "hi"
+                      ? `WhatsApp से स्वागत है, ${options.whatsappJourney.firstName} जी`
+                      : `WhatsApp se swagat hai, ${options.whatsappJourney.firstName} ji`}
+                </strong>
+                {options.whatsappJourney.lang === "en"
+                  ? "Your details are pre-filled. Every update will reach you on WhatsApp."
+                  : options.whatsappJourney.lang === "hi"
+                    ? "आपकी जानकारी पहले से भरी है। हर अपडेट WhatsApp पर मिलेगा।"
+                    : "Aapki details pehle se bhari hain. Har update WhatsApp par milega."}
+              </span>
+            </div>
+          ) : null}
           <AnimatePresence mode="wait">
             <m.div
               key={currentStep}
@@ -383,6 +410,7 @@ export function ApplyFlow(options: ApplyFlowOptions) {
           )}
         </div>
       ) : null}
+      </MotionConfig>
     </LazyMotion>
   );
 }
