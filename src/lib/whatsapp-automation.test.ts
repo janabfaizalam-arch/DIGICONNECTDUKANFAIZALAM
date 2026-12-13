@@ -47,3 +47,14 @@ describe("one message per paid purchase", () => {
     expect(dispatch).toHaveBeenCalledOnce();
   });
 });
+
+describe("customer lookup", () => {
+  it("finds a paid application whose user has a profile (no profiles embed)", async () => {
+    const USER = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+    db.tables.applications[0].user_id = USER;
+    db.tables.profiles = [{ id: USER, full_name: "Riya Sharma", mobile: "9876543210" }];
+    const result = await triggerWhatsAppNotification("payment_success", APP);
+    expect(result).not.toMatchObject({ reason: "application_not_found" });
+    expect(dispatch).toHaveBeenCalledOnce();
+  });
+});

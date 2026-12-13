@@ -3,7 +3,6 @@
 import { useEffect, useState, use, useCallback } from "react";
 import Link from "next/link";
 import { CheckCircle2, ShieldCheck, AlertCircle, ArrowLeft, Receipt, Loader2 } from "lucide-react";
-import { WhatsappAuthFlow } from "@/components/auth/whatsapp-auth-flow";
 import { RazorpayCheckoutButton } from "@/components/payments/razorpay-checkout-button";
 
 type PaymentLinkDetails = {
@@ -179,14 +178,29 @@ export default function CustomerPaymentPage({ params }: { params: Promise<{ code
               <span className="bg-blue-600 text-white p-1.5 rounded-xl text-sm font-bold flex items-center justify-center h-8 w-8">D</span>
               <span>DigiConnect Dukan</span>
             </div>
-            <h2 className="text-2xl font-bold text-slate-800">Verify Your Identity</h2>
-            <p className="text-slate-500 text-sm mt-1">Please verify using WhatsApp OTP to view & pay this link.</p>
+            <h2 className="text-2xl font-bold text-slate-800">Sign in to pay</h2>
+            <p className="text-slate-500 text-sm mt-1">Sign in to your DigiConnect account to view and pay this link.</p>
           </div>
-          
-          <WhatsappAuthFlow 
-            purpose="login" 
-            onSuccess={() => checkAuth()} 
-          />
+
+          {/*
+            The WhatsApp OTP endpoints this page used were retired with the PIN/OTP
+            login; sign-in now happens on /customer/login, which brings the customer
+            straight back here.
+          */}
+          <div className="flex flex-col gap-3">
+            <Link
+              href={`/customer/login?redirect=${encodeURIComponent(`/pay/${code}`)}`}
+              className="inline-flex min-h-12 items-center justify-center rounded-full bg-blue-600 px-6 font-bold text-white"
+            >
+              Sign in
+            </Link>
+            <Link
+              href="/customer/signup"
+              className="inline-flex min-h-12 items-center justify-center rounded-full border border-slate-200 px-6 font-bold text-slate-800"
+            >
+              Create account
+            </Link>
+          </div>
         </div>
       </div>
     );

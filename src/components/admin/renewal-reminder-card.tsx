@@ -51,7 +51,7 @@ function manualReminderUrl(renewal: RenewalRow) {
   const when = left <= 0 ? "aaj" : left === 1 ? "kal" : `${left} din mein`;
   return buildCustomerWhatsAppUrl(
     [
-      `Namaste ${renewal.customer_name},`,
+      `Hi ${renewal.customer_name},`,
       `Aapka ${renewal.service_name}${renewal.reference_number ? ` (Ref ${renewal.reference_number})` : ""} ${formatDate(renewal.renewal_date)} ko renew hona hai — ${when}.`,
       "Samay par renew karwane ke liye isi number par reply karein.",
       "— DigiConnect Dukan",

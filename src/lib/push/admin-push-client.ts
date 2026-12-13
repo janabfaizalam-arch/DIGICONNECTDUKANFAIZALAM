@@ -22,8 +22,19 @@ export function isWebPushSupported(): boolean {
   );
 }
 
+export type PushSetupResult = { ok: boolean; reason?: string; test?: string };
+
 export async function ensureAdminPushSubscription(options: { sendTest?: boolean } = {}): Promise<boolean> {
-  if (!isWebPushSupported() || Notification.permission !== "granted") return false;
+  return (await setupAdminPush(options)).ok;
+}
+
+/** Same as ensureAdminPushSubscription, but says why it failed (for the test button). */
+export async function setupAdminPush(options: { sendTest?: boolean } = {}): Promise<PushSetupResult> {
+  if (typeof window === "undefined" || !("serviceWorker" in navigator) || !("PushManager" in window)) {
+    return { ok: false, reason: "unsupported" };
+  }
+  if (!process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY) return { ok: false, reason: "not_configured" };
+  if (Notification.permission !== "granted") return { ok: false, reason: `permission_${Notification.permission}` };
 
   try {
     const registration =
@@ -43,8 +54,10 @@ export async function ensureAdminPushSubscription(options: { sendTest?: boolean 
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(subscription.toJSON()),
     });
-    return response.ok;
-  } catch {
-    return false;
+    const data = (await response.json().catch(() => ({}))) as { test?: string; message?: string };
+    if (!response.ok) return { ok: false, reason: data.message || `http_${response.status}` };
+    return { ok: true, test: data.test };
+  } catch (err) {
+    return { ok: false, reason: err instanceof Error ? err.message : "subscribe_failed" };
   }
 }

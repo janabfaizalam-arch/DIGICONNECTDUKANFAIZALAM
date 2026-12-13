@@ -230,7 +230,9 @@ export function validatePartnerApplication(raw: unknown): ValidationResult {
       aadhaarNumber,
       panNumber,
       gstin: trimmedOrNull(body.gstin)?.toUpperCase() ?? null,
-      referralSource: trimmedOrNull(body.referralSource),
+      // Where they came from, e.g. "facebook / paid / dc_partner_signup" (see
+      // lib/marketing/attribution.ts). Free text from the browser: capped.
+      referralSource: trimmedOrNull(body.referralSource)?.slice(0, 120) ?? null,
       about,
       password,
     },

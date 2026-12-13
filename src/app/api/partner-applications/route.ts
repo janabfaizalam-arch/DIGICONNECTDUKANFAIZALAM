@@ -7,6 +7,7 @@ import {
 } from "@/lib/partner-applications";
 import { findAuthUserByEmail, isEmailTakenError } from "@/lib/ap/provision-partner";
 import { agencyInternalEmail } from "@/lib/auth/phone";
+import { readRequestCookie, sendConversionEvent } from "@/lib/meta/conversions-api";
 import { checkRateLimit, getClientIp, rateLimitResponse } from "@/lib/rate-limit";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 
@@ -53,7 +54,12 @@ export async function POST(request: Request) {
     );
   }
 
-  const input = validated.value;
+  // An event id, Meta's click id and where they came from (ad / bot link).
+  const tracking = readTracking(body);
+  const input = {
+    ...validated.value,
+    referralSource: validated.value.referralSource ?? tracking?.source ?? null,
+  };
 
   /*
     Someone who already partners with us should sign in, not re-apply.
@@ -127,11 +133,52 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, field: "password", error: passwordSet.error }, { status: passwordSet.status });
   }
 
+  // Tell Meta a partner signed up, so the partner ads can learn from real
+  // signups. Only with marketing consent; never blocks or fails the signup.
+  if (tracking) {
+    await sendConversionEvent(request, {
+      eventName: "SubmitApplication",
+      eventId: tracking.eventId,
+      eventSourceUrl: tracking.pageUrl,
+      user: {
+        mobile: input.mobile,
+        email: input.email,
+        city: input.district,
+        state: input.state,
+        pin: input.pin,
+        ip: getClientIp(request),
+        userAgent: request.headers.get("user-agent"),
+        fbc: tracking.fbc ?? readRequestCookie(request, "_fbc"),
+        fbp: readRequestCookie(request, "_fbp"),
+      },
+    });
+  }
+
   return NextResponse.json({
     ok: true,
     trackingCode: String(data.tracking_code),
     message: "Application received. We will review it and get in touch.",
   });
+}
+
+/** The form's `tracking` block: an event id, Meta's click id and the page URL. All optional. */
+type Tracking = { eventId: string; source: string | null; fbc: string | null; pageUrl: string | null };
+
+/** The form's `tracking` block. Everything in it comes from the browser, so each part is checked. */
+function readTracking(body: unknown): Tracking | null {
+  const tracking = (body as { tracking?: unknown } | null)?.tracking;
+  if (!tracking || typeof tracking !== "object") return null;
+  const { eventId, source, fbc, pageUrl } = tracking as Record<string, unknown>;
+  if (typeof eventId !== "string" || !/^[\w-]{8,64}$/.test(eventId)) return null;
+  return {
+    eventId,
+    // e.g. "facebook / paid / dc_partner_signup"; same characters attribution.ts keeps.
+    source:
+      typeof source === "string" && /^[\p{L}\p{N} _.:+\-|/]{1,120}$/u.test(source.trim()) ? source.trim() : null,
+    fbc: typeof fbc === "string" && /^fb\.1\.\d{10,14}\.[\w-]{10,500}$/.test(fbc) ? fbc : null,
+    pageUrl:
+      typeof pageUrl === "string" && /^https:\/\/(www\.)?rnos\.in\/[\w\-/]*$/.test(pageUrl) ? pageUrl : null,
+  };
 }
 
 type Admin = NonNullable<ReturnType<typeof getSupabaseAdmin>>;

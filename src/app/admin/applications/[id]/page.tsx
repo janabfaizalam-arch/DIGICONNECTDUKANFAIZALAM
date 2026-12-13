@@ -124,7 +124,7 @@ export default async function AdminApplicationDetailPage({ params }: { params: P
   const manualInvoiceWhatsAppUrl = invoice
     ? buildCustomerWhatsAppUrl(
         [
-          `Namaste ${customer.name || "ji"},`,
+          `Hi ${customer.name || "ji"},`,
           `Aapka invoice ${invoice.invoice_number} (${application.service_name}) — ₹${Number(invoice.amount ?? 0).toLocaleString("en-IN")}.`,
           `Download: ${getInvoiceShareUrl(invoice.id)}`,
           "— DigiConnect Dukan",
