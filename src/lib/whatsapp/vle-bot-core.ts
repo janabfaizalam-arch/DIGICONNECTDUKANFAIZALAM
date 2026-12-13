@@ -10,6 +10,20 @@
  * in one place. Nothing here talks to Meta or the database (see vle-bot.ts).
  */
 
+import {
+  JOURNEY_IDS,
+  askNameMessage,
+  askServiceMessage,
+  detectJourneyLang,
+  matchCatalogService,
+  nameRetryMessage,
+  parseCustomerName,
+  serviceNotFoundMessage,
+  slugFromServiceId,
+  type CatalogService,
+  type JourneyLang,
+} from "@/lib/whatsapp/journey-core";
+
 export const VLE_BOT_SIGNUP_URL =
   "https://www.rnos.in/become-dc-partner/apply?utm_source=whatsapp&utm_medium=bot&utm_campaign=vle_bot";
 
@@ -21,11 +35,16 @@ export const BOT_IDS = {
   human: "vb_human",
   signup: "vb_signup",
   menu: "vb_menu",
+  apply: JOURNEY_IDS.apply,
+  status: JOURNEY_IDS.status,
 } as const;
 
-export type BotIntent = "menu" | "partner" | "services" | "qr" | "human" | "signup";
+export type BotIntent = "menu" | "partner" | "services" | "qr" | "human" | "signup" | "apply" | "status";
 
-export type BotStep = BotIntent | "unknown" | "handoff";
+export type BotStep = BotIntent | "unknown" | "handoff" | "apply_service" | "apply_name" | "apply_link";
+
+/** The service and name a customer gave the bot, on their way to the website. */
+export type BotJourney = { slug: string; title: string; name?: string };
 
 /** Kept on whatsapp_conversations.metadata.vle_bot. */
 export type BotState = {
@@ -34,6 +53,10 @@ export type BotState = {
   unknownCount: number;
   startedAt: string;
   updatedAt: string;
+  /** Language the customer writes in (customer journey only). */
+  lang?: JourneyLang;
+  /** Customer application journey in progress. */
+  journey?: BotJourney | null;
 };
 
 /** A message the bot sends: plain text, or a Meta `interactive` object. */
@@ -50,6 +73,13 @@ export type BotDecision =
       nextState: BotState;
       /** Tell the team: this person wants a human. */
       handoff: boolean;
+      /** Work for the IO layer, whose result it sends after `messages`. */
+      effects?: {
+        /** Create the CRM lead + personal /apply link and send it. */
+        createJourney?: { slug: string; title: string; name: string; lang: JourneyLang };
+        /** Look up this number's applications and send their status. */
+        lookupStatus?: { lang: JourneyLang };
+      };
     };
 
 export type BotInput = {
@@ -70,6 +100,8 @@ export type BotInput = {
   isFlowSubmission: boolean;
   state: BotState | null;
   now: Date;
+  /** Services a customer can apply for online (live catalog). */
+  catalog?: CatalogService[];
 };
 
 const MEDIA_TYPES = new Set(["image", "audio", "video", "document", "sticker", "location", "contacts"]);
@@ -86,6 +118,12 @@ const RE_RATES = /(price|rate|charges?|fees?|kitna|kitne|paisa|paise|commission|
 const RE_QR = /(\bqr\b|software|सॉफ्टवेयर|क्यूआर)/i;
 const RE_PARTNER =
   /(partner|signup|sign up|register|registration|join|judna|juden|jude|jud sakte|franchise|id kaise|id chahiye|पार्टनर|रजिस्टर|रजिस्ट्रेशन|जुड़|फ्रेंचाइजी)/i;
+const RE_PARTNER_STRONG = /(partner|franchise|\bvle\b|\bcsc\b|id kaise|id chahiye|पार्टनर|फ्रेंचाइजी)/i;
+const RE_STATUS =
+  /(\bstatus\b|stithi|sthiti|स्थिति|स्टेटस|kahan tak|kaha tak|kab tak milega|\btrack\b|meri application|mera form|my application)/i;
+const RE_APPLY =
+  /(\bapply\b|apply kar|aavedan|avedan|aawedan|आवेदन|अप्लाई|form bhar|banwana|banwani|banvana|banwane|banana hai|banani hai|बनवाना|बनवानी|बनाना है|yojana|योजना|\bscheme\b|i want|i need|chahiye mujhe|mujhe .* chahiye)/i;
+const RE_LINK = /(\blink\b|लिंक)/i;
 const RE_SERVICES =
   /(service|sewa|seva|kaam|work|list|pan\b|aadha?ar|voter|licen[cs]e|\bdl\b|gst|itr|pvc|certificate|praman|ration|ayushman|सेवा|सर्विस|आधार|पैन|राशन)/i;
 
@@ -104,13 +142,20 @@ export function detectIntent(text: string | null, replyId: string | null): BotIn
       return "signup";
     case BOT_IDS.menu:
       return "menu";
+    case BOT_IDS.apply:
+      return "apply";
+    case BOT_IDS.status:
+      return "status";
     default:
+      if (slugFromServiceId(replyId) || replyId === JOURNEY_IDS.serviceOther) return "apply";
       break;
   }
   const t = String(text ?? "").trim();
   if (!t) return null;
   if (RE_MENU.test(t)) return "menu";
+  if (RE_STATUS.test(t)) return "status";
   if (RE_HUMAN.test(t)) return "human";
+  if (RE_APPLY.test(t) && !RE_PARTNER_STRONG.test(t)) return "apply";
   if (RE_RATES.test(t)) return "human";
   if (RE_QR.test(t)) return "qr";
   if (RE_PARTNER.test(t)) return "partner";
@@ -134,8 +179,8 @@ function menuMessage(profileName: string | null, opening?: string): BotMessage {
     opening ??
     `Hi${firstName(profileName)} 👋\n` +
       "DigiConnect Dukan mein aapka swagat hai!\n\n" +
-      "Hum CSC / VLE, Cyber Cafe aur Jan Seva Kendra chalane walon ko 35+ digital services, " +
-      "FREE QR Print Software aur apna DC Partner panel dete hain.\n\n" +
+      "Apne liye kisi service (Driving Licence, Voter ID, Passport, ITR…) ke liye *apply* karna hai, " +
+      "ya CSC / VLE / Cyber Cafe ke liye *DC Partner* banna hai — dono yahin se.\n\n" +
       "Neeche *Option chuniye* dabaiye 👇";
   return {
     kind: "interactive",
@@ -150,6 +195,8 @@ function menuMessage(profileName: string | null, opening?: string): BotMessage {
           {
             title: "Options",
             rows: [
+              { id: BOT_IDS.apply, title: "Service ke liye apply", description: "Apni application online shuru karein" },
+              { id: BOT_IDS.status, title: "Application status", description: "Apni application ki taaza jaankari" },
               { id: BOT_IDS.partner, title: "DC Partner kaise banein", description: "Signup aur partner ke fayde" },
               { id: BOT_IDS.services, title: "Services ki list", description: "35+ digital aur government services" },
               { id: BOT_IDS.qr, title: "FREE QR Print Software", description: "Abhi bilkul FREE · poori setup guide" },
@@ -197,7 +244,8 @@ function servicesMessage(): BotMessage {
     "✅ PVC Card Printing\n✅ GST Registration & ITR\n✅ Government Certificates\n" +
     "✅ Aur bhi bahut si services\n" +
     "✅ QR Print Software (abhi FREE)\n\n" +
-    "Ye sab services DC Partner banke apne center se dijiye. Rates ke liye *Team se baat* dabaiye.";
+    "Ye sab services DC Partner banke apne center se dijiye. Rates ke liye *Team se baat* dabaiye.\n\n" +
+    "Khud ke liye apply karna hai? *apply* likhiye.";
   return {
     kind: "interactive",
     preview: body,
@@ -300,7 +348,133 @@ function answer(intent: BotIntent, input: BotInput): BotDecision {
       return { action: "send", intent, messages: qrMessages(), nextState: state(prev, "qr", now), handoff: false };
     case "human":
       return { action: "send", intent, messages: [handoffMessage("asked")], nextState: state(prev, "handoff", now), handoff: true };
+    case "apply":
+      return startApply(input);
+    case "status": {
+      const lang = langFor(input);
+      return {
+        action: "send",
+        intent,
+        messages: [],
+        nextState: { ...state(prev, "status", now), lang },
+        handoff: false,
+        effects: { lookupStatus: { lang } },
+      };
+    }
   }
+}
+
+/* ── Customer application journey ──────────────────────────────────────── */
+
+function langFor(input: BotInput): JourneyLang {
+  return detectJourneyLang(input.text, input.state?.lang);
+}
+
+function journeyState(input: BotInput, step: BotStep, journey: BotJourney | null, unknownCount = 0): BotState {
+  return { ...state(input.state, step, input.now, unknownCount), lang: langFor(input), journey };
+}
+
+/** Service known → ask the name; otherwise show the service list. */
+function startApply(input: BotInput): BotDecision {
+  const lang = langFor(input);
+  const catalog = input.catalog ?? [];
+  const fromTap = slugFromServiceId(input.replyId);
+  const service = fromTap
+    ? (catalog.find((s) => s.slug === fromTap) ?? null)
+    : input.replyId
+      ? null
+      : matchCatalogService(input.text, catalog);
+  if (service) return askName(input, { slug: service.slug, title: service.title });
+  return {
+    action: "send",
+    intent: "apply",
+    messages: [askServiceMessage(lang, catalog)],
+    nextState: journeyState(input, "apply_service", null),
+    handoff: false,
+  };
+}
+
+function askName(input: BotInput, journey: BotJourney): BotDecision {
+  const lang = langFor(input);
+  return {
+    action: "send",
+    intent: "apply",
+    messages: [askNameMessage(lang, journey.title)],
+    nextState: journeyState(input, "apply_name", journey),
+    handoff: false,
+  };
+}
+
+function sendLink(input: BotInput, journey: BotJourney & { name: string }): BotDecision {
+  const lang = langFor(input);
+  return {
+    action: "send",
+    intent: "apply",
+    messages: [],
+    nextState: journeyState(input, "apply_link", journey),
+    handoff: false,
+    effects: { createJourney: { slug: journey.slug, title: journey.title, name: journey.name, lang } },
+  };
+}
+
+function journeyHandoff(input: BotInput): BotDecision {
+  return {
+    action: "send",
+    intent: "unknown",
+    messages: [serviceNotFoundMessage(langFor(input))],
+    nextState: journeyState(input, "handoff", input.state?.journey ?? null),
+    handoff: true,
+  };
+}
+
+/**
+ * The next step of a journey already under way, or null when this message is
+ * not part of it (then the normal menu logic answers).
+ */
+function continueJourney(input: BotInput, intent: BotIntent | null): BotDecision | null {
+  const prev = input.state;
+  if (!prev) return null;
+  // A different choice (menu, team, status, partner…) always wins.
+  if (intent && intent !== "apply" && intent !== "services") return null;
+
+  if (prev.step === "apply_service") {
+    if (input.replyId === JOURNEY_IDS.serviceOther) return journeyHandoff(input);
+    const catalog = input.catalog ?? [];
+    const tapped = slugFromServiceId(input.replyId);
+    const service = tapped ? catalog.find((s) => s.slug === tapped) : matchCatalogService(input.text, catalog);
+    if (service) return askName(input, { slug: service.slug, title: service.title });
+    if (prev.unknownCount >= 1) return journeyHandoff(input);
+    return {
+      action: "send",
+      intent: "apply",
+      messages: [askServiceMessage(langFor(input), catalog)],
+      nextState: journeyState(input, "apply_service", null, prev.unknownCount + 1),
+      handoff: false,
+    };
+  }
+
+  if (prev.step === "apply_name" && prev.journey) {
+    const name = parseCustomerName(input.text);
+    if (name) return sendLink(input, { ...prev.journey, name });
+    if (prev.unknownCount >= 1) {
+      const fallback = parseCustomerName(input.profileName);
+      if (fallback) return sendLink(input, { ...prev.journey, name: fallback });
+      return journeyHandoff(input);
+    }
+    return {
+      action: "send",
+      intent: "apply",
+      messages: [nameRetryMessage(langFor(input))],
+      nextState: journeyState(input, "apply_name", prev.journey, prev.unknownCount + 1),
+      handoff: false,
+    };
+  }
+
+  // Link already sent: "link" asks for a fresh one.
+  if (prev.step === "apply_link" && prev.journey?.name && RE_LINK.test(String(input.text ?? ""))) {
+    return sendLink(input, { ...prev.journey, name: prev.journey.name });
+  }
+  return null;
 }
 
 /**
@@ -316,9 +490,17 @@ export function decideBotReply(input: BotInput): BotDecision {
   const prev = input.state;
   const intent = input.type === "request_welcome" ? "menu" : detectIntent(input.text, input.replyId);
 
-  // Handed to the team: stay quiet unless the person asks for the menu again.
+  // Handed to the team: stay quiet unless the person asks for the menu or their status.
   if (prev?.step === "handoff") {
-    return intent === "menu" ? answer("menu", input) : { action: "none", reason: "handed_off" };
+    if (intent === "menu" || intent === "status") return answer(intent, input);
+    if (intent === "apply" && input.replyId) return answer(intent, input);
+    return { action: "none", reason: "handed_off" };
+  }
+
+  // In the middle of an application: the service list, the name, the link.
+  if (!MEDIA_TYPES.has(input.type)) {
+    const next = continueJourney(input, intent);
+    if (next) return next;
   }
 
   // Voice notes, photos, documents: a person should look at them.
@@ -371,9 +553,20 @@ export function readBotState(metadata: unknown): BotState | null {
   const raw = metadata && typeof metadata === "object" ? (metadata as Record<string, unknown>).vle_bot : null;
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
-  const steps: BotStep[] = ["menu", "partner", "services", "qr", "human", "signup", "unknown", "handoff"];
+  const steps: BotStep[] = [
+    "menu", "partner", "services", "qr", "human", "signup", "unknown", "handoff",
+    "apply", "status", "apply_service", "apply_name", "apply_link",
+  ];
   if (!steps.includes(r.step as BotStep)) return null;
+  const lang = r.lang === "hi" || r.lang === "en" || r.lang === "hinglish" ? r.lang : undefined;
+  const j = r.journey && typeof r.journey === "object" ? (r.journey as Record<string, unknown>) : null;
+  const journey =
+    j && typeof j.slug === "string" && typeof j.title === "string"
+      ? { slug: j.slug, title: j.title, ...(typeof j.name === "string" ? { name: j.name } : {}) }
+      : null;
   return {
+    ...(lang ? { lang } : {}),
+    ...(journey ? { journey } : {}),
     step: r.step as BotStep,
     unknownCount: Number.isFinite(Number(r.unknownCount)) ? Math.max(0, Number(r.unknownCount)) : 0,
     startedAt: typeof r.startedAt === "string" ? r.startedAt : new Date(0).toISOString(),

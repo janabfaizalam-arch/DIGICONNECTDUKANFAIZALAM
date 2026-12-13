@@ -56,7 +56,11 @@ export interface ApplyFlowOptions {
     pincode: string;
     city: string;
     state: string;
+    /** Pre-filled name, e.g. the one the customer gave the WhatsApp bot. */
+    name?: string;
   };
+  /** Set when the customer arrived from their WhatsApp application link. */
+  whatsappJourney?: { firstName: string; lang: "hinglish" | "hi" | "en" } | null;
 }
 
 export function useApplyFlow({
@@ -85,7 +89,7 @@ export function useApplyFlow({
   const [keyboardHeight,    setKeyboardHeight]    = useState(0);
 
   const [customer, setCustomer] = useState<CustomerForm>({
-    name:     "",
+    name:     initialProfileFields?.name    ?? "",
     mobile:   initialProfileFields?.mobile  ?? "",
     pincode:  initialProfileFields?.pincode ?? "",
     city:     initialProfileFields?.city    ?? "",

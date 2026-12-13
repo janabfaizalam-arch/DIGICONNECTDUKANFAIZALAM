@@ -200,7 +200,10 @@ export async function middleware(request: NextRequest) {
 
   // Preserve WhatsApp OTP customer auth entrypoints
   if (pathname === "/login" || pathname === "/login/customer" || pathname === "/customer-login") {
-    return NextResponse.redirect(new URL("/customer/login", request.url));
+    // Keep ?redirect= so /apply (and WhatsApp links) land back where they started.
+    const url = request.nextUrl.clone();
+    url.pathname = "/customer/login";
+    return NextResponse.redirect(url);
   }
   if (pathname === "/signup") {
     return NextResponse.redirect(new URL("/customer/signup", request.url));

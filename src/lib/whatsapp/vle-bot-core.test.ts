@@ -77,7 +77,7 @@ describe("decideBotReply", () => {
     expect(msg.body.text.startsWith("Hi Ramesh 👋")).toBe(true);
     expect(msg.body.text).not.toContain("Namaste");
     const rows = msg.action.sections[0].rows.map((r: { id: string }) => r.id);
-    expect(rows).toEqual([BOT_IDS.partner, BOT_IDS.services, BOT_IDS.qr, BOT_IDS.human]);
+    expect(rows).toEqual([BOT_IDS.apply, BOT_IDS.status, BOT_IDS.partner, BOT_IDS.services, BOT_IDS.qr, BOT_IDS.human]);
     if (d.action === "send") expect(d.nextState.step).toBe("menu");
   });
 
