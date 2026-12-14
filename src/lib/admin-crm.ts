@@ -1,3 +1,10 @@
+import {
+  APPLICATION_VIEWS,
+  applicationViewQueryPlan,
+  countApplicationViews,
+  isApplicationViewKey,
+  type ApplicationViewCounts,
+} from "@/lib/admin/application-views";
 import { safeCurrency, safeDate, safeDateTime } from "@/lib/admin-format";
 import { referenceTail } from "@/lib/applications/reference";
 import { getApplicationCustomerIdentity } from "@/lib/admin/customer-resolver";
@@ -60,6 +67,14 @@ export type AdminPaymentDiagnostic = {
 
 export type AdminApplicationFilters = {
   query?: string;
+  /**
+   * One of the five tabs at the top of the queue.
+   *
+   * Separate from `status`, which stays for the exact-status links other
+   * screens still send. A view is a named set of statuses declared once in
+   * `application-views.ts`; `status` is a single value.
+   */
+  view?: string;
   status?: string;
   paymentStatus?: string;
   service?: string;
@@ -75,6 +90,15 @@ export type AdminApplicationsResult = {
   rows: AdminApplicationRow[];
   agents: PortalUser[];
   stats: AdminApplicationsCommandStats;
+  /**
+   * The number on each tab, derived from the same declaration the query uses.
+   *
+   * Not part of `stats` on purpose: `stats` is a bag of unrelated figures
+   * several screens read, and the whole point of these five is that they are
+   * the views, counted. Keeping them apart is what stops a number here being
+   * quietly recomputed somewhere else with a different rule.
+   */
+  viewCounts: ApplicationViewCounts;
   alerts: AdminApplicationsAlert[];
   filterOptions: AdminApplicationsFilterOptions;
   total: number;
@@ -133,6 +157,16 @@ function startOfTodayIso() {
   const date = new Date();
   date.setHours(0, 0, 0, 0);
   return date.toISOString();
+}
+
+/**
+ * Make a search term safe for a PostgREST `ilike` pattern.
+ *
+ * `%` and `_` are wildcards there, so a customer searching for a literal
+ * underscore in a service slug would otherwise match far more than they meant.
+ */
+function escapeLike(value: string) {
+  return value.replace(/[%_]/g, "\\$&");
 }
 
 function normalizeStatus(value: unknown) {
@@ -303,6 +337,7 @@ function isDocumentsMissing(application: Application) {
 
 async function getApplicationCommandMeta(): Promise<{
   stats: AdminApplicationsCommandStats;
+  viewCounts: ApplicationViewCounts;
   alerts: AdminApplicationsAlert[];
   filterOptions: AdminApplicationsFilterOptions;
 }> {
@@ -310,6 +345,7 @@ async function getApplicationCommandMeta(): Promise<{
   if (!supabase) {
     return {
       stats: EMPTY_COMMAND_STATS,
+      viewCounts: countApplicationViews([]),
       alerts: [],
       filterOptions: { services: [], paymentStatuses: [], statuses: [] },
     };
@@ -348,6 +384,12 @@ async function getApplicationCommandMeta(): Promise<{
     .reduce((total, application) => total + Number(application.fresh_payable_amount ?? application.real_payment_amount ?? application.total_amount ?? application.amount ?? 0), 0);
 
   return {
+    /*
+      The tab numbers, counted from the same status sets `getAdminApplications`
+      filters by. Every other figure below is computed here with its own rule,
+      which is exactly how the old tabs came to say 32 and show nothing.
+    */
+    viewCounts: countApplicationViews(withDocuments.map((application) => application.status)),
     stats: {
       totalApplications: withDocuments.length,
       newToday: withDocuments.filter((application) => application.created_at >= todayIso).length,
@@ -526,13 +568,31 @@ export async function getAdminApplications(filters: AdminApplicationFilters = {}
   const from = (page - 1) * pageSize;
   const to = from + pageSize - 1;
 
-  if (!supabase) return { rows: [], agents: [], stats: EMPTY_COMMAND_STATS, alerts: [], filterOptions: { services: [], paymentStatuses: [], statuses: [] }, total: 0, page, pageSize };
+  if (!supabase) return { rows: [], agents: [], stats: EMPTY_COMMAND_STATS, viewCounts: countApplicationViews([]), alerts: [], filterOptions: { services: [], paymentStatuses: [], statuses: [] }, total: 0, page, pageSize };
 
   let query = supabase
     .from("applications")
     .select("*", { count: "exact" })
     .order("created_at", { ascending: false })
     .range(from, to);
+
+  /*
+    The tab, applied from its declaration.
+
+    One switch over the descriptor in `application-views.ts`, so the rows this
+    returns are exactly the rows `countApplicationViews` counted. The old
+    ladder below stays for the exact-status links other screens send
+    (`?status=unassigned` from the dashboard, and so on) — it is no longer how
+    the tabs work.
+  */
+  if (isApplicationViewKey(filters.view)) {
+    const plan = applicationViewQueryPlan(filters.view);
+    if (plan?.op === "in") {
+      query = query.in(plan.column, plan.values);
+    } else if (plan?.op === "not_in") {
+      query = query.not(plan.column, "in", plan.postgrest);
+    }
+  }
 
   const status = normalizeStatus(filters.status);
   if (status === "today") {
@@ -607,8 +667,48 @@ export async function getAdminApplications(filters: AdminApplicationFilters = {}
       finds the row exactly as pasting the id fragment always did.
     */
     const term = referenceTail(search) ?? search;
-    const escaped = term.replace(/[%_]/g, "\\$&");
-    query = query.or(`id.ilike.%${escaped}%,service_name.ilike.%${escaped}%,service_slug.ilike.%${escaped}%,razorpay_payment_id.ilike.%${escaped}%,razorpay_order_id.ilike.%${escaped}%,form_data->>name.ilike.%${escaped}%,form_data->>mobile.ilike.%${escaped}%,form_data->>email.ilike.%${escaped}%`);
+    const escaped = escapeLike(term);
+
+    /*
+      A phone number, however it was written down.
+
+      Staff read numbers off a receipt or a WhatsApp chat, so the same person
+      arrives as "7007595931", "700 759 5931", "+91 70075 95931" and
+      "070075-95931". Stored values are no tidier. Matching the digits as a
+      contiguous run finds all of those, and the last ten are used so a
+      country code typed on one side but not the other still matches.
+    */
+    const digits = search.replace(/\D+/g, "");
+    const phone = digits.length >= 6 ? escapeLike(digits.slice(-10)) : null;
+
+    const clauses = [
+      `id.ilike.%${escaped}%`,
+      `service_name.ilike.%${escaped}%`,
+      `service_slug.ilike.%${escaped}%`,
+      `razorpay_payment_id.ilike.%${escaped}%`,
+      `razorpay_order_id.ilike.%${escaped}%`,
+      `form_data->>name.ilike.%${escaped}%`,
+      `form_data->>mobile.ilike.%${escaped}%`,
+      `form_data->>email.ilike.%${escaped}%`,
+      /*
+        The name on the screen is searchable.
+
+        The queue PRINTS `customer_details.name` and falls back to
+        `form_data.name` (see `application-identity.ts`), but search only ever
+        looked in `form_data`. Where the two disagree — two live applications
+        do — you could read a name off the list, type it in, and be told there
+        was no such customer. Searching both closes that.
+      */
+      `customer_details->>name.ilike.%${escaped}%`,
+      `customer_details->>mobile.ilike.%${escaped}%`,
+      `customer_details->>email.ilike.%${escaped}%`,
+    ];
+
+    if (phone) {
+      clauses.push(`form_data->>mobile.ilike.%${phone}%`, `customer_details->>mobile.ilike.%${phone}%`);
+    }
+
+    query = query.or(clauses.join(","));
   }
 
   const [applicationResult, agents, meta] = await Promise.all([
@@ -633,6 +733,7 @@ export async function getAdminApplications(filters: AdminApplicationFilters = {}
     rows: applications.map((application) => applicationToAdminRow(application, agentById)),
     agents,
     stats: meta.stats,
+    viewCounts: meta.viewCounts,
     alerts: meta.alerts,
     filterOptions: meta.filterOptions,
     total: applicationResult.count ?? applications.length,

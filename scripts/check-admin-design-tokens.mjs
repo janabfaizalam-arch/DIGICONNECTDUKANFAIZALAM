@@ -33,8 +33,27 @@ import { join, relative, sep } from "node:path";
 const ROOT = process.cwd();
 const BASELINE = join(ROOT, "scripts", "admin-design-tokens.baseline.json");
 
-/** The surfaces this rule governs. Everything else is out of scope for now. */
-const SCOPES = ["src/app/admin", "src/components/admin"];
+/**
+ * The surfaces this rule governs. A directory or a single file; everything
+ * else is out of scope for now.
+ *
+ * The applications queue is listed by name because it lives in
+ * `src/components/portal/`, outside both admin directories, and so was never
+ * watched — one of the six screens this shop opens every day, with no guard
+ * on it at all. It is at zero raw colour as of this entry, so naming it here
+ * costs nothing and keeps it there.
+ *
+ * The rest of `src/components/portal/` is NOT pulled in with it. Doing that
+ * would add a few hundred raw classes to the baseline in one go, most of them
+ * on `csc-olympiad-interactive.tsx`, which is a public page rather than an
+ * admin one. Widening the scope is its own decision, not a side effect of
+ * fixing a screen.
+ */
+const SCOPES = [
+  "src/app/admin",
+  "src/components/admin",
+  "src/components/portal/admin-applications.tsx",
+];
 
 const EXTENSIONS = [".tsx", ".ts", ".css"];
 
@@ -86,7 +105,9 @@ function countsFor(source) {
 export function measure() {
   const result = {};
   for (const scope of SCOPES) {
-    for (const file of walk(join(ROOT, scope))) {
+    const target = join(ROOT, scope);
+    const files = statSync(target).isDirectory() ? walk(target) : [target];
+    for (const file of files) {
       const name = key(file);
       if (EXEMPT.has(name)) continue;
       const { palette, hex } = countsFor(readFileSync(file, "utf8"));

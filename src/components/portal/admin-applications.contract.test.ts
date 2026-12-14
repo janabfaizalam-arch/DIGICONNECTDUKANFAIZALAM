@@ -21,15 +21,25 @@ describe("an application is a card, not ten cells", () => {
     }
   });
 
-  it("renders one card per application", () => {
-    expect(queue).toContain("ApplicationCard");
+  it("renders one row per application", () => {
+    expect(queue).toContain("ApplicationRow");
     expect(queue).toMatch(/rows\.map\(\(row\) => \(/);
   });
 
-  it("makes the card itself the link rather than a View button inside it", () => {
+  it("makes the row itself the link rather than a View button inside it", () => {
     // A row with a "View" button wastes the other 95% of the tap target.
-    expect(queue).toContain("<Link href={rowHref(row)} className=\"block p-3.5");
+    expect(queue).toContain("<Link href={rowHref(row)}");
     expect(queue).not.toMatch(/>\s*View\s*</);
+  });
+
+  it("keeps the row to two lines, so the list is the screen", () => {
+    /*
+      It was four stacked lines and a bordered footer per application — six
+      filled a laptop. The footer is gone (its one control is on the row now)
+      and the identifiers share a line.
+    */
+    expect(queue, "the separate action footer is back").not.toContain("border-t border-[var(--dc-ink)]/8 px-3.5");
+    expect(queue, "rows are no longer a single divided list").toContain("divide-y divide-ds-border");
   });
 
   it("shows a reference that says something instead of a uuid fragment", () => {
@@ -54,6 +64,36 @@ describe("status and assignment change from the list", () => {
     expect(queue).toContain("/api/admin/applications/${target}");
     expect(queue).toContain('method: "PATCH"');
     expect(queue).toContain("assignedAgentId");
+  });
+
+  it("puts the status on the row itself, not behind a button", () => {
+    /*
+      The owner's ask, in his words: "status update doc numbers bahar hi
+      dikhjayen, page ke andar jaane ki zaroorat kam ho." Moving one file
+      forward used to cost a click to reveal the control, a click to open it,
+      and a click to choose. The first of those is gone.
+    */
+    expect(queue, "the status control is hidden behind a reveal again").not.toContain(
+      "Change status or assign",
+    );
+    expect(queue).toContain('onChange={(event) => patch("status", event.target.value)}');
+  });
+
+  it("shows the chosen status straight away instead of snapping back", () => {
+    // Without this the select reverts to the old value for the length of the
+    // round trip, which reads as "it did not work".
+    expect(queue).toContain("optimisticStatus");
+    expect(queue).toContain("setOptimisticStatus(null)");
+  });
+
+  it("can still show a status the dropdown never offered", () => {
+    /*
+      `payment_failed` is on seven live applications and is absent from
+      APPLICATION_STATUS_OPTIONS. Without a fallback option the select falls
+      to its first entry, and the next save silently rewrites a status nobody
+      meant to touch.
+    */
+    expect(queue).toContain("APPLICATION_STATUS_OPTIONS.some((option) => option.value === status)");
   });
 
   it("offers the real status list rather than a hand-written one", () => {
@@ -85,10 +125,22 @@ describe("status and assignment change from the list", () => {
  */
 describe("the counts are how you filter", () => {
   it("renders each count as a pressable view", () => {
-    expect(queue).toContain("const views = [");
-    expect(queue).toContain('aria-pressed={active}');
-    for (const label of ["Everything", "Needs assigning", "Payment pending", "In progress", "Completed"]) {
-      expect(queue, `the "${label}" view is missing`).toContain(label);
+    expect(queue).toContain("APPLICATION_VIEWS.map");
+    expect(queue).toContain("aria-pressed={active}");
+  });
+
+  it("takes both the labels and the numbers from the one declaration", () => {
+    /*
+      The tabs used to be a literal array here, with each count read off a
+      `stats` object computed by a different rule than the filter. That is how
+      "In progress" came to say 32 and open an empty page. Neither the labels
+      nor the numbers are written in this file any more — see
+      `application-views.contract.test.ts`, which holds the rule itself.
+    */
+    expect(queue, "the tabs are hand-written here again").not.toContain("const views = [");
+    expect(queue).toContain("viewCounts[view.key]");
+    for (const gone of ["Needs assigning", "In progress"]) {
+      expect(queue, `the broken "${gone}" tab is back`).not.toContain(gone);
     }
   });
 
@@ -108,9 +160,27 @@ describe("the counts are how you filter", () => {
    Honest about what is missing
    ───────────────────────────────────────────────────────────────────────── */
 
-describe("the card says what it does not know", () => {
+describe("the row says what it does not know", () => {
   it("calls out an application nobody is on", () => {
     expect(queue).toContain("Nobody assigned");
+  });
+
+  it("shows what is attached without opening the file", () => {
+    /*
+      The other half of "doc numbers bahar hi dikhjayen". How many documents,
+      how many of them final, and how many were rejected — all three were a
+      tap into the detail page and a tap back, for every one of 253 rows.
+    */
+    expect(queue).toContain("row.document_count");
+    expect(queue).toContain("row.final_document_count");
+    expect(queue).toContain("row.rejected_document_count");
+  });
+
+  it("does not call a completed application wrong for having no final document", () => {
+    // PR #239 made the final document optional for completion. This list is
+    // not the place to re-litigate that, so only a REJECTED document — which
+    // unambiguously needs a re-upload — is flagged.
+    expect(queue).not.toMatch(/final document missing/i);
   });
 
   it("shows a disabled WhatsApp rather than a dead link when there is no mobile", () => {
