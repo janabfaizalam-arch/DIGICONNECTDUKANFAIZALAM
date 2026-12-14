@@ -133,6 +133,9 @@ export function buildApplicationTemplateParams(
           140,
         ),
         ctx.invoiceLink?.trim() ? `Invoice dekhein: ${ctx.invoiceLink.trim()}` : null,
+        ctx.loginMobile && ctx.loginPassword
+          ? `Login ID: ${ctx.loginMobile} · Password: ${ctx.loginPassword} · Track karein: rnos.in/customer/login`
+          : null,
       ]
         .filter(Boolean)
         .join(" · ");

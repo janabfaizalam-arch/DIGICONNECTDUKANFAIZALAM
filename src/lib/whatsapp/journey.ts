@@ -6,6 +6,7 @@ import { createAdminNotification } from "@/lib/admin-notifications";
 import { ensureCustomerCode } from "@/lib/customerMaster";
 import { sendWhatsAppText } from "@/lib/whatsapp/client";
 import { upsertCustomerProfile } from "@/lib/auth/customer-account";
+import { findAuthUserByEmailOrMobile } from "@/lib/customer-identity";
 import { recordApplicationAssignmentEvent } from "@/lib/automation/producers/assignment";
 import { applicationReference } from "@/lib/applications/reference";
 import { ingestLead } from "@/lib/crm/leads";
@@ -301,21 +302,21 @@ export async function openJourneyLink(input: {
   }
 
   const loginPath = `/customer/login?redirect=${encodeURIComponent(applyPath)}`;
-  const signinOpen = !row.signin_used_at && new Date(row.signin_expires_at).getTime() > Date.now();
+  /*
+    The link signs in every time it is opened within 48 hours, not once.
+    Customers open it twice (back button, Chrome after WhatsApp, a second
+    sitting), and a one-time sign-in sent all of those to the login page —
+    where they left. The token went only to this WhatsApp number.
+  */
+  const signinOpen = new Date(row.signin_expires_at).getTime() > Date.now();
   // A privileged account (admin, partner, agent) never signs in from a link.
   if (!signinOpen || (owner && owner.role !== "customer")) {
     return { ok: true, kind: "login_required", redirectTo: loginPath };
   }
 
-  // Claim the one sign-in before using it, so two taps cannot both sign in.
-  const { data: claimed } = await supabase
-    .from("whatsapp_journey_links")
-    .update({ signin_used_at: now, updated_at: now })
-    .eq("id", row.id)
-    .is("signin_used_at", null)
-    .select("id")
-    .maybeSingle();
-  if (!claimed) return { ok: true, kind: "login_required", redirectTo: loginPath };
+  if (!row.signin_used_at) {
+    await supabase.from("whatsapp_journey_links").update({ signin_used_at: now, updated_at: now }).eq("id", row.id);
+  }
 
   const account = owner ?? (await createWhatsAppCustomer(supabase, row));
   if (!account) return { ok: true, kind: "login_required", redirectTo: loginPath };
@@ -337,7 +338,7 @@ async function claimJourney(supabase: SupabaseClient, journeyId: string, userId:
     .eq("id", journeyId);
 }
 
-async function findCustomerAccount(
+export async function findCustomerAccount(
   supabase: SupabaseClient,
   mobile: string,
 ): Promise<{ id: string; role: string } | null> {
@@ -405,8 +406,9 @@ async function createWhatsAppCustomer(
   const createdNow = Boolean(userId && !error);
   if (error || !userId) {
     // Created on an earlier attempt that failed later: find it by its email.
-    const { data: list } = await supabase.auth.admin.listUsers({ page: 1, perPage: 200 });
-    userId = list?.users?.find((u) => u.email === email)?.id ?? null;
+    // Email only: a number shared with a partner or agent account must never sign in here.
+    const existing = await findAuthUserByEmailOrMobile(supabase, email, "").catch(() => null);
+    userId = existing?.id ? String(existing.id) : null;
     if (!userId) {
       console.error("[wa-journey] create_user_failed", { status: error?.status });
       return null;

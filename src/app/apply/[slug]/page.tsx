@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { portalServices } from "@/lib/portal-data";
 import { getPublicServiceBySlug } from "@/lib/services";
@@ -7,6 +7,7 @@ import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { after } from "next/server";
 
 import { ApplyFlow } from "@/components/apply/apply-flow";
+import { ApplyQuickStart } from "@/components/apply/quick-start";
 import { recordApplyVisit } from "@/lib/crm/apply-visit";
 import { isDocSlotId, type DocSlotId } from "@/components/apply/shared";
 import { resolveItrServiceSlug } from "@/lib/itr/constants";
@@ -58,7 +59,8 @@ export default async function ApplySlugPage({ params, searchParams }: PageProps)
 
   if (!user) {
     const back = `/apply/${slug}${query.wj ? `?wj=${encodeURIComponent(query.wj)}` : ""}`;
-    redirect(`/customer/login?redirect=${encodeURIComponent(back)}`);
+    // No signup page: name and mobile here, then the form. See guest-apply.ts.
+    return <ApplyQuickStart serviceTitle={service.title} loginHref={`/customer/login?redirect=${encodeURIComponent(back)}`} />;
   }
 
   // The office sees this customer in the CRM from the moment the form opens,
@@ -72,7 +74,7 @@ export default async function ApplySlugPage({ params, searchParams }: PageProps)
 
   if (supabaseAdmin) {
     const [{ data }, { data: serviceRow }] = await Promise.all([
-      supabaseAdmin.from("profiles").select("mobile, pincode, city, state").eq("id", user.id).maybeSingle(),
+      supabaseAdmin.from("profiles").select("full_name, mobile, pincode, city, state").eq("id", user.id).maybeSingle(),
       supabaseAdmin.from("services").select("metadata").eq("slug", resolvedSlug).maybeSingle(),
     ]);
     userProfile = data;
@@ -93,7 +95,7 @@ export default async function ApplySlugPage({ params, searchParams }: PageProps)
   const journey = await getJourneyForApplyPage(query.wj, user.id);
 
   const profileFields = {
-    name: journey?.name ?? "",
+    name: journey?.name || userProfile?.full_name || "",
     mobile: userProfile?.mobile || journey?.mobile || "",
     pincode: userProfile?.pincode ?? "",
     city: userProfile?.city ?? "",
