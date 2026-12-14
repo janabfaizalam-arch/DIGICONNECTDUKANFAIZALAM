@@ -378,6 +378,52 @@
    ───────────────────────────────────────────────────────────────────────── */
 
 [data-admin-chrome] {
+  /*
+    ── The slate neutrals, warmed ──────────────────────────────────────────
+
+    3,102 of the admin's 4,313 raw colour classes are `slate` — it IS this
+    panel's neutral. Warming the `--ds-*` tokens alone left a warm shell
+    wrapped around 130 files of cold blue-grey cards, which looks worse than
+    either choice made consistently.
+
+    Tailwind v4 compiles `bg-slate-50` to `background-color: var(--color-slate-50)`,
+    so re-pointing the variable here warms every one of those classes at
+    once, in the admin only, without editing a single component.
+
+    ONLY 50–300 — the paper. Those four steps are surfaces, hairlines and
+    borders: 1,126 classes. 400 and up are INK (487 `text-slate-500`, 341
+    `text-slate-700`, 276 `text-slate-900`) and they stay cool navy-grey,
+    which is the same decision as the `--ds-text-*` tokens above: warm paper
+    under cool ink. Warming both ends turns the panel sepia.
+
+    EVERY VALUE PRESERVES OKLCH LIGHTNESS to four decimal places — only the
+    hue is rotated to 72°. That is what makes this safe: contrast is a
+    function of lightness, so no existing pair can fall below AA by being
+    warmed. Verified pair by pair in `design-token-contrast.test.ts` against
+    the combinations that actually occur in the code.
+
+    This is a BRIDGE, not the fix. `bg-slate-50` still does not say whether
+    it is a page background, an inset well or a disabled control — that is
+    what the `ds-` migration is for, and the ratchet still counts every one
+    of these as unmigrated. It buys a coherent panel today without 130 files
+    of churn.
+  */
+  --color-slate-50: #fbfaf7; /* was #F8FAFC */
+  --color-slate-100: #f7f4f0; /* was #F1F5F9 */
+  --color-slate-200: #ede6df; /* was #E2E8F0 — 437 borders */
+  --color-slate-300: #ddd2c6; /* was #CBD5E1 */
+
+  /*
+    Nine classes, but a cool grey beside a warm one reads as a mistake.
+    Derived from GRAY's own lightnesses, not copied from the slate ramp
+    above — gray and slate are not the same steps, and reusing slate's
+    values moved gray-300's contrast by 0.021. The test caught it.
+  */
+  --color-gray-50: #fafaf8; /* was #F9FAFB */
+  --color-gray-100: #f5f4f2; /* was #F3F4F6 */
+  --color-gray-200: #eae6e3; /* was #E5E7EB */
+  --color-gray-300: #d9d4ce; /* was #D1D5DB */
+
   --dc-sky-soft: #f3efe7; /* was #F1F8FF — nav hover, inset wells */
   --dc-blue-soft: #eef4fb; /* was #EAF4FF — kept blue, pulled off neon */
   --dc-cream: #fdf9f2;
