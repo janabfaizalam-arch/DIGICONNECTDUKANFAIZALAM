@@ -403,7 +403,9 @@ export async function middleware(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
-  if (!user && isProtectedRoute) {
+  // A guest on /apply gets the page's own name + mobile start (guest-apply.ts),
+  // never a login or signup page.
+  if (!user && isProtectedRoute && !matchesRoute(pathname, "/apply")) {
     const url = request.nextUrl.clone();
     url.pathname = getLoginPathForProtectedRoute(pathname);
     applyCustomerRedirect(url, pathname);
