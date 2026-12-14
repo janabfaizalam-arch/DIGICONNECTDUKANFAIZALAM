@@ -15,7 +15,12 @@ import {
   resolveWalkInAssignment,
   type WalkInNotificationState,
 } from "@/lib/crm/walk-in-application-core";
-import { createWalkInCustomer, lookupCustomerByMobile, scheduleWalkInApplicationSync } from "@/lib/crm/walk-in";
+import {
+  adoptProfileOnlyCustomer,
+  createWalkInCustomer,
+  lookupCustomerByMobile,
+  scheduleWalkInApplicationSync,
+} from "@/lib/crm/walk-in";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { ensureWorkId } from "@/lib/workSync";
 import { dispatchApplicationNotification } from "@/lib/automation/dispatch-notification";
@@ -497,8 +502,13 @@ export async function createWalkInApplication(input: {
     }
     const existing = await lookupCustomerByMobile(mobile);
     if (!existing.ok) return existing;
+    const adopted = existing.customer ? null : await adoptProfileOnlyCustomer({ ...input.newCustomer, mobile });
+    if (adopted && !adopted.ok) return adopted;
     if (existing.customer) {
       customerId = existing.customer.id;
+    } else if (adopted?.customerId) {
+      // Website account without a customers row: now it has one.
+      customerId = adopted.customerId;
     } else {
       const created = await createWalkInCustomer({
         ...input.newCustomer,

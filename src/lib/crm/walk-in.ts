@@ -130,6 +130,72 @@ export async function lookupCustomerByMobile(mobileInput: string): Promise<{
   };
 }
 
+/**
+ * A customer who signed up on the website before the customers table was
+ * filled in has a profiles row (role customer) and an Auth user, but no
+ * customers row. lookupCustomerByMobile misses them, and createWalkInCustomer
+ * then fails the identity check ("This email is already registered"), so the
+ * walk-in desk and the Google Sheet intake could never create their
+ * application. Give that account its customers row (customers.id ==
+ * auth.users.id) and use it, instead of making a second account.
+ *
+ * Only a customer-role profile with no customers row is adopted; partner,
+ * agent and admin accounts are never turned into walk-in customers.
+ */
+export async function adoptProfileOnlyCustomer(input: {
+  fullName: string;
+  mobile: string;
+  address: string;
+  pincode: string;
+  city: string;
+  district: string;
+  state: string;
+}): Promise<{ ok: true; customerId: string | null } | { ok: false; error: string; status: number }> {
+  const mobile = normalizeCustomerMobile(input.mobile);
+  if (!/^[6-9]\d{9}$/.test(mobile)) return { ok: true, customerId: null };
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return { ok: false, error: "Service unavailable.", status: 503 };
+
+  const variants = [mobile, `91${mobile}`, `+91${mobile}`, `+91 ${mobile}`];
+  const { data: profiles, error } = await supabase
+    .from("profiles")
+    .select("id, role, full_name, email, created_at")
+    .in("mobile", variants)
+    .order("created_at", { ascending: true });
+  if (error) {
+    console.error("[walk-in] profile_lookup_failed", { code: error.code });
+    return { ok: false, error: "Customer lookup failed.", status: 500 };
+  }
+  const rows = (profiles ?? []) as Array<{ id: string; role?: string | null; full_name?: string | null; email?: string | null }>;
+  if (!rows.length) return { ok: true, customerId: null };
+  const customerProfiles = rows.filter((row) => String(row.role ?? "customer").toLowerCase() === "customer");
+  // The number belongs to a staff or partner account: leave it to a person.
+  if (customerProfiles.length !== 1 || rows.length !== 1) return { ok: true, customerId: null };
+  const profile = customerProfiles[0];
+
+  const { data: authUser } = await supabase.auth.admin.getUserById(profile.id);
+  if (!authUser?.user?.id) return { ok: true, customerId: null };
+
+  const { error: insertError } = await supabase.from("customers").insert({
+    id: profile.id,
+    name: String(profile.full_name || input.fullName).trim() || input.fullName,
+    mobile,
+    email: profile.email ?? null,
+    address: input.address.trim(),
+    pincode: String(input.pincode ?? "").replace(/\D/g, "").slice(0, 6),
+    city: input.city.trim(),
+    district: input.district.trim(),
+    state: input.state.trim(),
+    is_active: true,
+  });
+  if (insertError) {
+    console.error("[walk-in] adopt_profile_customer_failed", { code: insertError.code });
+    return { ok: false, error: "Customer record could not be created.", status: 500 };
+  }
+  console.info("[walk-in] adopted_profile_customer", { customerId: profile.id });
+  return { ok: true, customerId: profile.id };
+}
+
 export async function createWalkInCustomer(input: {
   fullName: string;
   mobile: string;
