@@ -305,20 +305,20 @@ export function linkFailedMessage(lang: JourneyLang): JourneyMessage {
 }
 
 /*
-  Login details for an account the bot made.
+  Login details for an account the bot or the apply page made.
 
-  Easy to read aloud and type on a phone: no 0/O, 1/l/I, and the digits are
-  kept together. 10 characters from a 54-symbol alphabet is ~57 bits.
+  "Dc@" and six digits: easy to type on a phone, and it meets Supabase's
+  password rule (upper, lower, digit and symbol) — the old letters+digits
+  form had no symbol, so every new account was refused with weak_password.
+  Six random digits keep it per customer: one shared password would let
+  anyone open any customer's documents by typing their mobile number.
 */
-const PASSWORD_LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz";
 const PASSWORD_DIGITS = "23456789";
 
 export function createCustomerPassword(): string {
-  let letters = "";
-  for (let i = 0; i < 6; i += 1) letters += PASSWORD_LETTERS[randomInt(PASSWORD_LETTERS.length)];
   let digits = "";
-  for (let i = 0; i < 4; i += 1) digits += PASSWORD_DIGITS[randomInt(PASSWORD_DIGITS.length)];
-  return `${letters}${digits}`;
+  for (let i = 0; i < 6; i += 1) digits += PASSWORD_DIGITS[randomInt(PASSWORD_DIGITS.length)];
+  return `Dc@${digits}`;
 }
 
 export function accountDetailsMessage(

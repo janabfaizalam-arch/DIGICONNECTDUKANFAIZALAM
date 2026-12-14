@@ -93,6 +93,9 @@ export type ApplicationTemplateContext = {
   /** invoice_generated */
   invoiceNumber?: string;
   invoiceLink?: string;
+  /** New account made on the apply page: its login, sent once with the invoice. */
+  loginMobile?: string;
+  loginPassword?: string;
   /** renewal_reminder — already human-readable, e.g. "12 Oct 2026 (7 days left)" */
   renewalDue?: string;
   renewalReference?: string;

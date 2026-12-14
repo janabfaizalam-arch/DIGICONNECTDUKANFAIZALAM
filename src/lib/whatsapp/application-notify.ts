@@ -38,6 +38,9 @@ export type SendApplicationWhatsAppInput = {
   actionLink?: string;
   invoiceNumber?: string;
   invoiceLink?: string;
+  /** Direct sends only: never kept in the outbox, redacted from the log row. */
+  loginMobile?: string;
+  loginPassword?: string;
   renewalDue?: string;
   renewalReference?: string;
   documentUrl?: string;
@@ -398,6 +401,8 @@ async function sendApplicationWhatsAppDirect(
     notes: input.notes,
     invoiceNumber: input.invoiceNumber,
     invoiceLink: input.invoiceLink,
+    loginMobile: input.loginMobile,
+    loginPassword: input.loginPassword,
     renewalDue: input.renewalDue,
     renewalReference: input.renewalReference,
   });
@@ -407,7 +412,9 @@ async function sendApplicationWhatsAppDirect(
     service_name: input.serviceName,
     event_type: input.eventType,
     user_name: input.customerName,
-    template_params: templateParams,
+    template_params: input.loginPassword
+      ? templateParams.map((param) => param.split(input.loginPassword as string).join("[password]"))
+      : templateParams,
     document_name: input.documentName ?? null,
     document_id: input.documentId ?? null,
     notes: input.notes ?? null,

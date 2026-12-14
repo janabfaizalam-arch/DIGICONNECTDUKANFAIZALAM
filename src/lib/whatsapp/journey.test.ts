@@ -140,7 +140,7 @@ describe("createJourneyLink", () => {
 });
 
 describe("openJourneyLink", () => {
-  it("creates a WhatsApp customer, signs in once, then asks for login", async () => {
+  it("creates a WhatsApp customer and signs in again when the link is reopened", async () => {
     const { token } = await mint();
     const signIn = vi.fn(async () => true);
 
@@ -154,7 +154,7 @@ describe("openJourneyLink", () => {
     // Customer ID and login go to the customer's WhatsApp; the inbox keeps
     // only a note that they were sent, never the password.
     const password = createdPasswords.at(-1) ?? "";
-    expect(password).toMatch(/^[A-Za-z]{6}[2-9]{4}$/);
+    expect(password).toMatch(/^Dc@[2-9]{6}$/);
     expect(sendWhatsAppText).toHaveBeenCalledTimes(1);
     const sent = sendWhatsAppText.mock.calls[0][0];
     expect(sent.destination).toBe(`91${MOBILE}`);
@@ -164,8 +164,10 @@ describe("openJourneyLink", () => {
     expect(JSON.stringify(db.tables.whatsapp_messages)).not.toContain(password);
 
     const again = await openJourneyLink({ token, currentUserId: null, signIn });
-    expect(again).toMatchObject({ ok: true, kind: "login_required" });
-    expect(signIn).toHaveBeenCalledTimes(1);
+    expect(again).toMatchObject({ ok: true, kind: "signed_in" });
+    expect(signIn).toHaveBeenCalledTimes(2);
+    // The account is made once; the second open only signs in.
+    expect(sendWhatsAppText).toHaveBeenCalledTimes(1);
 
     // The signed-in customer gets the prefill; nobody else does.
     const journeyId = db.tables.whatsapp_journey_links[0].id as string;

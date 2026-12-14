@@ -7,6 +7,7 @@ import {
   type SendApplicationWhatsAppResult,
 } from "@/lib/whatsapp/application-notify";
 import { normalizeWhatsAppDestination } from "@/lib/whatsapp/client";
+import { createCustomerPassword } from "@/lib/whatsapp/journey-core";
 
 export type SendInvoiceWhatsAppResult =
   | SendApplicationWhatsAppResult
@@ -54,7 +55,7 @@ export async function sendInvoiceWhatsApp(
 
   const { data: application } = await supabase
     .from("applications")
-    .select("customer_mobile, customer_details, form_data")
+    .select("customer_mobile, customer_details, form_data, user_id, agency_partner_id")
     .eq("id", invoice.application_id)
     .maybeSingle();
   const details = (application?.customer_details ?? {}) as Record<string, unknown>;
@@ -76,6 +77,7 @@ export async function sendInvoiceWhatsApp(
   }
 
   const now = options.now ?? Date.now();
+  const login = application?.agency_partner_id ? null : await issuePendingLogin(application?.user_id ?? null, mobile);
   return sendApplicationWhatsApp({
     applicationId: invoice.application_id,
     eventType: "invoice_generated",
@@ -86,6 +88,35 @@ export async function sendInvoiceWhatsApp(
     amount: invoice.amount,
     invoiceNumber: invoice.invoice_number,
     invoiceLink: getInvoiceShareUrl(invoice.id, { now }),
+    loginMobile: login?.mobile,
+    loginPassword: login?.password,
     version: options.manual ? Math.floor(now / 60_000) : 1,
   });
+}
+
+/**
+ * An account made on the apply page (guest-apply.ts) gets its password now,
+ * with the payment confirmation, so the customer receives everything in one
+ * WhatsApp message. Once: the flag is cleared before the message goes.
+ */
+async function issuePendingLogin(userId: string | null, mobile: string): Promise<{ mobile: string; password: string } | null> {
+  const supabase = getSupabaseAdmin();
+  if (!supabase || !userId) return null;
+  try {
+    const { data } = await supabase.auth.admin.getUserById(userId);
+    const appMetadata = (data?.user?.app_metadata ?? {}) as Record<string, unknown>;
+    if (appMetadata.credentials_pending !== true || String(appMetadata.role ?? "customer") !== "customer") return null;
+    const password = createCustomerPassword();
+    const { error } = await supabase.auth.admin.updateUserById(userId, {
+      password,
+      app_metadata: { ...appMetadata, credentials_pending: false },
+    });
+    if (error) {
+      console.error("[invoice-whatsapp] login_issue_failed", { code: error.code ?? null });
+      return null;
+    }
+    return { mobile: mobile.replace(/\D/g, "").slice(-10), password };
+  } catch {
+    return null;
+  }
 }
