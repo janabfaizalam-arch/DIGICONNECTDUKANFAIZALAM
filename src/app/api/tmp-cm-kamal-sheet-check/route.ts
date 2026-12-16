@@ -11,6 +11,7 @@ const MAIN = "CM KAMAL Yojna";
 const TABS: Record<string, string[]> = {
   "CM KAMAL Payments": ["Ref No", "Naam", "Amount", "Status", "Method", "Razorpay Order ID", "Razorpay Payment ID", "Razorpay Status", "UTR", "Wallet Used", "Real Paid", "Paid At", "Created At", "Application System ID", "Payment System ID"],
   "CM KAMAL Invoices": ["Invoice No", "Ref No", "Naam", "Mobile", "Email", "Service", "Amount", "Payment Status", "Wallet Used", "Real Paid", "Created At", "Application System ID", "Invoice System ID"],
+  "CM KAMAL Portal Backup": ["Ref No", "Date", "Source", "Naam", "Mobile", "Pincode", "City", "District", "State", "Mata ka naam", "Gaon / Mohalla", "Fee", "Payment", "Status", "Work ID", "Copied At", "Application System ID"],
   "CM KAMAL Partner Commission": ["Ref No", "Naam", "Partner Code", "Partner", "Sale Amount", "Type", "Rate", "Commission", "Status", "Paid At", "Created At", "Application System ID", "Commission System ID"],
 };
 
