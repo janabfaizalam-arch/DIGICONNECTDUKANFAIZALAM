@@ -12,7 +12,6 @@ import {
   normalizeIndianMobileDigits,
   resolveApplicationAuthUserId,
   resolveAuthoritativePrice,
-  resolveWalkInAssignment,
   type WalkInNotificationState,
 } from "@/lib/crm/walk-in-application-core";
 import {
@@ -24,7 +23,6 @@ import {
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { ensureWorkId } from "@/lib/workSync";
 import { dispatchApplicationNotification } from "@/lib/automation/dispatch-notification";
-import { recordApplicationAssignmentEvent } from "@/lib/automation/producers/assignment";
 
 export type CrmServiceCatalogueItem = {
   id: string;
@@ -42,7 +40,6 @@ export type CrmServiceCatalogueItem = {
   customerInitialStatus: string;
   /** Internal initial status */
   internalInitialStatus: string;
-  assignmentRequired: boolean;
 };
 
 export type WalkInApplicationSuccess = {
@@ -60,9 +57,6 @@ export type WalkInApplicationSuccess = {
   paymentStatus: string;
   status: string;
   estimatedCompletion: string | null;
-  assigneeId: string | null;
-  assignmentLabel: string;
-  assignmentReason: string;
   whatsapp: WalkInNotificationState;
   temporaryPin?: string;
   temporaryPinShownOnce?: boolean;
@@ -102,7 +96,6 @@ export async function listActiveCrmServices(): Promise<CrmServiceCatalogueItem[]
     isActive: Boolean(row.is_active),
     customerInitialStatus: "Submitted",
     internalInitialStatus: "submitted",
-    assignmentRequired: false,
   }));
 }
 
@@ -163,9 +156,6 @@ async function createApplicationViaRpcOrFallback(input: {
   priceOverridden: boolean;
   overrideReason: string | null;
   notes: string | null;
-  assigneeId: string | null;
-  assignmentReason: string;
-  assignedBySystem: boolean;
   customerMobile: string;
   customerName: string;
   customerEmail: string | null;
@@ -183,8 +173,9 @@ async function createApplicationViaRpcOrFallback(input: {
     p_customer_id: input.customerId,
     p_agent_service_id: input.service.id,
     p_notes: input.notes,
-    p_assignee_id: input.assigneeId,
-    p_assignment_reason: input.assignmentReason,
+    // No assignment step: the owner handles every application directly.
+    p_assignee_id: null,
+    p_assignment_reason: null,
     p_allow_price_override: input.priceOverridden,
     p_override_amount: input.priceOverridden ? input.amount : null,
     p_override_reason: input.overrideReason,
@@ -292,8 +283,6 @@ async function createApplicationViaRpcOrFallback(input: {
       // Nullable FK → auth.users. Only set when proven customers.id == auth.users.id.
       user_id: input.customerAuthUserId,
       created_by: input.actorId,
-      assigned_agent_id: input.assigneeId,
-      agent_id: input.assigneeId,
       customer_email: input.customerEmail,
       customer_mobile: input.customerMobile,
       customer_mobile_normalized: input.customerMobile,
@@ -353,48 +342,6 @@ async function createApplicationViaRpcOrFallback(input: {
       note: input.notes || "Walk-in application created.",
       metadata: { source: "walk_in", idempotency_key: scopedKey },
     });
-
-    const { data: assignmentHistory } = await supabase
-      .from("application_assignment_history")
-      .insert({
-        application_id: applicationId,
-        assigned_user_id: input.assigneeId,
-        assigned_role: input.assigneeId ? "assignee" : "unassigned",
-        assignment_reason: input.assignmentReason,
-        assigned_by: input.actorId,
-        assigned_by_system: input.assignedBySystem,
-        metadata: { source: "walk_in" },
-      })
-      .select("id")
-      .maybeSingle();
-
-    if (assignmentHistory?.id) {
-      // Fire-and-observe after core tx — failure must not roll back the application.
-      try {
-        await recordApplicationAssignmentEvent({
-          applicationId,
-          assignmentHistoryId: String(assignmentHistory.id),
-          assigneeUserId: input.assigneeId ?? null,
-          actorId: input.actorId,
-          actorOrigin: "admin",
-          reason: input.assignmentReason,
-        });
-      } catch {
-        console.error("[walk-in-app] assignment_event_emit_failed", { applicationId });
-      }
-    }
-    if (input.assigneeId) {
-      await supabase.from("assignments").upsert(
-        {
-          application_id: applicationId,
-          agent_id: input.assigneeId,
-          assigned_by: input.actorId,
-          active: true,
-          note: input.assignmentReason,
-        },
-        { onConflict: "application_id,agent_id" },
-      );
-    }
   } catch (error) {
     console.error("[walk-in-app] post_insert_failed_rolling_back", {
       applicationId,
@@ -413,8 +360,6 @@ async function createApplicationViaRpcOrFallback(input: {
     status: "submitted",
     paymentStatus: "pending",
     amount: input.amount,
-    assigneeId: input.assigneeId,
-    assignmentReason: input.assignmentReason,
     customerId: input.customerId,
     serviceSlug: input.service.slug,
     serviceName: input.service.title,
@@ -458,7 +403,6 @@ export async function createWalkInApplication(input: {
   } | null;
   serviceSlug: string;
   notes?: string | null;
-  assigneeUserId?: string | null;
   priceOverride?: number | null;
   overrideReason?: string | null;
 }): Promise<
@@ -579,14 +523,6 @@ export async function createWalkInApplication(input: {
     }
   }
 
-  const assignment = resolveWalkInAssignment({
-    explicitAssigneeId: roleHasCapability(input.actorRole, "applications.assign")
-      ? input.assigneeUserId
-      : null,
-    serviceDefaultAssigneeId: null,
-    branchOwnerId: null,
-  });
-
   const created = await createApplicationViaRpcOrFallback({
     actorId: input.actorId,
     idempotencyKey,
@@ -598,9 +534,6 @@ export async function createWalkInApplication(input: {
     priceOverridden: pricing.overridden,
     overrideReason: pricing.overridden ? String(input.overrideReason ?? "").trim() : null,
     notes: input.notes ?? null,
-    assigneeId: assignment.assigneeId,
-    assignmentReason: assignment.reason,
-    assignedBySystem: assignment.bySystem,
     customerMobile: customer.mobile,
     customerName: customer.fullName,
     customerEmail: customer.email,
@@ -709,9 +642,6 @@ export async function createWalkInApplication(input: {
     paymentStatus: created.paymentStatus,
     status: created.status,
     estimatedCompletion: service.processing_time,
-    assigneeId: assignment.assigneeId,
-    assignmentLabel: assignment.assigneeId ? "Assigned" : "Awaiting assignment",
-    assignmentReason: assignment.reason,
     whatsapp,
     temporaryPin,
     temporaryPinShownOnce: Boolean(temporaryPin),
@@ -735,7 +665,6 @@ export async function lookupWalkInApplicationByIdempotency(input: {
       amount: number | null;
       paymentStatus: string | null;
       applicationStatus: string | null;
-      assignmentLabel: string;
       estimatedCompletion: string | null;
       whatsapp: WalkInNotificationState;
       deduped: true;
@@ -778,7 +707,7 @@ export async function lookupWalkInApplicationByIdempotency(input: {
   const { data: application } = await supabase
     .from("applications")
     .select(
-      "id, customer_id, service_name, amount, payment_status, status, work_id, assigned_agent_id, customer_mobile, form_data, service_snapshot",
+      "id, customer_id, service_name, amount, payment_status, status, work_id, customer_mobile, form_data, service_snapshot",
     )
     .eq("id", applicationId)
     .maybeSingle();
@@ -819,7 +748,6 @@ export async function lookupWalkInApplicationByIdempotency(input: {
       : response.status
         ? String(response.status)
         : null,
-    assignmentLabel: application.assigned_agent_id ? "Assigned" : "Awaiting assignment",
     estimatedCompletion: snapshot.processing_time ? String(snapshot.processing_time) : null,
     whatsapp: "configuration_required",
     deduped: true,

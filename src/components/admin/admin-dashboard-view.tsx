@@ -8,7 +8,6 @@ import {
   ArrowRight,
   ArrowUpRight,
   CheckCircle2,
-  ClipboardList,
   CreditCard,
   FileWarning,
   Handshake,
@@ -82,13 +81,6 @@ export function AdminDashboardView({ payload }: { payload: AdminDashboardPayload
    * discard. Only what is actually waiting appears.
    */
   const queue = [
-    {
-      label: "Applications with nobody on them",
-      count: ar.unassignedApplications,
-      href: "/admin/applications?agent=unassigned",
-      icon: ClipboardList,
-      tone: "danger" as const,
-    },
     {
       label: "Follow-ups now overdue",
       count: ar.overdueFollowUps,

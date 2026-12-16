@@ -7,7 +7,6 @@ import {
   maskIndianMobile,
   normalizeIndianMobileDigits,
   resolveAuthoritativePrice,
-  resolveWalkInAssignment,
 } from "@/lib/crm/walk-in-application-core";
 import { roleHasCapability } from "@/lib/crm/permissions-core";
 
@@ -67,39 +66,6 @@ describe("Server-authoritative pricing", () => {
         actorCanOverride: roleHasCapability("admin", "payments.edit"),
       }).ok,
     ).toBe(true);
-  });
-});
-
-describe("Assignment resolution", () => {
-  it("prefers explicit assignee, then service, then branch, else unassigned", () => {
-    expect(
-      resolveWalkInAssignment({
-        explicitAssigneeId: "u1",
-        serviceDefaultAssigneeId: "u2",
-        branchOwnerId: "u3",
-      }).reason,
-    ).toBe("explicit_admin_selection");
-
-    expect(
-      resolveWalkInAssignment({
-        serviceDefaultAssigneeId: "u2",
-        branchOwnerId: "u3",
-      }),
-    ).toEqual({
-      assigneeId: "u2",
-      reason: "service_eligible_assignee",
-      bySystem: true,
-    });
-
-    expect(resolveWalkInAssignment({})).toEqual({
-      assigneeId: null,
-      reason: "unassigned_queue",
-      bySystem: true,
-    });
-  });
-
-  it("does not silently invent an assignee", () => {
-    expect(resolveWalkInAssignment({ explicitAssigneeId: "  " }).assigneeId).toBeNull();
   });
 });
 

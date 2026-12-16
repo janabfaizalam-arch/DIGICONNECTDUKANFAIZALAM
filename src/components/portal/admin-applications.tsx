@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -25,7 +25,7 @@ import { applicationReference } from "@/lib/applications/reference";
 import { APPLICATION_STATUS_OPTIONS, getApplicationStatusLabel } from "@/lib/application-status";
 import { APPLICATION_VIEWS, type ApplicationViewCounts } from "@/lib/admin/application-views";
 import type { AdminApplicationsFilterOptions } from "@/lib/admin-crm";
-import type { AdminApplicationRow, PortalUser } from "@/lib/portal-types";
+import type { AdminApplicationRow } from "@/lib/portal-types";
 import { cn } from "@/lib/utils";
 import { buildAdminCustomerWhatsAppMessage, buildCustomerWhatsAppUrl } from "@/lib/whatsapp";
 
@@ -49,7 +49,7 @@ import { buildAdminCustomerWhatsAppMessage, buildCustomerWhatsAppUrl } from "@/l
  * everything else — how many documents are attached, whether any were
  * rejected, whether the final one is in — behind a tap into the detail page
  * and a tap back. For a queue of 253 that is the whole morning. The status
- * dropdown was itself behind a "Change status or assign" button, so moving
+ * dropdown was itself behind a "Change status" button, so moving
  * one file forward took three clicks before it took one.
  *
  * EACH APPLICATION WAS A BLOCK. Four stacked lines and a bordered footer, so
@@ -78,7 +78,6 @@ type FiltersState = {
   query: string;
   view: string;
   paymentStatus: string;
-  agentId: string;
   dateRange: string;
 };
 
@@ -144,9 +143,6 @@ function pageHref(page: number, filters: FiltersState) {
   if (filters.query.trim()) params.set("q", filters.query.trim());
   if (filters.view !== "all") params.set("view", filters.view);
   if (filters.paymentStatus !== "all") params.set("payment", filters.paymentStatus);
-  if (filters.agentId !== "all") {
-    params.set("agent", filters.agentId === "none" ? "unassigned" : `agent:${filters.agentId}`);
-  }
   if (filters.dateRange !== "all") params.set("range", filters.dateRange);
   if (page > 1) params.set("page", String(page));
   const suffix = params.toString();
@@ -155,27 +151,23 @@ function pageHref(page: number, filters: FiltersState) {
 
 export function AdminApplications({
   rows,
-  agents = [],
   total,
   page,
   pageSize,
   initialSearch = "",
   initialView = "all",
   initialPaymentStatus = "all",
-  initialAgentId = "all",
   initialDateRange = "all",
   viewCounts,
   filterOptions,
 }: {
   rows: AdminApplicationRow[];
-  agents?: PortalUser[];
   total: number;
   page: number;
   pageSize: number;
   initialSearch?: string;
   initialView?: string;
   initialPaymentStatus?: string;
-  initialAgentId?: string;
   initialDateRange?: string;
   viewCounts: ApplicationViewCounts;
   filterOptions: AdminApplicationsFilterOptions;
@@ -188,14 +180,9 @@ export function AdminApplications({
     query: initialSearch,
     view: initialView || "all",
     paymentStatus: initialPaymentStatus || "all",
-    agentId: initialAgentId || "all",
     dateRange: initialDateRange || "all",
   });
 
-  const agentOptions = useMemo(
-    () => agents.map((item) => ({ id: item.id, label: item.full_name || item.email || item.agent_code || item.id })),
-    [agents],
-  );
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
   const go = (next: FiltersState, nextPage = 1) => {
@@ -223,8 +210,7 @@ export function AdminApplications({
 
   const extraFilters =
     (filters.paymentStatus !== "all" ? 1 : 0) +
-    (filters.dateRange !== "all" ? 1 : 0) +
-    (filters.agentId !== "all" ? 1 : 0);
+    (filters.dateRange !== "all" ? 1 : 0);
 
   return (
     <div className="mx-auto max-w-6xl space-y-3.5">
@@ -381,25 +367,6 @@ export function AdminApplications({
             </Select>
 
             <Select
-              value={filters.agentId}
-              onValueChange={(value) => go({ ...filters, agentId: value })}
-              disabled={isPending}
-            >
-              <SelectTrigger aria-label="Assigned to" className="h-10">
-                <SelectValue placeholder="Anyone" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Anyone</SelectItem>
-                <SelectItem value="none">Nobody yet</SelectItem>
-                {agentOptions.map((agent) => (
-                  <SelectItem key={agent.id} value={agent.id}>
-                    {agent.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-
-            <Select
               value={filters.dateRange}
               onValueChange={(value) => go({ ...filters, dateRange: value })}
               disabled={isPending}
@@ -421,7 +388,7 @@ export function AdminApplications({
         {filters.query || extraFilters ? (
           <button
             type="button"
-            onClick={() => go({ query: "", view: filters.view, paymentStatus: "all", agentId: "all", dateRange: "all" })}
+            onClick={() => go({ query: "", view: filters.view, paymentStatus: "all", dateRange: "all" })}
             className="inline-flex items-center gap-1.5 rounded-full bg-ds-surface-sunken px-3 py-1 text-[11.5px] font-bold text-ds-text-secondary transition hover:text-ds-text-primary"
           >
             <X className="h-3 w-3" />
@@ -439,7 +406,7 @@ export function AdminApplications({
           )}
         >
           {rows.map((row) => (
-            <ApplicationRow key={row.id} row={row} agents={agentOptions} />
+            <ApplicationRow key={row.id} row={row} />
           ))}
         </ul>
       ) : (
@@ -496,16 +463,10 @@ export function AdminApplications({
  * The row is the link; the status dropdown and the two icon buttons sit on
  * top of it and stop the click, so there is no "View" column and no footer.
  */
-function ApplicationRow({
-  row,
-  agents,
-}: {
-  row: AdminApplicationRow;
-  agents: { id: string; label: string }[];
-}) {
+function ApplicationRow({ row }: { row: AdminApplicationRow }) {
   const router = useRouter();
   const { success, error } = useToast();
-  const [saving, setSaving] = useState<null | "status" | "agent">(null);
+  const [saving, setSaving] = useState<null | "status">(null);
   /*
     The dropdown shows what you just chose, immediately, while the request is
     still in flight. Without this the select snaps back to the old value for
@@ -524,32 +485,32 @@ function ApplicationRow({
   const rejected = row.rejected_document_count ?? 0;
 
   /**
-   * Move it forward, or hand it to somebody, without leaving the list.
+   * Move it forward without leaving the list.
    *
    * One request either way. A second change is blocked while one is in
    * flight, because two PATCHes racing on the same row land in whichever
    * order the network feels like.
    */
-  const patch = async (field: "status" | "agent", value: string) => {
+  const patch = async (field: "status", value: string) => {
     if (saving) return;
     const target = row.application_id ?? row.id;
-    if (field === "status") setOptimisticStatus(value);
+    setOptimisticStatus(value);
     setSaving(field);
     try {
       const response = await fetch(`/api/admin/applications/${target}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(field === "status" ? { status: value } : { assignedAgentId: value || null }),
+        body: JSON.stringify({ status: value }),
       });
       if (!response.ok) {
         const json = (await response.json().catch(() => ({}))) as { message?: string };
         throw new Error(json.message || "Could not save.");
       }
-      success(field === "status" ? `Moved to ${getApplicationStatusLabel(value)}.` : "Assigned.");
+      success(`Moved to ${getApplicationStatusLabel(value)}.`);
       router.refresh();
     } catch (caught) {
       // Put the row back to the truth rather than leaving a lie on screen.
-      if (field === "status") setOptimisticStatus(null);
+      setOptimisticStatus(null);
       error(caught instanceof Error ? caught.message : "Could not save.");
     } finally {
       setSaving(null);
@@ -565,7 +526,7 @@ function ApplicationRow({
           From `sm` up the controls are pinned to the right so the whole row
           stays one link, which means the text has to be told where to stop.
           Each step is the measured width of what is actually visible there:
-          the amount at sm, the document pill at md, the assign select at lg.
+          the amount at sm and the document pill from md up.
           Measured in Chromium at five widths rather than guessed — the first
           guess was 68px short at every breakpoint and ran the service name
           under the status chip.
@@ -574,7 +535,7 @@ function ApplicationRow({
           224px of a 390px row, so they sit on their own line underneath
           instead of squeezing the name into a third of the width.
         */}
-        <div className="flex min-w-0 items-start gap-2.5 sm:pr-[19.5rem] md:pr-[24.5rem] lg:pr-[31.5rem]">
+        <div className="flex min-w-0 items-start gap-2.5 sm:pr-[19.5rem] md:pr-[24.5rem]">
           <span
             className={cn("mt-[0.4rem] h-2 w-2 shrink-0 rounded-full", TONE_DOT[tone])}
             aria-hidden="true"
@@ -704,44 +665,10 @@ function ApplicationRow({
         </div>
 
         {/*
-          Who is on it, and the two ways to reach out.
-
-          All three rest at 70% and come up when the row is under the pointer
-          or holds focus, so a list of twenty-five is not seventy-five
-          competing controls.
-
-          Assignment is here rather than beside the status on purpose: 249 of
-          253 live applications have nobody on them, because this shop is one
-          counter. It would be the widest control on the row for the rarest
-          action. It stays ON the row, though — the whole point of this screen
-          is doing the work without opening the file, and pushing assignment
-          into the detail page would walk that back for the few rows that use
-          it.
+          The two ways to reach out. Both rest at 70% and come up when the
+          row is under the pointer or holds focus.
         */}
         <div className="pointer-events-auto flex items-center gap-1 opacity-70 transition-opacity duration-200 group-hover:opacity-100 focus-within:opacity-100">
-          <label className="hidden lg:block">
-            <span className="sr-only">{`Assign ${row.customer_name || "this application"}`}</span>
-            <select
-              value={row.agent_id ?? ""}
-              disabled={saving !== null}
-              onClick={(event) => event.stopPropagation()}
-              onChange={(event) => patch("agent", event.target.value)}
-              title={row.agent_name ? `Assigned to ${row.agent_name}` : "Nobody assigned"}
-              className={cn(
-                "h-8 w-[6.5rem] cursor-pointer truncate rounded-lg bg-ds-surface-sunken px-2 text-[11px] font-bold ring-1 ring-ds-border",
-                "outline-none transition-[box-shadow] duration-200 ease-ds-spring",
-                "focus-visible:ring-2 focus-visible:ring-ds-primary disabled:opacity-60",
-                row.agent_name ? "text-ds-text-secondary" : "text-ds-text-muted",
-              )}
-            >
-              <option value="">Nobody assigned</option>
-              {agents.map((agent) => (
-                <option key={agent.id} value={agent.id}>
-                  {agent.label}
-                </option>
-              ))}
-            </select>
-          </label>
           {whatsapp ? (
             <a
               href={whatsapp}

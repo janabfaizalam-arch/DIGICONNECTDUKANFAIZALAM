@@ -27,10 +27,6 @@ vi.mock("@/lib/auth/customer-account", () => ({
 }));
 const createAdminNotification = vi.fn(async () => undefined);
 vi.mock("@/lib/admin-notifications", () => ({ createAdminNotification: (...a: unknown[]) => createAdminNotification(...(a as [])) }));
-const recordAssignment = vi.fn(async () => ({ ok: true }));
-vi.mock("@/lib/automation/producers/assignment", () => ({
-  recordApplicationAssignmentEvent: (...a: unknown[]) => recordAssignment(...(a as [])),
-}));
 
 const sendWhatsAppText = vi.fn(async (input: { destination: string; body: string }) => {
   void input;
@@ -44,7 +40,6 @@ vi.mock("@/lib/customerMaster", () => ({
 }));
 
 import {
-  autoAssignPool,
   createJourneyLink,
   getJourneyForApplyPage,
   onApplicationsPaid,
@@ -218,33 +213,16 @@ describe("onApplicationsPaid", () => {
     expect(db.tables.whatsapp_journey_links[0]).toMatchObject({ status: "paid", application_ids: ["app-1"] });
     expect(db.tables.leads[0]).toMatchObject({ pipeline_stage: "won", status: "converted", converted_application_id: "app-1" });
     expect(createAdminNotification).toHaveBeenCalled();
-    // Auto-assignment is off unless configured.
+    // No assignment step: the application stays with the owner.
     expect(db.tables.applications[0].assigned_agent_id).toBeNull();
   });
 
-  it("auto-assigns to the least busy configured agent", async () => {
+  it("never assigns a paid application to anyone (no assignment step)", async () => {
     process.env.APPLICATION_AUTO_ASSIGN = "on";
-    db.tables.profiles.push({ id: "agent-a", role: "agent", active: true }, { id: "agent-b", role: "agent", active: true });
-    db.tables.applications.push(
-      { id: "busy-1", assigned_agent_id: "agent-a", status: "processing" },
-      { id: "app-2", user_id: null, customer_mobile: MOBILE, service_slug: "passport", service_name: "Passport", assigned_agent_id: null },
-    );
+    db.tables.profiles.push({ id: "agent-a", role: "agent", active: true });
+    db.tables.applications.push({ id: "app-2", user_id: null, customer_mobile: MOBILE, service_slug: "passport", service_name: "Passport", assigned_agent_id: null });
     await onApplicationsPaid(db as never, ["app-2"]);
-    expect(db.tables.applications.find((a) => a.id === "app-2")?.assigned_agent_id).toBe("agent-b");
-    expect(db.tables.application_assignment_history[0]).toMatchObject({ assigned_user_id: "agent-b", assigned_by_system: true });
-    expect(recordAssignment).toHaveBeenCalledWith(expect.objectContaining({ assigneeUserId: "agent-b", actorOrigin: "system" }));
-  });
-
-  it("reads the assignment pool from the environment", async () => {
-    db.tables.profiles.push({ id: "11111111-1111-4111-8111-111111111111", role: "agent", active: true }, { id: "agent-x", role: "agent", is_active: false });
-    expect(await autoAssignPool(db as never, {} as NodeJS.ProcessEnv)).toEqual([]);
-    expect(await autoAssignPool(db as never, { APPLICATION_AUTO_ASSIGN: "on" } as unknown as NodeJS.ProcessEnv)).toEqual([
-      "11111111-1111-4111-8111-111111111111",
-    ]);
-    expect(
-      await autoAssignPool(db as never, {
-        APPLICATION_AUTO_ASSIGN_AGENT_IDS: "11111111-1111-4111-8111-111111111111, junk",
-      } as unknown as NodeJS.ProcessEnv),
-    ).toEqual(["11111111-1111-4111-8111-111111111111"]);
+    expect(db.tables.applications.find((a) => a.id === "app-2")?.assigned_agent_id).toBeNull();
+    expect(db.tables.application_assignment_history).toHaveLength(0);
   });
 });

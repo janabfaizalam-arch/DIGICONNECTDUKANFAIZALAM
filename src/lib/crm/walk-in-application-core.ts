@@ -1,11 +1,5 @@
 /** Pure helpers for walk-in application create (unit-testable, no server-only). */
 
-export type AssignmentResolution = {
-  assigneeId: string | null;
-  reason: "explicit_admin_selection" | "service_eligible_assignee" | "branch_owner_mapping" | "unassigned_queue";
-  bySystem: boolean;
-};
-
 export function maskIndianMobile(mobile: string): string {
   const digits = String(mobile ?? "").replace(/\D/g, "").slice(-10);
   if (digits.length !== 10) return "**********";
@@ -41,33 +35,6 @@ export function resolveAuthoritativePrice(
     return { amount: safeOriginal, original: safeOriginal, overridden: false };
   }
   return { amount: requested, original: safeOriginal, overridden: true };
-}
-
-/**
- * Safe first-version assignment:
- * 1) explicit admin selection
- * 2) service-configured eligible assignee (if present)
- * 3) branch/owner mapping (if present)
- * 4) explicit unassigned queue — never silent arbitrary assign
- */
-export function resolveWalkInAssignment(input: {
-  explicitAssigneeId?: string | null;
-  serviceDefaultAssigneeId?: string | null;
-  branchOwnerId?: string | null;
-}): AssignmentResolution {
-  const explicit = input.explicitAssigneeId?.trim() || null;
-  if (explicit) {
-    return { assigneeId: explicit, reason: "explicit_admin_selection", bySystem: false };
-  }
-  const serviceDefault = input.serviceDefaultAssigneeId?.trim() || null;
-  if (serviceDefault) {
-    return { assigneeId: serviceDefault, reason: "service_eligible_assignee", bySystem: true };
-  }
-  const branchOwner = input.branchOwnerId?.trim() || null;
-  if (branchOwner) {
-    return { assigneeId: branchOwner, reason: "branch_owner_mapping", bySystem: true };
-  }
-  return { assigneeId: null, reason: "unassigned_queue", bySystem: true };
 }
 
 export function assertOverrideAllowed(input: {

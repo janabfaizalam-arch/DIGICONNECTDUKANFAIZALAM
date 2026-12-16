@@ -739,21 +739,6 @@ export async function getAdminDashboardPayload(range: AdminDateRange): Promise<A
   const failedOrConfigMessages = configRequiredMessages + failedMessages;
   const actionItems: DashboardWidgetItem[] = [
     {
-      id: "unassigned",
-      title: "Unassigned applications",
-      /*
-        196 of these sit beside "Pending Applications 189" on the same screen
-        and read like a contradiction. They are not: this counts every open
-        application with no agent on it, pending or not (the 7 extra are
-        further along but still unowned). Both numbers are right; only the
-        labels were vague.
-      */
-      subtitle: "Open, with no agent assigned",
-      meta: String(unassignedApplications),
-      href: "/admin/applications?agent=unassigned",
-      tone: unassignedApplications > 0 ? "warning" : undefined,
-    },
-    {
       id: "overdue-fu",
       title: "Overdue follow-ups",
       subtitle: "Lead follow-up backlog",

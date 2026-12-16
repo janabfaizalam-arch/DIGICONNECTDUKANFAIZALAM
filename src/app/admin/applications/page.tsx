@@ -15,7 +15,6 @@ export default async function AdminApplicationsPage({
     view?: string;
     status?: string;
     payment?: string;
-    agent?: string;
     range?: string;
     page?: string;
   }>;
@@ -31,7 +30,7 @@ export default async function AdminApplicationsPage({
     redirect("/dashboard");
   }
 
-  const { q, view, status, payment, agent, range, page } = await searchParams;
+  const { q, view, status, payment, range, page } = await searchParams;
 
   /*
     `?view=` is how the tabs work now. `?status=` is kept because other
@@ -43,7 +42,6 @@ export default async function AdminApplicationsPage({
 
   const {
     rows,
-    agents,
     viewCounts,
     filterOptions,
     total,
@@ -54,7 +52,6 @@ export default async function AdminApplicationsPage({
     view: activeView,
     status,
     paymentStatus: payment,
-    agent,
     dateRange: range,
     page: Number(page ?? 1),
     pageSize: 25,
@@ -63,7 +60,6 @@ export default async function AdminApplicationsPage({
   return (
     <AdminApplications
       rows={rows}
-      agents={agents}
       viewCounts={viewCounts}
       filterOptions={filterOptions}
       total={total}
@@ -72,7 +68,6 @@ export default async function AdminApplicationsPage({
       initialSearch={q ?? ""}
       initialView={activeView}
       initialPaymentStatus={payment ?? "all"}
-      initialAgentId={agent?.startsWith("agent:") ? agent.slice("agent:".length) : agent === "unassigned" ? "none" : "all"}
       initialDateRange={range ?? "all"}
     />
   );

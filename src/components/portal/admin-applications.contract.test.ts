@@ -59,11 +59,12 @@ describe("an application is a card, not ten cells", () => {
  * dropdown, press Save Changes, go back. For a queue of a hundred that is
  * five hundred clicks.
  */
-describe("status and assignment change from the list", () => {
+describe("status change from the list", () => {
   it("patches the application in place", () => {
     expect(queue).toContain("/api/admin/applications/${target}");
     expect(queue).toContain('method: "PATCH"');
-    expect(queue).toContain("assignedAgentId");
+    // No assignment step any more: the owner handles every application.
+    expect(queue).not.toContain("assignedAgentId");
   });
 
   it("puts the status on the row itself, not behind a button", () => {
@@ -161,8 +162,8 @@ describe("the counts are how you filter", () => {
    ───────────────────────────────────────────────────────────────────────── */
 
 describe("the row says what it does not know", () => {
-  it("calls out an application nobody is on", () => {
-    expect(queue).toContain("Nobody assigned");
+  it("has no assignment control (the owner does all the work)", () => {
+    expect(queue).not.toContain("Nobody assigned");
   });
 
   it("shows what is attached without opening the file", () => {

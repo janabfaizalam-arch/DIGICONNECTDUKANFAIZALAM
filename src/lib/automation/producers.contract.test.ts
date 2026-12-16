@@ -121,17 +121,19 @@ describe("assignment producer contracts", () => {
     expect(alertKey).toContain("h-u");
   });
 
-  it("all canonical assignment-history writers invoke assignment event producer", () => {
-    const writers = [
+  it("no application code writes assignment history any more (owner handles all work)", () => {
+    const files = [
       "src/lib/crm/walk-in-application.ts",
       "src/app/api/admin/applications/[id]/route.ts",
+      "src/lib/whatsapp/journey.ts",
     ];
-    for (const file of writers) {
+    for (const file of files) {
       const src = readFileSync(join(process.cwd(), file), "utf8");
-      expect(src).toContain("recordApplicationAssignmentEvent");
-      expect(src).toContain(".from(\"application_assignment_history\")");
+      expect(src).not.toContain("recordApplicationAssignmentEvent");
+      expect(src).not.toContain(".from(\"application_assignment_history\")");
     }
   });
+
 });
 
 describe("internal-only status suppression", () => {
