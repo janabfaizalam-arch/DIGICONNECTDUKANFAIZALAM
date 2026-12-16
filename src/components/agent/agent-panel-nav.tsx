@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, type LucideIcon, PlusCircle, FileText, ClipboardList, HandCoins, WalletCards, UserCog, Headphones } from "lucide-react";
+import { LayoutDashboard, type LucideIcon, PlusCircle, FileText, HandCoins, WalletCards, UserCog, Headphones } from "lucide-react";
 
 import { LogoutButton } from "@/components/auth/logout-button";
 import { cn } from "@/lib/utils";
@@ -11,7 +11,6 @@ const items: { href: string; label: string; icon: LucideIcon }[] = [
   { href: "/dc-partner/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/dc-partner/applications/new", label: "New Application", icon: PlusCircle },
   { href: "/dc-partner/applications", label: "My Applications", icon: FileText },
-  { href: "/dc-partner/assigned-work", label: "Assigned Work", icon: ClipboardList },
   { href: "/dc-partner/commissions", label: "Commission", icon: HandCoins },
   { href: "/dc-partner/wallet", label: "Wallet / Payout", icon: WalletCards },
   { href: "/dc-partner/profile", label: "Profile", icon: UserCog },

@@ -120,12 +120,6 @@ export const AP_NAV_GROUPS: ApNavGroup[] = [
         description: "Enquiries that have not become applications yet",
         icon: Handshake,
       },
-      {
-        href: "/dc-partner/assigned-work",
-        label: "Assigned to me",
-        description: "Work the office has handed to you by name",
-        icon: ClipboardList,
-      },
     ],
   },
   {

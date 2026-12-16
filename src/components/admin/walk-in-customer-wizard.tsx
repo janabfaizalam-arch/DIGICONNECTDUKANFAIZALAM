@@ -58,14 +58,12 @@ type SuccessResult = {
   paymentStatus: string;
   status: string;
   estimatedCompletion: string | null;
-  assignmentLabel: string;
   whatsapp: string;
   temporaryPin?: string;
   temporaryPinShownOnce?: boolean;
   next: {
     applicationHref: string;
     customerHref: string;
-    unassignedHref: string;
     anotherHref: string;
   };
 };
@@ -121,7 +119,6 @@ function toSuccessResult(data: Record<string, unknown>, selectedService?: CrmSer
           customerHref: customerId
             ? `/admin/customers/${encodeURIComponent(customerId)}`
             : "/admin/customers",
-          unassignedHref: "/admin/applications?agent=unassigned",
           anotherHref: "/admin/customers/walk-in",
         };
 
@@ -139,7 +136,6 @@ function toSuccessResult(data: Record<string, unknown>, selectedService?: CrmSer
     estimatedCompletion: data.estimatedCompletion
       ? String(data.estimatedCompletion)
       : selectedService?.processingTime || null,
-    assignmentLabel: data.assignmentLabel ? String(data.assignmentLabel) : "Awaiting assignment",
     whatsapp: data.whatsapp
       ? String(data.whatsapp)
       : data.notificationStatus
@@ -791,8 +787,7 @@ export function WalkInCustomerWizard({
           </label>
 
           <p className="text-xs text-slate-500">
-            Assignment defaults to the Unassigned queue unless a later rule/assignee is configured. WhatsApp runs after save
-            and cannot block creation.
+            WhatsApp runs after save and cannot block creation.
           </p>
 
           <div className="flex flex-wrap gap-3">
@@ -843,7 +838,7 @@ export function WalkInCustomerWizard({
                 Amount ₹{Number(successResult.amount).toLocaleString("en-IN")} · Payment {successResult.paymentStatus}
               </p>
               <p className="text-sm">
-                {successResult.assignmentLabel} · Status {successResult.status}
+                Status {successResult.status}
                 {successResult.estimatedCompletion ? ` · ETA ${successResult.estimatedCompletion}` : ""}
               </p>
               <p className="text-sm">WhatsApp: {successResult.whatsapp.replace(/_/g, " ")}</p>
@@ -875,14 +870,6 @@ export function WalkInCustomerWizard({
             >
               View application
             </Link>
-            {successResult.assignmentLabel === "Awaiting assignment" ? (
-              <Link
-                href={successResult.next.unassignedHref}
-                className="inline-flex min-h-11 items-center justify-center rounded-xl border border-emerald-300 bg-white px-4 text-sm font-bold"
-              >
-                Unassigned queue
-              </Link>
-            ) : null}
           </div>
         </Card>
       ) : null}

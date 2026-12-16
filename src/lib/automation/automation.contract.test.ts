@@ -170,13 +170,13 @@ describe("assignment / follow-up / status producers (contracts)", () => {
     expect(APPLICATION_STATUS_PRODUCER_CALL_SITES.length).toBeGreaterThan(0);
   });
 
-  it("admin applications route imports status and assignment producers", () => {
+  it("admin applications route imports the status producer", () => {
     const src = readFileSync(
       join(process.cwd(), "src/app/api/admin/applications/[id]/route.ts"),
       "utf8",
     );
     expect(src).toContain("emitApplicationStatusChangedFromHistory");
-    expect(src).toContain("recordApplicationAssignmentEvent");
+    expect(src).not.toContain("recordApplicationAssignmentEvent");
   });
 });
 
