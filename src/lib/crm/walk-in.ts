@@ -159,14 +159,14 @@ export async function adoptProfileOnlyCustomer(input: {
   const variants = [mobile, `91${mobile}`, `+91${mobile}`, `+91 ${mobile}`];
   const { data: profiles, error } = await supabase
     .from("profiles")
-    .select("id, role, full_name, email, created_at")
+    .select("id, role, email, created_at")
     .in("mobile", variants)
     .order("created_at", { ascending: true });
   if (error) {
     console.error("[walk-in] profile_lookup_failed", { code: error.code });
     return { ok: false, error: "Customer lookup failed.", status: 500 };
   }
-  const rows = (profiles ?? []) as Array<{ id: string; role?: string | null; full_name?: string | null; email?: string | null }>;
+  const rows = (profiles ?? []) as Array<{ id: string; role?: string | null; email?: string | null }>;
   if (!rows.length) return { ok: true, customerId: null };
   const customerProfiles = rows.filter((row) => String(row.role ?? "customer").toLowerCase() === "customer");
   // The number belongs to a staff or partner account: leave it to a person.
@@ -178,7 +178,7 @@ export async function adoptProfileOnlyCustomer(input: {
 
   const { error: insertError } = await supabase.from("customers").insert({
     id: profile.id,
-    name: String(profile.full_name || input.fullName).trim() || input.fullName,
+    name: input.fullName.trim(),
     mobile,
     email: profile.email ?? null,
     address: input.address.trim(),
