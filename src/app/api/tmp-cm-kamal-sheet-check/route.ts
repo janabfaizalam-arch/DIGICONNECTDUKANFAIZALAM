@@ -37,7 +37,7 @@ export async function GET(request: NextRequest) {
       const header = r.values[0] ?? [];
       const idCol = tab === MAIN ? header.indexOf("System ID") : header.length - 1;
       const ids = r.values.slice(1).map((x) => (x[idCol] ?? "").trim()).filter(Boolean);
-      out[tab] = { rows: r.values.length - 1, ids: new Set(ids).size, idList: tab === MAIN ? undefined : ids };
+      out[tab] = { rows: r.values.length - 1, ids: new Set(ids).size, idList: ids, header: tab === MAIN ? header : undefined };
     }
     return NextResponse.json({ ok: true, tabs: out });
   }
@@ -80,18 +80,23 @@ export async function GET(request: NextRequest) {
     const r = await read(MAIN, "A1:S");
     if (!r.ok) return NextResponse.json({ ok: false, error: r.error }, { status: 500 });
     const header = r.values[0] ?? [];
-    const idx = r.values.findIndex((x, i) => i > 0 && (x[header.indexOf("System ID")] ?? "").trim() === id);
-    if (idx < 1 || header.indexOf("Payment") !== 12 || header.indexOf("Sync") !== 18) return NextResponse.json({ ok: false, error: "row not found", idx }, { status: 404 });
+    const col = (n: string) => header.findIndex((h) => h.trim().toLowerCase() === n.toLowerCase());
+    const L = (i: number) => String.fromCharCode(65 + i);
+    const ci = { id: col("System ID"), pay: col("Payment"), st: col("Status"), sync: col("Sync") };
+    const idx = r.values.findIndex((x, i) => i > 0 && (x[ci.id] ?? "").trim() === id);
+    if (idx < 1 || ci.pay < 0 || ci.st < 0) return NextResponse.json({ ok: false, error: "row not found", idx, header }, { status: 404 });
     const row = idx + 1;
+    const data = [
+      { range: a1(MAIN, `${L(ci.pay)}${row}`), values: [[pay]] },
+      { range: a1(MAIN, `${L(ci.st)}${row}`), values: [[status]] },
+    ];
+    if (ci.sync >= 0) data.push({ range: a1(MAIN, `${L(ci.sync)}${row}`), values: [[`${pay}|${status}`]] });
     const up = await sheets(`spreadsheets/${ID}/values:batchUpdate`, {
       method: "POST",
-      body: JSON.stringify({ valueInputOption: "RAW", data: [
-        { range: a1(MAIN, `M${row}:N${row}`), values: [[pay, status]] },
-        { range: a1(MAIN, `S${row}`), values: [[`${pay}|${status}`]] },
-      ] }),
+      body: JSON.stringify({ valueInputOption: "RAW", data }),
     });
     if (!up.ok) return NextResponse.json({ ok: false, error: up.error }, { status: 500 });
-    return NextResponse.json({ ok: true, row, before: r.values[idx].slice(12, 14) });
+    return NextResponse.json({ ok: true, row, before: [r.values[idx][ci.pay], r.values[idx][ci.st]] });
   }
   return NextResponse.json({ ok: false, error: "mode" }, { status: 400 });
 }
