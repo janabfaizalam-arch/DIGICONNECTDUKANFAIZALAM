@@ -7,6 +7,7 @@ import { emitApplicationStatusChangedFromHistory } from "@/lib/automation/produc
 import { createWalkInApplication } from "@/lib/crm/walk-in-application";
 import { isValidIndianMobile, normalizeIndianMobileDigits } from "@/lib/crm/walk-in-application-core";
 import { lookupIndianPincode } from "@/lib/pincode";
+import { isRemovedServiceSlug } from "@/lib/removed-services";
 import {
   NOTES_COLUMN_INDEX,
   SERVICE_SHEET_HEADERS,
@@ -71,6 +72,7 @@ export async function processServiceSheets(): Promise<IntakeSummary[]> {
     .not("metadata->>google_sheet_id", "is", null);
   const out: IntakeSummary[] = [];
   for (const service of services ?? []) {
+    if (isRemovedServiceSlug(service.slug)) continue;
     const config = serviceSheetConfig(service.metadata);
     if (!config) continue;
     out.push(await processServiceSheet(String(service.slug), config));

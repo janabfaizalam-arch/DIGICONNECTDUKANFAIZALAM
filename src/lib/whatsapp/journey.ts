@@ -11,6 +11,7 @@ import { recordApplicationAssignmentEvent } from "@/lib/automation/producers/ass
 import { applicationReference } from "@/lib/applications/reference";
 import { ingestLead } from "@/lib/crm/leads";
 import { isValidLeadMobile, normalizeLeadMobile } from "@/lib/crm/leads-core";
+import { isRemovedServiceSlug } from "@/lib/removed-services";
 import { getPublicServices } from "@/lib/services";
 import { getSiteUrl } from "@/lib/site-url";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
@@ -56,7 +57,7 @@ export async function loadApplyCatalog(): Promise<CatalogService[]> {
   try {
     const services = await getPublicServices();
     const rows = services
-      .filter((s) => s.ctaType === "apply" && /^[a-z0-9-]{2,80}$/.test(s.slug))
+      .filter((s) => s.ctaType === "apply" && /^[a-z0-9-]{2,80}$/.test(s.slug) && !isRemovedServiceSlug(s.slug))
       .map((s) => ({ slug: s.slug, title: s.title }));
     catalogCache = { at: Date.now(), rows };
     return rows;

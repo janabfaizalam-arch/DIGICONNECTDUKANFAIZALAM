@@ -31,7 +31,7 @@ vi.mock("@/lib/pincode", () => ({
   lookupIndianPincode: async () => ({ ok: true, location: { city: "Orai", district: "Jalaun", state: "Uttar Pradesh" } }),
 }));
 vi.mock("@/lib/agent-services", () => ({
-  getAgentServiceBySlug: async () => ({ slug: "cm-kamal-yojana", public_price: 199, customer_fee: 90, is_active: true }),
+  getAgentServiceBySlug: async () => ({ slug: "voter-card", public_price: 199, customer_fee: 90, is_active: true }),
 }));
 const createWalkInApplication = vi.fn(async (input: Record<string, unknown>) => {
   void input;
@@ -62,7 +62,7 @@ vi.mock("@/lib/automation/delivery-mode", () => ({ resolveCrmNotificationDeliver
 
 import { processServiceSheet } from "@/lib/sheets/service-sheet-intake";
 
-const CONFIG = { spreadsheetId: "1PtVgDQX-JCS0SHWI4_4bsC1mPdxcWRWLTFAz3U9CZlg", tab: "CM KAMAL Yojna" };
+const CONFIG = { spreadsheetId: "1PtVgDQX-JCS0SHWI4_4bsC1mPdxcWRWLTFAz3U9CZlg", tab: "Voter Card" };
 
 function row(values: Record<string, string>): string[] {
   return SERVICE_SHEET_HEADERS.map((header) => values[header] ?? "");
@@ -84,13 +84,13 @@ describe("processServiceSheet", () => {
   it("turns a typed row into an office application and fills the place from the pincode", async () => {
     sheetRows = [row({ Naam: "Rani Sahu", Mobile: "7881107281", Pincode: "285001", "Mata ka naam": "Kamla" })];
 
-    const summary = await processServiceSheet("cm-kamal-yojana", CONFIG);
+    const summary = await processServiceSheet("voter-card", CONFIG);
 
     expect(summary).toMatchObject({ created: 1, filled: 1, errors: [] });
     expect(createWalkInApplication).toHaveBeenCalledWith(
       expect.objectContaining({
         actorId: "admin-1",
-        serviceSlug: "cm-kamal-yojana",
+        serviceSlug: "voter-card",
         priceOverride: 199,
         newCustomer: expect.objectContaining({ fullName: "Rani Sahu", mobile: "7881107281", city: "Orai", state: "Uttar Pradesh" }),
       }),
@@ -102,7 +102,7 @@ describe("processServiceSheet", () => {
 
   it("waits while the row is incomplete", async () => {
     sheetRows = [row({ Naam: "Rani Sahu" })];
-    const summary = await processServiceSheet("cm-kamal-yojana", CONFIG);
+    const summary = await processServiceSheet("voter-card", CONFIG);
     expect(summary.created).toBe(0);
     expect(createWalkInApplication).not.toHaveBeenCalled();
   });
@@ -112,7 +112,7 @@ describe("processServiceSheet", () => {
       id: "app-1",
       status: "submitted",
       payment_status: "paid",
-      service_name: "CM KAMAL Yojana",
+      service_name: "Voter Card",
       customer_mobile: "7881107281",
       customer_details: { name: "Rani Sahu", address: "Rampur" },
       form_data: { mother_name: "Kamla" },
@@ -129,7 +129,7 @@ describe("processServiceSheet", () => {
       }),
     ];
 
-    const summary = await processServiceSheet("cm-kamal-yojana", CONFIG);
+    const summary = await processServiceSheet("voter-card", CONFIG);
 
     expect(summary.updated).toBe(1);
     expect(db.tables.applications[0].status).toBe("documents_required");
@@ -141,7 +141,7 @@ describe("processServiceSheet", () => {
     db.tables.applications.push({ id: "app-1", status: "in_progress", payment_status: "paid", customer_details: {}, form_data: {} });
     sheetRows = [row({ Payment: "Paid", Status: "Submitted", "System ID": "app-1", Sync: "Paid|Submitted" })];
 
-    const summary = await processServiceSheet("cm-kamal-yojana", CONFIG);
+    const summary = await processServiceSheet("voter-card", CONFIG);
 
     expect(summary.updated).toBe(0);
     expect(db.tables.applications[0].status).toBe("in_progress");

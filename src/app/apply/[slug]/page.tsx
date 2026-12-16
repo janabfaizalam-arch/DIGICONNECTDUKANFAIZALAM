@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { portalServices } from "@/lib/portal-data";
+import { REMOVED_SERVICE_SLUGS } from "@/lib/removed-services";
 import { getPublicServiceBySlug } from "@/lib/services";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { after } from "next/server";
@@ -49,6 +50,7 @@ export default async function ApplySlugPage({ params, searchParams }: PageProps)
   const { slug } = await params;
   const query = (await searchParams) ?? {};
   const resolvedSlug = resolveItrServiceSlug(slug);
+  if (REMOVED_SERVICE_SLUGS.has(resolvedSlug)) notFound();
   const service = await getPublicServiceBySlug(resolvedSlug);
 
   if (!service || service.ctaType !== "apply") {
