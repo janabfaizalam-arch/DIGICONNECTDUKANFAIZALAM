@@ -896,7 +896,7 @@ function Disclaimer() {
    ───────────────────────────────────────────────────────────────────────── */
 
 /**
- * Service + FAQ + breadcrumb. No aggregateRating: this page has no ratings to
+ * Service + FAQ + breadcrumb. No rating markup: this page has no ratings to
  * evidence one, and a made-up rating is a claim search engines penalise.
  * The Service's provider is this business, never the government.
  */

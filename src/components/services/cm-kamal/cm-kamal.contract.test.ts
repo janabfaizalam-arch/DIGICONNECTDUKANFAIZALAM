@@ -59,8 +59,9 @@ describe("cm kamal page honesty", () => {
   });
 
   it("never promises approval", () => {
+    // CSS gradients use "100%", so only a percentage next to a promise counts.
     const text = JSON.stringify(KAMAL_FAQS) + PAGE;
-    expect(text).not.toMatch(/100%|गारंटीड|पक्का मिलेगा|guaranteed/i);
+    expect(text).not.toMatch(/100%\s*(?:मंज़ूरी|पक्का|approval|guarantee)|गारंटीड|पक्का मिलेगा|guaranteed/i);
   });
 
   it("charges what the service row says, not a typed price", () => {
