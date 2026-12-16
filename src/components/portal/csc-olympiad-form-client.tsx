@@ -14,6 +14,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useWallet } from "@/hooks/use-wallet";
+import { calculateMaxWalletRedeem } from "@/lib/reward-rules";
 import { createClient } from "@/lib/supabase/browser";
 import { getRealPayableAmount } from "@/lib/wallet";
 import { RazorpayCheckoutButton, type VerifiedRazorpayPayment } from "@/components/payments/razorpay-checkout-button";
@@ -148,7 +149,10 @@ export function CscOlympiadFormClient({
 
   // Wallet
   const wallet = useWallet(finalPayableBeforeWallet);
-  const maxUsableWalletRedeem = wallet.balance > 0 ? Math.min(wallet.balance, finalPayableBeforeWallet * 0.5) : 0;
+  // Same rule the server applies: the lower of 50% of the fee and 50% of the
+  // wallet. Any other figure makes the Razorpay amount differ from the
+  // server's and the order is refused.
+  const maxUsableWalletRedeem = calculateMaxWalletRedeem(finalPayableBeforeWallet, wallet.balance);
   const walletUseAmount = useWalletBalance ? maxUsableWalletRedeem : 0;
   
   const realPayableAmount = getRealPayableAmount(finalPayableBeforeWallet, walletUseAmount);

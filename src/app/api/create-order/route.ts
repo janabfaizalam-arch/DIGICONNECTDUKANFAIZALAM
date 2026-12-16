@@ -16,6 +16,7 @@ import { resolveApplicationSourceEnum, resolveSourceChannel, rupeesToPaise } fro
 import { getPartnerMembership } from "@/lib/auth/memberships";
 import { scheduleCrmSyncMany } from "@/lib/crmSync";
 import { releaseHoldsForApplications, releaseReserve, releaseUnclaimedReserve, reserveWalletForApplication } from "@/lib/payments/wallet-application-payment";
+import { getOpenRewardWalletHolds } from "@/lib/payments/reward-wallet-holds";
 
 /**
  * A DC Partner's wallet hold taken for this request. If the request ends in an
@@ -371,9 +372,23 @@ async function createOrder(request: Request, ctx: OrderContext) {
 
       const requestedWalletAmount = partnerWalletAmount > 0 ? 0 : Math.max(0, Math.round(Number(body?.walletUseAmount ?? 0)));
       const wallet = await createWalletIfMissing(user.id);
+      /*
+        The balance read here is the wallet as it stands, but other checkouts
+        this customer still has open have already been priced with a wallet
+        share that is only debited when they are paid. Price this one against
+        what is left, so every payment still fits the 50% cap when it settles.
+      */
+      let walletBalanceForOrder = Number(wallet.balance ?? 0);
+      if (requestedWalletAmount > 0) {
+        const replacedIds = Array.isArray(body?.replacesApplicationIds)
+          ? body.replacesApplicationIds.filter((id): id is string => typeof id === "string")
+          : [];
+        const holds = await getOpenRewardWalletHolds(supabase, user.id, replacedIds);
+        walletBalanceForOrder = holds.ok ? Math.max(0, walletBalanceForOrder - holds.amount) : 0;
+      }
       const redeem = calculateWalletRedeemBreakdown({
         serviceAmount: finalAmountBeforeWallet,
-        walletBalance: Number(wallet.balance ?? 0),
+        walletBalance: walletBalanceForOrder,
         requestedRedeem: requestedWalletAmount,
       });
       walletRedeemAmount = partnerWalletAmount > 0 ? partnerWalletAmount : redeem.walletRedeem;
