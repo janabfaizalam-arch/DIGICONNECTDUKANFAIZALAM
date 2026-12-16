@@ -252,6 +252,7 @@ export const AP_ALIAS_ROUTES: Record<string, string> = {
   "/dc-partner/knowledge": "/dc-partner/training",
   "/dc-partner/customers/new": "/dc-partner/applications/new",
   "/dc-partner/payments/collect": "/dc-partner/payment-links",
+  "/dc-partner/assigned-work": "/dc-partner/applications",
 };
 
 /** Reached from a parent screen (a row, a card), never from the nav. */
