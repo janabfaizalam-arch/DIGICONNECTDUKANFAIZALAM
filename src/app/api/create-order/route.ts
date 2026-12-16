@@ -10,6 +10,7 @@ import { getAgentServiceBySlug, type AgentService, customerPricedService } from 
 import { getAgencyPartnerByUserId } from "@/lib/ap-data";
 
 import { resolveCustomerIdForUser } from "@/lib/customer-identity";
+import { isRemovedServiceSlug } from "@/lib/removed-services";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { checkRateLimit, getClientIp, rateLimitResponse } from "@/lib/rate-limit";
 import { resolveApplicationSourceEnum, resolveSourceChannel, rupeesToPaise } from "@/lib/payments/application-source";
@@ -287,6 +288,11 @@ async function createOrder(request: Request, ctx: OrderContext) {
 
         for (const [index, found] of resolved.entries()) {
           const slug = serviceSlugs[index];
+          // A switched-off or removed service can't be ordered, even from a
+          // form that was opened before it was switched off.
+          if (isRemovedServiceSlug(slug) || (found && found.is_active === false)) {
+            return jsonError("This service is no longer available.", 400);
+          }
           // A partner pays the partner rate (customer_fee); a customer pays
           // the customer price, and only for services offered to customers.
           const service = isPartnerFlow ? found : customerPricedService(found);
