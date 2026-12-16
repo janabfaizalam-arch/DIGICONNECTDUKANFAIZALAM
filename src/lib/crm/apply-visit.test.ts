@@ -27,7 +27,7 @@ vi.mock("@/lib/customerMaster", () => ({ ensureCustomerCode: () => ensureCustome
 
 import { recordApplyVisit } from "@/lib/crm/apply-visit";
 
-const VISIT = { userId: "u1", serviceSlug: "cm-kamal-yojana", serviceTitle: "CM KAMAL Yojana" };
+const VISIT = { userId: "u1", serviceSlug: "voter-card", serviceTitle: "Voter Card" };
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -51,7 +51,7 @@ describe("recordApplyVisit", () => {
     // The internal WhatsApp login email is never stored as a contact address.
     expect(db.tables.customers[0]).toMatchObject({ id: "u1", mobile: "9876543210", email: "" });
     expect(ensureCustomerCode).toHaveBeenCalled();
-    expect(ingestLead).toHaveBeenCalledWith(expect.objectContaining({ source: "website", service: "CM KAMAL Yojana" }));
+    expect(ingestLead).toHaveBeenCalledWith(expect.objectContaining({ source: "website", service: "Voter Card" }));
     expect(db.tables.leads[0].pipeline_stage).toBe("service_selected");
     expect(db.tables.lead_stage_history).toHaveLength(1);
   });

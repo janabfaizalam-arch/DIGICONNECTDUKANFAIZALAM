@@ -7,8 +7,8 @@ describe("invoice message with a new account's login", () => {
   it("puts the login on one line, no newlines (Meta refuses them in params)", () => {
     const params = buildApplicationTemplateParams("invoice_generated", {
       customerName: "Amina",
-      serviceName: "CM KAMAL",
-      applicationNumber: "CM-1",
+      serviceName: "Voter Card",
+      applicationNumber: "VC-1",
       amount: 199,
       invoiceNumber: "INV-1",
       invoiceLink: "https://www.rnos.in/i/x",
@@ -22,8 +22,8 @@ describe("invoice message with a new account's login", () => {
   it("leaves the login out when there is none", () => {
     const params = buildApplicationTemplateParams("invoice_generated", {
       customerName: "Amina",
-      serviceName: "CM KAMAL",
-      applicationNumber: "CM-1",
+      serviceName: "Voter Card",
+      applicationNumber: "VC-1",
       amount: 199,
     });
     expect(params[3]).not.toContain("Password");

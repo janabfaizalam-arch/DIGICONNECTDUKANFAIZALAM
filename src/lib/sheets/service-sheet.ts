@@ -1,6 +1,7 @@
 import "server-only";
 
 import { getGoogleAccessToken } from "@/lib/google";
+import { isRemovedServiceSlug } from "@/lib/removed-services";
 import {
   NOTES_COLUMN_INDEX,
   carryOverRows,
@@ -570,7 +571,7 @@ export async function syncApplicationToServiceSheet(
     const { data: app, error } = await supabase.from("applications").select("*").eq("id", applicationId).maybeSingle();
     if (error || !app) return { ok: false, error: error?.message ?? "Application not found" };
     const slug = String(app.service_slug ?? "");
-    if (!slug) return { ok: true, skipped: true };
+    if (!slug || isRemovedServiceSlug(slug)) return { ok: true, skipped: true };
 
     const { data: service } = await supabase.from("services").select("metadata").eq("slug", slug).maybeSingle();
     const config = serviceSheetConfig(service?.metadata);

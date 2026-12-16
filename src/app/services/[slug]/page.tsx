@@ -7,6 +7,7 @@ import { MarketingFooter } from "@/components/marketing-footer";
 import { ServiceDetailPage } from "@/components/services/detail/service-detail-page";
 import { getPublishedArticles } from "@/lib/articles";
 import { getCachedFooterSocialLinks } from "@/lib/homepage/cached";
+import { REMOVED_SERVICE_SLUGS } from "@/lib/removed-services";
 import { pickRelatedArticles, toServiceLinkCards } from "@/lib/services/detail-blueprint";
 import { getPublicCategoryBySlug, getPublicServiceBySlug, getPublicServiceRowBySlug, getPublicServicesByCategory, rowFromFallback } from "@/lib/services";
 import { serviceFromDb, type DbService } from "@/lib/services";
@@ -162,6 +163,9 @@ export default async function ServiceDetailRoute({ params, searchParams }: PageP
   if (slug === "passport-assistance") {
     redirect("/services/passport");
   }
+
+  // CM KAMAL Yojana is no longer offered on the portal (the team works from its Google Sheet).
+  if (REMOVED_SERVICE_SLUGS.has(slug)) notFound();
 
   const categoryPage = await getPublicCategoryBySlug(slug);
 

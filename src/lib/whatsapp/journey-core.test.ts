@@ -16,7 +16,6 @@ import {
 import { BOT_IDS, decideBotReply, detectIntent, readBotState, type BotInput, type BotState } from "@/lib/whatsapp/vle-bot-core";
 
 const CATALOG = [
-  { slug: "cm-kamal-yojana", title: "CM KAMAL Yojana (UP) – Form Sahayata" },
   { slug: "driving-licence", title: "Driving Licence" },
   { slug: "voter-card", title: "Voter Card" },
   { slug: "passport", title: "Passport" },
@@ -80,8 +79,7 @@ describe("language, services and names", () => {
     expect(matchCatalogService("income tax return", CATALOG)?.slug).toBe("itr-filing");
     expect(matchCatalogService("GST registration", CATALOG)).toBeNull(); // not in this catalog
     expect(matchCatalogService("kuch bhi", CATALOG)).toBeNull();
-    expect(matchCatalogService("कमल योजना का फॉर्म", CATALOG)?.slug).toBe("cm-kamal-yojana");
-    expect(matchCatalogService("kamal yojana", CATALOG)?.slug).toBe("cm-kamal-yojana");
+    expect(matchCatalogService("kamal yojana", CATALOG)).toBeNull(); // taken off the portal
   });
 
   it("round-trips list row ids", () => {

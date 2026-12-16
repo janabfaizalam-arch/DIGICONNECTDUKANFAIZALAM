@@ -1,7 +1,7 @@
 /**
  * A service's own Google Sheet — the pure part.
  *
- * Some services (CM KAMAL Yojana first) keep a sheet the team works from:
+ * Some services keep a sheet the team works from:
  * every application the system knows about, online or entered offline in
  * admin, lands there as one row, and the team adds paper-form entries by hand
  * in the same tab.
