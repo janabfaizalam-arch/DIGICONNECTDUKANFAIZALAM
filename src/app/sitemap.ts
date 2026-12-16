@@ -23,6 +23,8 @@ type Entry = MetadataRoute.Sitemap[number];
 const STATIC: Array<{ path: string; changeFrequency: Entry["changeFrequency"]; priority: number }> = [
   { path: "/", changeFrequency: "weekly", priority: 1 },
   { path: "/services", changeFrequency: "weekly", priority: 0.9 },
+  // Dedicated scheme guides that are not in `servicesData`.
+  { path: "/services/cm-kamal-yojana", changeFrequency: "weekly", priority: 0.9 },
   { path: "/featured-services", changeFrequency: "weekly", priority: 0.6 },
   { path: "/about", changeFrequency: "yearly", priority: 0.5 },
   { path: "/portfolio", changeFrequency: "monthly", priority: 0.7 },
