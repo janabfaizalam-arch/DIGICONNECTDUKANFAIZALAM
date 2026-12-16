@@ -41,7 +41,9 @@ describe("the apply flow keeps its behaviour out of its markup", () => {
    */
   it("still refuses a payment whose amount does not match the basket", () => {
     expect(hook).toContain("Payment amount mismatch detected");
-    expect(hook).toMatch(/reviewTotal !== backendTotal \|\| backendTotal !== razorpayAmount/);
+    // The wallet share is the server's; the price must still be the basket
+    // and Razorpay must charge exactly the rest.
+    expect(hook).toMatch(/orderMatchesBasket\(\{ cartTotal: reviewTotal, servicePrice: backendTotal, walletUsed, amountPaise/);
   });
 
   it("still logs every stage of the handshake", () => {

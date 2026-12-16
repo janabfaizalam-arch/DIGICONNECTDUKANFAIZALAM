@@ -81,7 +81,6 @@ export function ApplyFlow(options: ApplyFlowOptions) {
     handleNext,
     handlePrev,
     totalItemCount,
-    cartTotal,
     isSubmitting,
     isScriptReady,
     setIsScriptReady,
@@ -281,7 +280,7 @@ export function ApplyFlow(options: ApplyFlowOptions) {
                     </>
                   )
                 ) : currentStep === 5 ? (
-                  <>Pay {formatINR(cartTotal)}</>
+                  <>Pay {formatINR(flow.payableTotal)}</>
                 ) : (
                   <>
                     Continue

@@ -662,7 +662,7 @@ export async function POST(request: Request) {
       });
       const { data: existingApplications, error: existingApplicationsError } = await supabase
         .from("applications")
-        .select("id, user_id, service_name, service_slug, amount, payment_status, razorpay_order_id, razorpay_payment_id, customer_id")
+        .select("id, user_id, service_name, service_slug, amount, wallet_redeemed_amount, fresh_payable_amount, payment_status, razorpay_order_id, razorpay_payment_id, customer_id")
         .in("id", existingApplicationIds)
         .eq("user_id", user.id);
 
@@ -708,12 +708,19 @@ export async function POST(request: Request) {
           city: customer.city,
           message: customer.message,
           service_slugs: [application.service_slug],
-          payment: {
-            total_amount: application.amount,
-            wallet_redeemed_amount: 0,
-            fresh_payable_amount: application.amount,
-            cashback_eligible_amount: application.amount,
-          },
+          // The row already holds what was paid from the wallet and what was
+          // paid fresh (set when the order was made, confirmed on payment), so
+          // the summary repeats it rather than claiming no wallet was used.
+          payment: (() => {
+            const rowWallet = Math.max(0, Number(application.wallet_redeemed_amount ?? 0));
+            const rowFresh = Number(application.fresh_payable_amount ?? Math.max(0, Number(application.amount ?? 0) - rowWallet));
+            return {
+              total_amount: application.amount,
+              wallet_redeemed_amount: rowWallet,
+              fresh_payable_amount: rowFresh,
+              cashback_eligible_amount: rowFresh,
+            };
+          })(),
           ...serviceSpecificDetails,
           documents: documents.filter((doc) => doc.document_type.endsWith(`_${index}`) || !doc.document_type.match(/_\d+$/)),
         };
