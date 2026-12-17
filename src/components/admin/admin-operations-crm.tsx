@@ -28,7 +28,6 @@ interface InternalTask {
   title: string;
   completed: boolean;
   priority: "high" | "medium" | "low";
-  assignedTo: string;
   dueDate: string;
 }
 
@@ -139,10 +138,17 @@ export function AdminOperationsCRM({
   // Read persisted CRM values from JSONB form_data, or fall back to defaults
   const [tasks, setTasks] = useState<InternalTask[]>(
     (initialFormData.v3_tasks as InternalTask[]) || [
-      { id: "t1", title: "Verify Aadhaar Details", completed: false, priority: "high", assignedTo: "Faizal Alam", dueDate: new Date(Date.now() + 86400000).toISOString().split("T")[0] },
-      { id: "t2", title: "Check PAN Legitimacy", completed: false, priority: "medium", assignedTo: "Amit Kumar", dueDate: new Date(Date.now() + 86400000).toISOString().split("T")[0] },
-      { id: "t3", title: "Collect Applicant Signature", completed: false, priority: "low", assignedTo: "Unassigned", dueDate: new Date(Date.now() + 172800000).toISOString().split("T")[0] },
-      { id: "t4", title: "Upload Dossier to Gov Portal", completed: false, priority: "high", assignedTo: "Faizal Alam", dueDate: new Date(Date.now() + 172800000).toISOString().split("T")[0] }
+      /*
+        These four are the starting checklist for an application that has
+        none saved yet. They used to carry an "assignedTo" each, with two
+        hardcoded staff names — one of which belongs to nobody at this shop —
+        showing on every real application. There is one person doing the
+        work, so a task has a title, a priority and a date, and no owner.
+      */
+      { id: "t1", title: "Verify Aadhaar Details", completed: false, priority: "high", dueDate: new Date(Date.now() + 86400000).toISOString().split("T")[0] },
+      { id: "t2", title: "Check PAN Legitimacy", completed: false, priority: "medium", dueDate: new Date(Date.now() + 86400000).toISOString().split("T")[0] },
+      { id: "t3", title: "Collect Applicant Signature", completed: false, priority: "low", dueDate: new Date(Date.now() + 172800000).toISOString().split("T")[0] },
+      { id: "t4", title: "Upload Dossier to Gov Portal", completed: false, priority: "high", dueDate: new Date(Date.now() + 172800000).toISOString().split("T")[0] }
     ]
   );
 
@@ -188,7 +194,6 @@ export function AdminOperationsCRM({
   // Form Fields Inputs
   const [newTaskTitle, setNewTaskTitle] = useState("");
   const [newTaskPriority, setNewTaskPriority] = useState<"high" | "medium" | "low">("medium");
-  const [newTaskAssignee] = useState("Unassigned");
   
   const [newNoteText, setNewNoteText] = useState("");
   const [approvalRemarks, setApprovalRemarks] = useState("");
@@ -311,7 +316,6 @@ export function AdminOperationsCRM({
       title: newTaskTitle.trim(),
       completed: false,
       priority: newTaskPriority,
-      assignedTo: newTaskAssignee,
       dueDate: new Date(Date.now() + 86400000).toISOString().split("T")[0]
     };
 
@@ -563,7 +567,7 @@ export function AdminOperationsCRM({
                       <div className="text-xs">
                         <p className={`font-bold ${task.completed ? "line-through" : ""}`}>{task.title}</p>
                         <p className="text-[10px] text-slate-400 font-semibold mt-0.5">
-                          Due: {task.dueDate} • Assignee: {task.assignedTo}
+                          Due: {task.dueDate}
                         </p>
                       </div>
                     </div>

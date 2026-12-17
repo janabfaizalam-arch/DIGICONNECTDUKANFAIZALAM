@@ -230,24 +230,6 @@ export function AdminWhatsAppInboxClient({
     }
   };
 
-  const handleAssign = async (userId: string | null) => {
-    if (!activeConversation) return;
-    const assignedId = userId === "me" ? currentUserId : userId;
-    setBusyAction(true);
-    try {
-      const res = await fetch(`/api/admin/whatsapp-inbox/conversations/${activeConversation.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ assignedTo: assignedId }),
-      });
-      if (res.ok) {
-        setActiveConversation((prev) => (prev ? { ...prev, assignedTo: assignedId } : null));
-        void loadConversations(true);
-      }
-    } finally {
-      setBusyAction(false);
-    }
-  };
 
   const handleAddNote = async (internalNote: string) => {
     if (!activeConversation) return;
@@ -567,7 +549,6 @@ export function AdminWhatsAppInboxClient({
                 customerData={activeCustomer}
                 onClose={() => setDrawerOpen(false)}
                 onUpdateStatus={handleUpdateStatus}
-                onAssign={handleAssign}
                 onAddNote={handleAddNote}
                 onCustomerLinked={handleCustomerLinked}
                 busy={busyAction}

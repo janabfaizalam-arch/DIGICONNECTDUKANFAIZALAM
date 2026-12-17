@@ -21,7 +21,6 @@ import { GET as getConversations } from "@/app/api/admin/whatsapp-inbox/conversa
 import { GET as getConversation, PATCH as patchConversation } from "@/app/api/admin/whatsapp-inbox/conversations/[id]/route";
 import { GET as getMessages, POST as postMessage } from "@/app/api/admin/whatsapp-inbox/conversations/[id]/messages/route";
 import { GET as getUnreadCount } from "@/app/api/admin/whatsapp-inbox/unread-count/route";
-import { GET as getAssignees } from "@/app/api/admin/whatsapp-inbox/assignees/route";
 import { POST as postCustomer } from "@/app/api/admin/whatsapp-inbox/conversations/[id]/customer/route";
 import { __resetWhatsAppSendDedupeForTests } from "@/lib/whatsapp/client";
 
@@ -188,15 +187,11 @@ describe("Admin WhatsApp Inbox API routes", () => {
     expect(data.totalUnreadMessages).toBe(1);
   });
 
-  it("GET /assignees returns active staff assignees for admin", async () => {
-    const req = new Request("http://localhost/api/admin/whatsapp-inbox/assignees");
-    const res = await getAssignees(req);
-    expect(res.status).toBe(200);
-    const data = await res.json();
-    expect(data.ok).toBe(true);
-    expect(Array.isArray(data.assignees)).toBe(true);
-    expect(data.assignees.length).toBeGreaterThanOrEqual(2);
-  });
+  /*
+    The /assignees route is gone with the rest of the assignment system —
+    there is one person at this shop, so there was never a list to choose
+    from. `no-assignment.contract.test.ts` holds the removal.
+  */
 
   it("POST /conversations/[id]/customer handles create customer profile", async () => {
     const req = new Request("http://localhost/api/admin/whatsapp-inbox/conversations/conv-101/customer", {
