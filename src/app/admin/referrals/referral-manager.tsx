@@ -336,7 +336,7 @@ export function AdminReferralManager({
                       <td className="py-4 px-6 font-bold text-slate-900">{ref.token}</td>
                       <td className="py-4 px-6 text-slate-500">{ref.service_slug}</td>
                       <td className="py-4 px-6">
-                        <p className="text-slate-800 font-bold">{ref.agency_partners?.full_name || "Unassigned"}</p>
+                        <p className="text-slate-800 font-bold">{ref.agency_partners?.full_name || "No partner"}</p>
                         <p className="text-[10px] text-slate-400 font-medium">{ref.agency_partners?.business_name}</p>
                       </td>
                       <td className="py-4 px-6 text-slate-400 font-medium">

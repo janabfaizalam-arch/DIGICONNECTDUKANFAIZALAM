@@ -17,12 +17,6 @@ import {
 
 import type { InboxConversationSummary } from "@/lib/whatsapp/inbox-ops";
 
-type AssigneeItem = {
-  id: string;
-  label: string;
-  kind: "admin" | "agency_partner";
-};
-
 type CustomerData = {
   id: string;
   fullName: string;
@@ -38,7 +32,6 @@ export function InboxCustomerDrawer({
   customerData,
   onClose,
   onUpdateStatus,
-  onAssign,
   onAddNote,
   onCustomerLinked,
   busy,
@@ -47,17 +40,12 @@ export function InboxCustomerDrawer({
   customerData?: CustomerData | null;
   onClose: () => void;
   onUpdateStatus: (status: "open" | "pending" | "resolved" | "archived") => Promise<void>;
-  onAssign: (userId: string | null) => Promise<void>;
   onAddNote: (note: string) => Promise<void>;
   onCustomerLinked?: (customer: CustomerData) => void;
   busy: boolean;
 }) {
   const [noteText, setNoteText] = useState("");
   const [savingNote, setSavingNote] = useState(false);
-
-  // Staff assignees list
-  const [assignees, setAssignees] = useState<AssigneeItem[]>([]);
-  const [loadingAssignees, setLoadingAssignees] = useState(false);
 
   // Customer creation / linking inline state
   const [showCreateForm, setShowCreateForm] = useState(false);
@@ -77,30 +65,6 @@ export function InboxCustomerDrawer({
     setNameInput(conversation.customerName || "");
   }, [conversation.customerName]);
 
-  // Load eligible staff assignees
-  useEffect(() => {
-    let mounted = true;
-    async function loadAssignees() {
-      setLoadingAssignees(true);
-      try {
-        const res = await fetch("/api/admin/whatsapp-inbox/assignees", { cache: "no-store" });
-        if (res.ok) {
-          const data = (await res.json()) as { ok?: boolean; assignees?: AssigneeItem[] };
-          if (mounted && data.assignees) {
-            setAssignees(data.assignees);
-          }
-        }
-      } catch {
-        /* ignore */
-      } finally {
-        if (mounted) setLoadingAssignees(false);
-      }
-    }
-    void loadAssignees();
-    return () => {
-      mounted = false;
-    };
-  }, []);
 
   const notesList = (
     Array.isArray(conversation.metadata?.internal_notes)
@@ -432,33 +396,6 @@ export function InboxCustomerDrawer({
             <option value="pending">Pending (Awaiting reply)</option>
             <option value="resolved">Resolved (Done)</option>
             <option value="archived">Archived</option>
-          </select>
-        </div>
-
-        {/* Staff Assignment Dropdown */}
-        <div className="space-y-1.5">
-          <label htmlFor="inbox-assignee-select" className="text-[11px] font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
-            <UserCheck className="h-3.5 w-3.5 text-slate-500" /> Assigned Staff
-            {loadingAssignees && <Loader2 className="h-3 w-3 animate-spin text-slate-400" />}
-          </label>
-          <select
-            id="inbox-assignee-select"
-            value={conversation.assignedTo ?? ""}
-            disabled={busy}
-            onChange={(e) => onAssign(e.target.value ? e.target.value : null)}
-            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-[#1268e8] focus:outline-none"
-          >
-            <option value="">Unassigned</option>
-            <option value="me">Assigned to Me</option>
-            {assignees.length > 0 && (
-              <optgroup label="Active Staff Members">
-                {assignees.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.label}
-                  </option>
-                ))}
-              </optgroup>
-            )}
           </select>
         </div>
 

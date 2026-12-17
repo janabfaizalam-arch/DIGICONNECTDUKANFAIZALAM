@@ -117,7 +117,7 @@ export default async function AdminApplicationDetailPage({ params }: { params: P
   }
 
   const detail = result.detail;
-  const { application, payment, invoice, customer, documents, invoices, payments, notes, statusLogs, agents, facts, partner, whatsappMessages = [], whatsappLogsAvailable } = detail;
+  const { application, payment, invoice, customer, documents, invoices, payments, notes, statusLogs, facts, partner, whatsappMessages = [], whatsappLogsAvailable } = detail;
   const formData = asRecord(application.form_data);
   const customerMobile = customer.mobile;
   // wa.me fallback: works with no WhatsApp API at all — the admin taps Send in their own WhatsApp.
@@ -143,10 +143,6 @@ export default async function AdminApplicationDetailPage({ params }: { params: P
   const paymentProofUrl = payment?.screenshot_url || application.payment_screenshot_url || "";
   const hasFinalDocument = Boolean(finalDocuments.length || application.final_document_path || application.completed_document_storage_path || application.final_document_id);
   const paymentStatus = application.payment_status ?? payment?.status ?? "pending";
-  const assignedLabel =
-    agents.find((agent) => agent.id === (application.assigned_agent_id ?? application.agent_id))?.full_name ||
-    application.assigned_to ||
-    "Unassigned";
 
   const overviewContent = (
     <>
@@ -186,7 +182,6 @@ export default async function AdminApplicationDetailPage({ params }: { params: P
           <DetailRow label="Source" value={sourceInfo.label} />
           <DetailRow label="Submitted" value={facts.submittedAt !== "-" ? facts.submittedAt : facts.createdAt} mono />
           <DetailRow label="Payment Method" value={payment?.payment_method || application.source || "—"} />
-          <DetailRow label="Assigned To" value={assignedLabel} />
           <DetailRow label="Status" value={String(application.status).replace(/_/g, " ")} />
           <DetailRow label="Priority" value={application.priority || "normal"} />
           <DetailRow label="Due" value={application.due_at ? safeDateTime(application.due_at) : "—"} mono />
@@ -508,10 +503,9 @@ export default async function AdminApplicationDetailPage({ params }: { params: P
               </div>
             </div>
 
-            <div className="mt-4 grid gap-2 rounded-xl bg-[var(--dc-sky-soft)] p-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="mt-4 grid gap-2 rounded-xl bg-[var(--dc-sky-soft)] p-3 sm:grid-cols-2 lg:grid-cols-3">
               <DetailRow label="Amount" value={safeCurrency(facts.totalAmount)} />
               <DetailRow label="Created" value={facts.createdAt} mono />
-              <DetailRow label="Assigned" value={assignedLabel} />
               <DetailRow
                 label="WhatsApp doc"
                 value={
@@ -546,8 +540,6 @@ export default async function AdminApplicationDetailPage({ params }: { params: P
                 customerName={customer.name}
                 serviceName={application.service_name}
                 invoiceHref={invoice ? `/invoice/${invoice.id}` : null}
-                agentOptions={agents}
-                assignedAgentId={application.assigned_agent_id ?? application.agent_id}
                 hasFinalDocument={hasFinalDocument}
                 missingDocuments={Boolean(missingDocuments)}
                 whatsappFinalDeliveryStatus={application.whatsapp_final_delivery_status}

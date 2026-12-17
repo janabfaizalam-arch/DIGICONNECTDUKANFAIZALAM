@@ -63,7 +63,7 @@ export const OFFICE_STAFF_ACTIONS: PartnerQuickAction[] = [
     key: "process-application",
     label: "Process Application",
     description: "Work the processing queue",
-    href: "/dc-partner/assigned-work",
+    href: "/dc-partner/applications",
     iconName: "ClipboardCheck",
   },
   {

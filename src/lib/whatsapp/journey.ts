@@ -7,10 +7,10 @@ import { ensureCustomerCode } from "@/lib/customerMaster";
 import { sendWhatsAppText } from "@/lib/whatsapp/client";
 import { upsertCustomerProfile } from "@/lib/auth/customer-account";
 import { findAuthUserByEmailOrMobile } from "@/lib/customer-identity";
-import { recordApplicationAssignmentEvent } from "@/lib/automation/producers/assignment";
 import { applicationReference } from "@/lib/applications/reference";
 import { ingestLead } from "@/lib/crm/leads";
 import { isValidLeadMobile, normalizeLeadMobile } from "@/lib/crm/leads-core";
+import { isRemovedServiceSlug } from "@/lib/removed-services";
 import { getPublicServices } from "@/lib/services";
 import { getSiteUrl } from "@/lib/site-url";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
@@ -39,7 +39,7 @@ import {
  *    customer in (the link went only to their WhatsApp number).
  * 3. The existing /apply/<service> page does details, documents and Razorpay.
  * 4. Payment settlement calls `onApplicationsPaid`: journey → paid, lead →
- *    won, team assigned and notified. The customer's WhatsApp payment
+ *    won and the admin notified. The customer's WhatsApp payment
  *    confirmation and status updates are the existing automation.
  */
 
@@ -56,7 +56,7 @@ export async function loadApplyCatalog(): Promise<CatalogService[]> {
   try {
     const services = await getPublicServices();
     const rows = services
-      .filter((s) => s.ctaType === "apply" && /^[a-z0-9-]{2,80}$/.test(s.slug))
+      .filter((s) => s.ctaType === "apply" && /^[a-z0-9-]{2,80}$/.test(s.slug) && !isRemovedServiceSlug(s.slug))
       .map((s) => ({ slug: s.slug, title: s.title }));
     catalogCache = { at: Date.now(), rows };
     return rows;
@@ -570,12 +570,11 @@ type PaidRow = {
   customer_mobile: string | null;
   service_slug: string | null;
   service_name: string | null;
-  assigned_agent_id: string | null;
 };
 
 /**
  * After a payment is verified (once per application): close the WhatsApp
- * journey, win the CRM lead, assign the team. Never throws — settlement must
+ * journey and win the CRM lead. Never throws — settlement must
  * not fail because of a follow-up step.
  */
 export async function onApplicationsPaid(supabase: SupabaseClient, applicationIds: string[]): Promise<void> {
@@ -583,13 +582,12 @@ export async function onApplicationsPaid(supabase: SupabaseClient, applicationId
   try {
     const { data } = await supabase
       .from("applications")
-      .select("id, user_id, customer_mobile, service_slug, service_name, assigned_agent_id")
+      .select("id, user_id, customer_mobile, service_slug, service_name")
       .in("id", applicationIds);
     const rows = (data ?? []) as PaidRow[];
     for (const row of rows) {
       await linkJourney(supabase, row);
     }
-    await autoAssignApplications(supabase, rows);
   } catch (error) {
     console.error("[wa-journey] on_paid_failed", { error: error instanceof Error ? error.message : String(error) });
   }
@@ -669,94 +667,3 @@ async function linkJourney(supabase: SupabaseClient, app: PaidRow) {
   });
 }
 
-/* ── Assignment ────────────────────────────────────────────────────────── */
-
-const OPEN_WORK_EXCLUDED = ["completed", "rejected", "cancelled"];
-
-/**
- * Which agents take new paid applications.
- *
- * APPLICATION_AUTO_ASSIGN_AGENT_IDS (comma-separated user ids) names them;
- * otherwise APPLICATION_AUTO_ASSIGN=on uses every active agent. Unset: no
- * auto-assignment (the admin assigns from the CRM, as before).
- */
-export async function autoAssignPool(
-  supabase: SupabaseClient,
-  env: NodeJS.ProcessEnv = process.env,
-): Promise<string[]> {
-  const explicit = String(env.APPLICATION_AUTO_ASSIGN_AGENT_IDS ?? "")
-    .split(",")
-    .map((s) => s.trim())
-    .filter((s) => /^[0-9a-f-]{36}$/i.test(s));
-  const mode = String(env.APPLICATION_AUTO_ASSIGN ?? "").trim().toLowerCase();
-  if (!explicit.length && !["on", "true", "1"].includes(mode)) return [];
-
-  let query = supabase.from("profiles").select("id, active, is_active").eq("role", "agent");
-  if (explicit.length) query = query.in("id", explicit);
-  const { data } = await query;
-  return (data ?? [])
-    .filter((p) => p.active !== false && p.is_active !== false)
-    .map((p) => String(p.id));
-}
-
-async function autoAssignApplications(supabase: SupabaseClient, rows: PaidRow[]) {
-  const pending = rows.filter((r) => !r.assigned_agent_id);
-  if (!pending.length) return;
-  const pool = await autoAssignPool(supabase);
-  if (!pool.length) return;
-
-  // Least open work first.
-  const load = new Map<string, number>(pool.map((id) => [id, 0]));
-  const { data: open } = await supabase
-    .from("applications")
-    .select("assigned_agent_id")
-    .in("assigned_agent_id", pool)
-    .not("status", "in", `(${OPEN_WORK_EXCLUDED.join(",")})`)
-    .limit(5000);
-  for (const r of open ?? []) {
-    const id = String(r.assigned_agent_id);
-    load.set(id, (load.get(id) ?? 0) + 1);
-  }
-
-  for (const app of pending) {
-    const agentId = [...load.entries()].sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]))[0]?.[0];
-    if (!agentId) return;
-    const { data: updated } = await supabase
-      .from("applications")
-      .update({ assigned_agent_id: agentId, updated_at: new Date().toISOString() })
-      .eq("id", app.id)
-      .is("assigned_agent_id", null)
-      .select("id")
-      .maybeSingle();
-    if (!updated) continue; // someone assigned it meanwhile
-    load.set(agentId, (load.get(agentId) ?? 0) + 1);
-
-    await supabase.from("assignments").upsert(
-      { application_id: app.id, agent_id: agentId, assigned_by: null, active: true, note: "Auto-assigned after payment." },
-      { onConflict: "application_id,agent_id" },
-    );
-    const { data: history } = await supabase
-      .from("application_assignment_history")
-      .insert({
-        application_id: app.id,
-        assigned_user_id: agentId,
-        assigned_role: "assignee",
-        assignment_reason: "auto_assign_after_payment",
-        assigned_by: null,
-        assigned_by_system: true,
-        metadata: { source: "auto_assign", strategy: "least_open_work" },
-      })
-      .select("id")
-      .maybeSingle();
-    if (history?.id) {
-      await recordApplicationAssignmentEvent({
-        applicationId: app.id,
-        assignmentHistoryId: String(history.id),
-        assigneeUserId: agentId,
-        actorId: null,
-        actorOrigin: "system",
-        reason: "auto_assign_after_payment",
-      });
-    }
-  }
-}

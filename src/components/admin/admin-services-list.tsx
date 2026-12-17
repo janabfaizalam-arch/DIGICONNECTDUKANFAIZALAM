@@ -813,13 +813,7 @@ export function AdminServicesList({ services: initialServices, categories }: Adm
 
                   <div className="border-t border-slate-100 pt-4 space-y-3">
                     <span className="text-[10px] font-extrabold uppercase tracking-wide text-slate-500 block">SLA & System Configuration</span>
-                    <div className="grid grid-cols-2 gap-2 text-xs font-bold text-slate-800">
-                      <div className="bg-slate-50 border border-slate-100 rounded-xl p-3">
-                        <span className="text-[11px] font-extrabold text-slate-400 block uppercase">Auto Assign</span>
-                        <span className="mt-1 block">
-                          {(activeService.metadata as ServiceMetadata | null | undefined)?.auto_assignment ? "Enabled" : "Disabled"}
-                        </span>
-                      </div>
+                    <div className="grid grid-cols-1 gap-2 text-xs font-bold text-slate-800">
                       <div className="bg-slate-50 border border-slate-100 rounded-xl p-3">
                         <span className="text-[11px] font-extrabold text-slate-400 block uppercase">TAT SLA Goal</span>
                         <span className="mt-1 block">

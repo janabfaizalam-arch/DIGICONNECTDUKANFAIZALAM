@@ -111,11 +111,11 @@ describe("layout", () => {
   });
 
   it("builds summary formulas against the tab", () => {
-    const rows = summaryRows("CM KAMAL Yojna");
+    const rows = summaryRows("Voter Card");
     expect(rows.length).toBeGreaterThan(5);
     for (const [, formula] of rows) {
       expect(formula.startsWith("=")).toBe(true);
-      expect(formula).toContain("'CM KAMAL Yojna'!");
+      expect(formula).toContain("'Voter Card'!");
     }
   });
 });

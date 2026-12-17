@@ -30,7 +30,7 @@ const legacyAgentRedirects: Record<string, string> = {
   "/agent/dashboard": "/dc-partner/dashboard",
   "/agent/applications/new": "/dc-partner/applications/new",
   "/agent/applications": "/dc-partner/applications",
-  "/agent/assigned-work": "/dc-partner/assigned-work",
+  "/agent/assigned-work": "/dc-partner/applications",
   "/agent/commissions": "/dc-partner/commissions",
   "/agent/payout-history": "/dc-partner/wallet",
   "/agent/profile": "/dc-partner/profile",

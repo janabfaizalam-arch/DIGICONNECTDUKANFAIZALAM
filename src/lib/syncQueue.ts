@@ -272,7 +272,7 @@ async function processOneJob(job: CrmSyncJobRow): Promise<"success" | "failed" |
   const claimed = await claimJob(job);
   if (!claimed) return "skipped";
 
-  // The service's own sheet (CM KAMAL Yojana), if it has one. Independent of
+  // The service's own sheet, if it has one. Independent of
   // the CRM sheet below, and never fails the job.
   if (job.application_id) {
     const serviceSheet = await syncApplicationToServiceSheet(job.application_id);

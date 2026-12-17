@@ -16,7 +16,6 @@ import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { settleCommissionForCompletedApplication } from "@/lib/ap-commission-settlement";
 import { creditCashbackForApplication } from "@/lib/wallet";
 import { validateFileSignature } from "@/lib/file-validation";
-import { recordApplicationAssignmentEvent } from "@/lib/automation/producers/assignment";
 import { emitApplicationStatusChangedFromHistory } from "@/lib/automation/producers/status-changed";
 
 function isCashbackCompletionStatus(status: unknown) {
@@ -65,8 +64,6 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const { id } = await params;
     const contentType = request.headers.get("content-type") ?? "";
     let status = "";
-    let assignedTo = "";
-    let assignedAgentId = "";
     let internalNotes = "";
     let customerNote = "";
     let note = "";
@@ -77,8 +74,6 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (contentType.includes("application/json")) {
       const jsonBody = await request.json().catch(() => ({}));
       status = jsonBody.status || "";
-      assignedTo = jsonBody.assignedTo || "";
-      assignedAgentId = jsonBody.assignedAgentId || "";
       internalNotes = jsonBody.internalNotes || "";
       customerNote = jsonBody.customerNote || "";
       note = jsonBody.note || "";
@@ -87,8 +82,6 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     } else {
       const formData = await request.formData();
       status = String(formData.get("status") ?? "");
-      assignedTo = String(formData.get("assignedTo") ?? "").trim();
-      assignedAgentId = String(formData.get("assignedAgentId") ?? "").trim();
       internalNotes = String(formData.get("internalNotes") ?? "").trim();
       customerNote = String(formData.get("customerNote") ?? "").trim();
       note = String(formData.get("note") ?? "").trim();
@@ -156,24 +149,6 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
       updates.status = status;
     }
-
-    if (assignedTo) {
-      updates.assigned_to = assignedTo;
-    }
-
-    if (assignedAgentId) {
-      updates.assigned_agent_id = assignedAgentId === "none" ? null : assignedAgentId;
-    }
-
-    const previousAssignee = application.assigned_agent_id ?? application.agent_id ?? null;
-    const nextAssigneeExplicit =
-      assignedAgentId === undefined
-        ? undefined
-        : assignedAgentId === "none"
-          ? null
-          : assignedAgentId;
-    const assigneeChanging =
-      nextAssigneeExplicit !== undefined && String(nextAssigneeExplicit ?? "") !== String(previousAssignee ?? "");
 
     if (internalNotes) {
       updates.internal_notes = internalNotes;
@@ -293,7 +268,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     await scheduleCrmSync(id, updates.status ? "status_updated" : "admin_updated");
 
     const nextStatus = String(updates.status ?? application.status);
-    const nextAgentId = assignedAgentId && assignedAgentId !== "none" ? assignedAgentId : application.assigned_agent_id ?? application.agent_id;
+    const nextAgentId = application.assigned_agent_id ?? application.agent_id;
     const paymentVerified = ["verified", "paid"].includes(String(application.payment_status ?? "").toLowerCase());
 
     if (nextAgentId && nextStatus === "completed" && paymentVerified) {
@@ -329,52 +304,11 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       }
     }
 
-    if (assignedAgentId && assignedAgentId !== "none") {
-      await supabase.from("assignments").upsert(
-        {
-          application_id: id,
-          agent_id: assignedAgentId,
-          assigned_by: user?.id,
-          active: true,
-          note: note || "Assigned by admin.",
-        },
-        { onConflict: "application_id,agent_id" },
-      );
-    }
-
-    if (assigneeChanging) {
-      const { data: historyRow } = await supabase
-        .from("application_assignment_history")
-        .insert({
-          application_id: id,
-          assigned_user_id: nextAssigneeExplicit,
-          assigned_role: nextAssigneeExplicit ? "assignee" : "unassigned",
-          assignment_reason: note || (nextAssigneeExplicit ? "admin_assignment" : "admin_unassigned"),
-          assigned_by: user?.id,
-          assigned_by_system: false,
-          metadata: { source: "admin_patch" },
-        })
-        .select("id")
-        .maybeSingle();
-
-      if (historyRow?.id) {
-        await recordApplicationAssignmentEvent({
-          applicationId: id,
-          assignmentHistoryId: String(historyRow.id),
-          assigneeUserId: nextAssigneeExplicit,
-          actorId: user?.id ?? null,
-          actorOrigin: "admin",
-          reason: note || null,
-        });
-      }
-    }
-
     if (note) {
       await supabase.from("admin_notes").insert({
         application_id: id,
         admin_id: user?.id,
         note,
-        assigned_to: assignedTo || null,
       });
     }
 

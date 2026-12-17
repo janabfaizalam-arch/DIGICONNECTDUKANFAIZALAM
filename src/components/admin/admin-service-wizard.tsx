@@ -58,9 +58,6 @@ export function AdminServiceWizard({ categories, service = null, onComplete }: A
   );
 
   // Automation values
-  const [autoAssignment, setAutoAssignment] = useState(
-    service?.metadata?.auto_assignment !== false
-  );
   const [notificationRules, setNotificationRules] = useState(
     service?.metadata?.notification_rules !== false
   );
@@ -141,7 +138,6 @@ export function AdminServiceWizard({ categories, service = null, onComplete }: A
     formData.set("benefits", JSON.stringify([shortDescription.trim()]));
     formData.set("process", JSON.stringify(["Submit documents", "Processing by expert", "Resolution & Payout"]));
 
-    formData.set("autoAssignment", autoAssignment ? "true" : "false");
     formData.set("notificationRules", notificationRules ? "true" : "false");
     formData.set("whatsappRules", whatsappRules ? "true" : "false");
     formData.set("statusRules", statusRules ? "true" : "false");
@@ -402,21 +398,6 @@ export function AdminServiceWizard({ categories, service = null, onComplete }: A
           <div className="grid gap-4 animate-in fade-in-50 duration-200">
             <h3 className="text-sm font-extrabold text-indigo-600 mb-2">Step 4: Workflow Automation Rules</h3>
             <div className="grid gap-4">
-              <label className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50/50 p-4 cursor-pointer hover:bg-slate-50">
-                <div>
-                  <span className="text-xs font-extrabold text-slate-800 block">Auto Assignment Logic</span>
-                  <span className="text-[10px] text-slate-500 mt-0.5 block">
-                    Automatically assign submitted files to default category executive agents.
-                  </span>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={autoAssignment}
-                  onChange={(e) => setAutoAssignment(e.target.checked)}
-                  className="h-4 w-4 rounded text-indigo-600"
-                />
-              </label>
-
               <label className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50/50 p-4 cursor-pointer hover:bg-slate-50">
                 <div>
                   <span className="text-xs font-extrabold text-slate-800 block">Internal Email Alert Notifications</span>

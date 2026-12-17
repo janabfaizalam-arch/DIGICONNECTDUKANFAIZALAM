@@ -76,9 +76,6 @@ export function LeadOperationsWorkspace({
     assignments: Array<Record<string, unknown>>;
     followUps: Array<Record<string, unknown>>;
   } | null>(null);
-  const [assignees, setAssignees] = useState<Array<{ id: string; label: string }>>([]);
-  const [assigneeId, setAssigneeId] = useState("");
-  const [reassignReason, setReassignReason] = useState("");
   const [showCreate, setShowCreate] = useState(false);
   const [formError, setFormError] = useState("");
 
@@ -111,15 +108,13 @@ export function LeadOperationsWorkspace({
     setFormError("");
     setDuplicates([]);
     setHistory(null);
-    setAssigneeId(lead.assignedTo || "");
     startTransition(async () => {
       try {
-        const [dupRes, histRes, assignRes] = await Promise.all([
+        const [dupRes, histRes] = await Promise.all([
           fetch(
             `/api/admin/crm/leads/canonical/duplicates?mobile=${encodeURIComponent(lead.mobileNormalized || lead.mobile)}&service=${encodeURIComponent(lead.service || "")}`,
           ),
           fetch(`/api/admin/crm/leads/canonical/${lead.id}/history`),
-          mode === "admin" ? fetch("/api/admin/crm/leads/canonical/assignees") : Promise.resolve(null),
         ]);
         if (dupRes.ok) {
           const data = await dupRes.json();
@@ -127,10 +122,6 @@ export function LeadOperationsWorkspace({
         }
         if (histRes.ok) {
           setHistory(await histRes.json());
-        }
-        if (assignRes && assignRes.ok) {
-          const data = await assignRes.json();
-          setAssignees(data.assignees ?? []);
         }
       } catch {
         // Advisory
@@ -181,28 +172,6 @@ export function LeadOperationsWorkspace({
     });
   }
 
-  function reassign() {
-    if (!selected || mode !== "admin" || isPending) return;
-    startTransition(async () => {
-      try {
-        const response = await fetch(`/api/admin/crm/leads/canonical/${selected.id}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            action: "reassign",
-            assigneeUserId: assigneeId || null,
-            reason: reassignReason || "admin_reassignment",
-          }),
-        });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.error || "Reassignment failed.");
-        success("Lead reassigned.");
-        router.refresh();
-      } catch (error) {
-        toastError(error instanceof Error ? error.message : "Reassignment failed.");
-      }
-    });
-  }
 
   function convertLead(linkCustomerId?: string | null) {
     if (!selected || isPending) return;
@@ -292,12 +261,12 @@ export function LeadOperationsWorkspace({
           <p className="text-xs font-bold uppercase text-emerald-700">Upcoming</p>
           <p className="mt-1 text-2xl font-bold text-emerald-900">{kpis.upcoming}</p>
         </button>
-        {mode === "admin" ? (
-          <button type="button" className="rounded-2xl border border-blue-200 bg-blue-50 p-4 text-left" onClick={() => pushFilters({ assignee: "unassigned", followUp: "all", page: 1 })}>
-            <p className="text-xs font-bold uppercase text-blue-700">Unassigned</p>
-            <p className="mt-1 text-2xl font-bold text-blue-900">{kpis.unassigned}</p>
-          </button>
-        ) : (
+        {/*
+          The "Unassigned" tile is gone. There is nobody to assign leads to —
+          this shop is one person — so it counted 143 of 144 leads and filtered
+          to very nearly the whole list.
+        */}
+        {mode === "admin" ? null : (
           <div className="rounded-2xl border border-slate-200 bg-white p-4">
             <p className="text-xs font-bold uppercase text-slate-500">Scoped to you</p>
             <p className="mt-1 text-sm font-semibold text-slate-700">No cross-partner data</p>
@@ -357,15 +326,7 @@ export function LeadOperationsWorkspace({
           <Input name="service" defaultValue={filters.service === "all" ? "" : filters.service} placeholder="Service" className="h-10" />
           <Input name="createdFrom" type="date" defaultValue={filters.createdFrom} className="h-10" />
           <Input name="createdTo" type="date" defaultValue={filters.createdTo} className="h-10" />
-          {mode === "admin" ? (
-            <select name="assignee" defaultValue={filters.assignee} className="h-10 rounded-xl border border-slate-200 px-3 text-sm">
-              <option value="all">All owners</option>
-              <option value="unassigned">Unassigned</option>
-              <option value="me">Assigned to me</option>
-            </select>
-          ) : (
-            <input type="hidden" name="assignee" value="all" />
-          )}
+          <input type="hidden" name="assignee" value="all" />
           <select name="followUp" defaultValue={filters.followUp} className="h-10 rounded-xl border border-slate-200 px-3 text-sm">
             <option value="all">All follow-ups</option>
             <option value="overdue">Overdue</option>
@@ -516,19 +477,6 @@ export function LeadOperationsWorkspace({
               </label>
             </div>
 
-            {mode === "admin" ? (
-              <div className="mt-3 grid gap-2 rounded-xl border border-slate-200 p-3">
-                <p className="text-sm font-bold">Reassign</p>
-                <select value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)} className="h-10 rounded-xl border border-slate-200 px-3 text-sm">
-                  <option value="">Unassigned</option>
-                  {assignees.map((row) => (
-                    <option key={row.id} value={row.id}>{row.label}</option>
-                  ))}
-                </select>
-                <Input value={reassignReason} onChange={(e) => setReassignReason(e.target.value)} placeholder="Reason" className="h-10" />
-                <FormSubmitButton type="button" loading={isPending} onClick={reassign}>Save assignee</FormSubmitButton>
-              </div>
-            ) : null}
 
             {history ? (
               <div className="mt-4 space-y-3 text-sm">
@@ -538,16 +486,6 @@ export function LeadOperationsWorkspace({
                     {(history.activities ?? []).slice(0, 8).map((row) => (
                       <li key={String(row.id)}>
                         {formatFollowUpForDisplay(String(row.created_at ?? "")) || "—"} · {String(row.activity_type)} · {String(row.body ?? "")}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-                <div>
-                  <p className="font-bold">Assignments</p>
-                  <ul className="mt-1 max-h-24 space-y-1 overflow-y-auto text-slate-600">
-                    {(history.assignments ?? []).slice(0, 5).map((row) => (
-                      <li key={String(row.id)}>
-                        {formatFollowUpForDisplay(String(row.created_at ?? "")) || "—"} · {String(row.assignment_reason ?? "")}
                       </li>
                     ))}
                   </ul>

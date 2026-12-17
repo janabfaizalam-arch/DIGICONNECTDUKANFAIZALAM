@@ -9,7 +9,7 @@ const base = {
   applicationId: "a1",
   recipientMobile: "9999999999",
   customerName: "Amina",
-  serviceName: "CM KAMAL",
+  serviceName: "Voter Card",
 };
 
 describe("customerSafeApplicationInput", () => {

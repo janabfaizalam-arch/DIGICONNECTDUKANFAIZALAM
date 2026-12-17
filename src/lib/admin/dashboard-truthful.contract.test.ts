@@ -210,9 +210,8 @@ describe("the figures on the card", () => {
     expect(moved).not.toMatch(/\{delta\.label\}<\/span>/);
   });
 
-  it("distinguishes the unassigned count from the pending one in words", () => {
-    // 196 and 189 are both correct and measure different things; only the
-    // labels made them look like a contradiction.
-    expect(data).toContain("Open, with no agent assigned");
+  it("shows no unassigned tile: there is no assignment step", () => {
+    expect(data).not.toContain("Unassigned applications");
+    expect(view).not.toContain("Applications with nobody on them");
   });
 });

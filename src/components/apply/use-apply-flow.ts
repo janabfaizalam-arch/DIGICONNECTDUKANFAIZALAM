@@ -34,6 +34,8 @@ import {
 } from "@/components/apply/shared";
 import { useWizardLayoutMetrics } from "@/lib/layout/use-wizard-layout-metrics";
 import { getCheckoutRazorpayKey } from "@/lib/razorpay-client";
+import { useWallet } from "@/hooks/use-wallet";
+import { orderMatchesBasket, planApplyWallet } from "@/lib/apply/wallet-checkout";
 
 /**
  * Everything the apply flow does, separated from everything it looks like.
@@ -401,6 +403,24 @@ export function useApplyFlow({
     cartItems.reduce((s, i) => s + i.service.customer_fee * i.quantity, 0),
   [cartItems]);
 
+  /*
+    DigiWallet. A signed-in customer can pay up to 50% of the basket from
+    their wallet (and never more than half of what the wallet holds). It is
+    on by default when there is something to use; the server prices the
+    order again from the wallet it reads itself, and Razorpay charges the
+    server's figure. A guest has no wallet, so /api/wallet answers 401 and
+    the balance stays 0.
+  */
+  const wallet = useWallet(currentStep >= 4 ? cartTotal : 0);
+  const [useWalletBalance, setUseWalletBalance] = useState(true);
+  const walletPlan = useMemo(
+    () => planApplyWallet({ cartTotal, walletBalance: wallet.balance, useWallet: useWalletBalance }),
+    [cartTotal, wallet.balance, useWalletBalance],
+  );
+  // Applications the last checkout attempt created and left unpaid. Sent with
+  // the next attempt so their wallet share is not counted against this one.
+  const pendingApplicationIdsRef = useRef<string[]>([]);
+
   const totalItemCount = useMemo(() =>
     cartItems.reduce((s, i) => s + i.quantity, 0),
   [cartItems]);
@@ -690,7 +710,9 @@ export function useApplyFlow({
         applicationIds: data.applicationIds ?? (data.applicationId ? [data.applicationId] : []),
         customerName:   customer.name,
         serviceTitle:   cartItems.map(i => `${i.service.title} ×${i.quantity}`).join(", "),
-        amountPaid:     cartTotal,
+        amountPaid:     typeof razorpayDetails?.amount_paise === "number"
+          ? Number(razorpayDetails?.amount_paise) / 100
+          : cartTotal,
       });
       setCurrentStep(6);
       toastSuccess?.("Applications submitted!");
@@ -724,6 +746,8 @@ export function useApplyFlow({
           serviceSlugs: slugs,
           currency:     "INR",
           receipt:      `wiz-${Date.now()}`,
+          walletUseAmount: walletPlan.walletUse,
+          replacesApplicationIds: pendingApplicationIdsRef.current,
           applicationDraft: {
             customer: {
               name:   customer.name,
@@ -753,14 +777,25 @@ export function useApplyFlow({
         throw new Error(errMsg);
       }
 
+      if (Array.isArray(orderData.application_ids)) {
+        pendingApplicationIdsRef.current = (orderData.application_ids as unknown[])
+          .filter((id): id is string => typeof id === "string");
+      }
+
       const reviewTotal = cartTotal;
       const backendTotal = Number(orderData.servicePrice);
+      const walletUsed = Number(orderData.walletUsed ?? 0);
       const razorpayAmount = Number(orderData.amount) / 100;
 
-      if (reviewTotal !== backendTotal || backendTotal !== razorpayAmount) {
+      if (!orderMatchesBasket({ cartTotal: reviewTotal, servicePrice: backendTotal, walletUsed, amountPaise: Number(orderData.amount) })) {
         const mismatchMsg = "Payment amount mismatch detected. Please refresh cart.";
-        console.error("[PAY:MISMATCH]", { reviewTotal, backendTotal, razorpayAmount });
+        console.error("[PAY:MISMATCH]", { reviewTotal, backendTotal, walletUsed, razorpayAmount });
         throw new Error(mismatchMsg);
+      }
+      if (walletUsed !== walletPlan.walletUse) {
+        // The server read a different wallet figure (another open checkout,
+        // or the balance moved). Razorpay charges the server's amount.
+        payLog("ORDER_CREATE", { stage: "WALLET_ADJUSTED", shown: walletPlan.walletUse, applied: walletUsed });
       }
 
       payLog("RAZORPAY_OPEN", { orderId: orderData.order_id, amountPaise: orderData.amount, amountINR: orderData.amount / 100, stage: "INITIALIZE" });
@@ -804,6 +839,7 @@ export function useApplyFlow({
               { ...payRes, amount_paise: orderData.amount },
               orderData.application_ids as string[],
             );
+            pendingApplicationIdsRef.current = [];
             payLog("FINALIZE", { stage: "COMPLETED" });
           } catch (e) {
             const msg = e instanceof Error ? e.message : "Verification failed.";
@@ -838,7 +874,7 @@ export function useApplyFlow({
       toastError(errMsg);
       setIsSubmitting(false);
     }
-  }, [cartItems, customer, cartTotal, handleFinalSubmit, toastError]);
+  }, [cartItems, customer, cartTotal, walletPlan.walletUse, handleFinalSubmit, toastError]);
 
   // Step navigation
   const handleNext = useCallback(() => {
@@ -937,6 +973,14 @@ export function useApplyFlow({
     retakeFrame,
     saveFrame,
     closeCamera,
+    // DigiWallet
+    walletBalance:      wallet.balance,
+    walletLoading:      wallet.isLoading,
+    walletUsable:       walletPlan.usable,
+    walletUse:          walletPlan.walletUse,
+    payableTotal:       walletPlan.payable,
+    useWalletBalance,
+    setUseWalletBalance,
     // submission
     isSubmitting,
     isScriptReady,

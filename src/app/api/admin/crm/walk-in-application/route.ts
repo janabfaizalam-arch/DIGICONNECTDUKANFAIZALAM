@@ -33,6 +33,7 @@ const schema = z
     newCustomer: newCustomerSchema.optional().nullable(),
     serviceSlug: z.string().trim().min(2).max(120),
     notes: z.string().trim().max(1000).optional().nullable(),
+    // Accepted from older clients and ignored: there is no assignment step.
     assigneeUserId: z.string().uuid().optional().nullable(),
     priceOverride: z.number().finite().nonnegative().optional().nullable(),
     overrideReason: z.string().trim().max(240).optional().nullable(),
@@ -73,7 +74,7 @@ function notificationStatusFromWhatsApp(whatsapp: string): string {
 
 /**
  * Atomic-ish walk-in application create:
- * existing customerId OR newCustomer → service → assignment history → WhatsApp outbox (outside DB tx).
+ * existing customerId OR newCustomer → service → WhatsApp outbox (outside DB tx).
  * Temporary PIN returned only when a new customer was created in this request.
  */
 export async function POST(request: Request) {
@@ -122,7 +123,6 @@ export async function POST(request: Request) {
       newCustomer: body.newCustomer,
       serviceSlug: body.serviceSlug,
       notes: body.notes,
-      assigneeUserId: body.assigneeUserId,
       priceOverride: body.priceOverride,
       overrideReason: body.overrideReason,
     });
@@ -164,7 +164,6 @@ export async function POST(request: Request) {
       mobileMasked: result.mobileMasked,
       serviceSlug: result.serviceSlug,
       amount: result.amount,
-      assignmentReason: result.assignmentReason,
       whatsapp: result.whatsapp,
       deduped: result.deduped,
       customerCreatedInRequest: result.customerCreatedInRequest,
@@ -192,9 +191,6 @@ export async function POST(request: Request) {
       paymentStatus: result.paymentStatus,
       status: result.status,
       estimatedCompletion: result.estimatedCompletion,
-      assignmentLabel: result.assignmentLabel,
-      assignmentReason: result.assignmentReason,
-      assigneeId: result.assigneeId,
       whatsapp: result.whatsapp,
       temporaryPin: result.temporaryPin,
       temporaryPinShownOnce: result.temporaryPinShownOnce,
@@ -202,7 +198,6 @@ export async function POST(request: Request) {
       next: {
         applicationHref: `/admin/applications/${encodeURIComponent(result.applicationId)}`,
         customerHref: `/admin/customers/${encodeURIComponent(result.customerId)}`,
-        unassignedHref: "/admin/applications?agent=unassigned",
         anotherHref: "/admin/customers/walk-in",
       },
     });
@@ -283,7 +278,6 @@ export async function GET(request: Request) {
       paymentStatus: result.paymentStatus,
       status: result.applicationStatus,
       estimatedCompletion: result.estimatedCompletion,
-      assignmentLabel: result.assignmentLabel,
       whatsapp: result.whatsapp,
       correlationId,
       next: {
@@ -291,7 +285,6 @@ export async function GET(request: Request) {
         customerHref: result.customerId
           ? `/admin/customers/${encodeURIComponent(result.customerId)}`
           : "/admin/customers",
-        unassignedHref: "/admin/applications?agent=unassigned",
         anotherHref: "/admin/customers/walk-in",
       },
     });

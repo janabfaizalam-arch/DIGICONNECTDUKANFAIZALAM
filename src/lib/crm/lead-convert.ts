@@ -161,8 +161,8 @@ export async function convertLeadToApplication(input: {
   // Price is resolved server-side; RPC ignores client fee when service id present and zeros otherwise.
   const amount = service && service.is_active ? Number(service.customer_fee) : 0;
   const serviceName = service?.title || String(lead.service || "Service");
-  const canAssign = roleHasCapability(input.actorRole, "applications.assign");
-  const assignee = canAssign ? input.assigneeUserId ?? null : null;
+  // No assignment step: the owner handles every application directly. A
+  // partner's own conversion is still tagged to that partner by the RPC.
 
   const rpc = await supabase.rpc("convert_lead_to_application_core", {
     p_actor_id: input.actorId,
@@ -174,8 +174,8 @@ export async function convertLeadToApplication(input: {
     p_service_slug: service?.slug ?? slug,
     p_service_name: serviceName,
     p_amount: amount,
-    p_assignee_id: assignee,
-    p_assignment_reason: assignee ? "lead_conversion" : "unassigned_queue",
+    p_assignee_id: null,
+    p_assignment_reason: null,
   });
 
   if (rpc.error) {

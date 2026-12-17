@@ -27,7 +27,6 @@ import { FormSubmitButton } from "@/components/ui/loading";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { statusLabels, type PaymentStatus } from "@/lib/portal-data";
-import type { PortalUser } from "@/lib/portal-types";
 import { buildAdminCustomerWhatsAppMessage, buildCustomerWhatsAppUrl } from "@/lib/whatsapp";
 
 export function AdminUpdateForm({
@@ -38,8 +37,6 @@ export function AdminUpdateForm({
   customerName,
   serviceName,
   invoiceHref,
-  agentOptions = [],
-  assignedAgentId = "",
   hasFinalDocument = false,
   missingDocuments = false,
   whatsappFinalDeliveryStatus = null,
@@ -52,8 +49,6 @@ export function AdminUpdateForm({
   customerName?: string;
   serviceName: string;
   invoiceHref?: string | null;
-  agentOptions?: PortalUser[];
-  assignedAgentId?: string | null;
   hasFinalDocument?: boolean;
   missingDocuments?: boolean;
   whatsappFinalDeliveryStatus?: string | null;
@@ -62,10 +57,8 @@ export function AdminUpdateForm({
 }) {
   const initialStatus = currentStatus === "in_process" ? "in_progress" : currentStatus;
   const normalizedInitialStatus = isApplicationStatus(initialStatus) ? initialStatus : "submitted";
-  const initialAssigned = assignedAgentId || "none";
 
   const [status, setStatus] = useState<ApplicationStatus>(normalizedInitialStatus);
-  const [assigned, setAssigned] = useState(initialAssigned);
   const [internalNotes, setInternalNotes] = useState("");
   const [activityNote, setActivityNote] = useState("");
   const [showCompleteDialog, setShowCompleteDialog] = useState(false);
@@ -107,10 +100,9 @@ export function AdminUpdateForm({
 
   const dirty = useMemo(() => {
     const statusChanged = editable && status !== normalizedInitialStatus;
-    const assignedChanged = editable && assigned !== initialAssigned;
     const notesChanged = Boolean(internalNotes.trim() || activityNote.trim());
-    return statusChanged || assignedChanged || notesChanged || Boolean(finalFile);
-  }, [editable, status, normalizedInitialStatus, assigned, initialAssigned, internalNotes, activityNote, finalFile]);
+    return statusChanged || notesChanged || Boolean(finalFile);
+  }, [editable, status, normalizedInitialStatus, internalNotes, activityNote, finalFile]);
 
   const smartAction = resolveSmartNextAction({
     status: currentStatus,
@@ -306,10 +298,8 @@ export function AdminUpdateForm({
     const formData = new FormData(event.currentTarget);
     if (editable) {
       formData.set("status", status);
-      formData.set("assignedAgentId", assigned);
     } else {
       formData.delete("status");
-      formData.delete("assignedAgentId");
     }
     if (internalNotes.trim()) formData.set("internalNotes", internalNotes.trim());
     if (activityNote.trim()) formData.set("note", activityNote.trim());
@@ -361,28 +351,6 @@ export function AdminUpdateForm({
           <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs font-medium text-slate-600">
             Payment: {String(currentPaymentStatus).replace(/_/g, " ")}
           </p>
-
-          <div>
-            <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">Assigned to</label>
-            <Select
-              name="assignedAgentId"
-              value={assigned}
-              onValueChange={setAssigned}
-              disabled={!editable || isPending}
-            >
-              <SelectTrigger aria-label="Assigned agent" className="h-9" disabled={!editable || isPending}>
-                <SelectValue placeholder="Assign agent" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="none">Unassigned</SelectItem>
-                {agentOptions.map((agent) => (
-                  <SelectItem key={agent.id} value={agent.id}>
-                    {agent.full_name || agent.email || agent.agent_code || agent.id}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
 
           <Textarea
             name="internalNotes"

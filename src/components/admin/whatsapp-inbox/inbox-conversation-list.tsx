@@ -22,7 +22,6 @@ const FILTER_TABS: { id: InboxFilter; label: string }[] = [
   { id: "open", label: "Open" },
   { id: "pending", label: "Pending" },
   { id: "resolved", label: "Resolved" },
-  { id: "mine", label: "Assigned to me" },
 ];
 
 function formatTime(timestamp: string): string {

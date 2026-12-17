@@ -26,9 +26,9 @@ export const CLEAN_STATUS_TEMPLATE: TemplateDraft = {
   ].join("\n"),
   bodyExamples: [
     "Amina Khatun",
-    "CM KAMAL Yojana (UP) – Form Sahayata",
-    "CM-261213-BDCD",
-    "₹199 ka payment mil gaya hai. Aapka kaam shuru ho gaya hai",
+    "Driving Licence",
+    "DC-261213-BDCD",
+    "₹499 ka payment mil gaya hai. Aapka kaam shuru ho gaya hai",
   ],
 };
 
