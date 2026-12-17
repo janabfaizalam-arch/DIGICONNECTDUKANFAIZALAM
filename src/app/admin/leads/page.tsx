@@ -60,7 +60,7 @@ export default async function AdminLeadsPage({
       <AdminPageHeader
         eyebrow="Leads"
         title="Lead operations"
-        description="Canonical pipeline — create, search, follow-ups, reassign, convert. Server-paginated."
+        description="Create, search, follow up and convert. Server-paginated."
       />
       <LeadOperationsWorkspace
         mode="admin"

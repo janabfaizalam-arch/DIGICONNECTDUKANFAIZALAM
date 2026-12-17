@@ -348,11 +348,11 @@
     "hex": 0
   },
   "src/components/admin/admin-service-wizard.tsx": {
-    "palette": 83,
+    "palette": 77,
     "hex": 0
   },
   "src/components/admin/admin-services-list.tsx": {
-    "palette": 207,
+    "palette": 204,
     "hex": 3
   },
   "src/components/admin/admin-shell.tsx": {
@@ -436,7 +436,7 @@
     "hex": 10
   },
   "src/components/admin/lead-operations-workspace.tsx": {
-    "palette": 68,
+    "palette": 60,
     "hex": 0
   },
   "src/components/admin/marketing-agents-console.tsx": {
@@ -492,7 +492,7 @@
     "hex": 0
   },
   "src/components/admin/walk-in-customer-wizard.tsx": {
-    "palette": 64,
+    "palette": 63,
     "hex": 0
   },
   "src/components/admin/whatsapp-inbox/admin-whatsapp-inbox-client.tsx": {
@@ -508,8 +508,8 @@
     "hex": 6
   },
   "src/components/admin/whatsapp-inbox/inbox-customer-drawer.tsx": {
-    "palette": 94,
-    "hex": 6
+    "palette": 89,
+    "hex": 5
   },
   "src/components/admin/whatsapp-inbox/inbox-template-picker.tsx": {
     "palette": 36,
