@@ -584,7 +584,19 @@ export async function POST(request: Request) {
         ? await fetchRazorpayPaymentDetails(body.razorpayPayment.razorpay_payment_id)
         : null;
 
+    /*
+      Finalizing rows that /api/create-order priced and /api/verify-payment
+      settled: the wallet share was fixed on those rows and is already
+      debited, and the apply page sends walletUseAmount 0 here. Re-deriving
+      the payable from that would compare a wallet-discounted Razorpay amount
+      with the full fee and refuse a customer who has paid. Those rows are
+      held to payment_status "verified" and the same order id further down.
+    */
+    const finalizingExistingRows = Array.isArray(body.applicationIds)
+      && body.applicationIds.some((id) => String(id ?? "").trim());
+
     if (
+      !finalizingExistingRows &&
       hasVerifiedRazorpayPayment &&
       razorpayDetails?.amount !== undefined &&
       Number(razorpayDetails.amount) !== expectedRazorpayAmountPaise
