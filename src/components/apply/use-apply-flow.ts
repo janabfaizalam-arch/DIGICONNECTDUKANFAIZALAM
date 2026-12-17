@@ -401,6 +401,40 @@ export function useApplyFlow({
     cartItems.reduce((s, i) => s + i.service.customer_fee * i.quantity, 0),
   [cartItems]);
 
+  /*
+    Reward wallet: up to 50% of the order (and 50% of the balance) can be
+    paid from it. The server works out the same cap; the figure here is only
+    what the customer sees before paying, and is checked against the order.
+  */
+  const [walletBalance, setWalletBalance] = useState(0);
+  const [walletMaxRedeem, setWalletMaxRedeem] = useState(0);
+  const [useWallet, setUseWallet] = useState(true);
+
+  const refreshWalletPreview = useCallback(async (amount: number) => {
+    if (amount <= 0) { setWalletBalance(0); setWalletMaxRedeem(0); return; }
+    try {
+      const res = await fetch("/api/wallet/redeem-preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ serviceAmount: amount }),
+      });
+      if (!res.ok) { setWalletBalance(0); setWalletMaxRedeem(0); return; }
+      const data = await res.json();
+      setWalletBalance(Math.max(0, Math.floor(Number(data.balance ?? 0))));
+      setWalletMaxRedeem(Math.max(0, Math.floor(Number(data.maxRedeem ?? 0))));
+    } catch {
+      setWalletBalance(0);
+      setWalletMaxRedeem(0);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshWalletPreview(cartTotal);
+  }, [cartTotal, refreshWalletPreview]);
+
+  const walletUseAmount = useWallet ? Math.min(walletMaxRedeem, cartTotal) : 0;
+  const payableTotal = Math.max(0, cartTotal - walletUseAmount);
+
   const totalItemCount = useMemo(() =>
     cartItems.reduce((s, i) => s + i.quantity, 0),
   [cartItems]);
@@ -634,6 +668,7 @@ export function useApplyFlow({
   const handleFinalSubmit = useCallback(async (
     razorpayDetails?: Record<string, unknown> | null,
     applicationIds?:  string[],
+    amountPaid?:      number,
   ) => {
     setIsSubmitting(true);
     try {
@@ -690,7 +725,7 @@ export function useApplyFlow({
         applicationIds: data.applicationIds ?? (data.applicationId ? [data.applicationId] : []),
         customerName:   customer.name,
         serviceTitle:   cartItems.map(i => `${i.service.title} ×${i.quantity}`).join(", "),
-        amountPaid:     cartTotal,
+        amountPaid:     amountPaid ?? cartTotal,
       });
       setCurrentStep(6);
       toastSuccess?.("Applications submitted!");
@@ -724,6 +759,7 @@ export function useApplyFlow({
           serviceSlugs: slugs,
           currency:     "INR",
           receipt:      `wiz-${Date.now()}`,
+          walletUseAmount,
           applicationDraft: {
             customer: {
               name:   customer.name,
@@ -755,11 +791,18 @@ export function useApplyFlow({
 
       const reviewTotal = cartTotal;
       const backendTotal = Number(orderData.servicePrice);
+      const backendWallet = Number(orderData.walletUsed ?? 0);
       const razorpayAmount = Number(orderData.amount) / 100;
 
-      if (reviewTotal !== backendTotal || backendTotal !== razorpayAmount) {
+      if (backendWallet !== walletUseAmount) {
+        // The balance moved since the page loaded: show the new figure first.
+        void refreshWalletPreview(cartTotal);
+        throw new Error("Wallet balance badal gaya hai. Naya amount dekh kar dobara Pay dabayein.");
+      }
+
+      if (reviewTotal !== backendTotal || backendTotal - backendWallet !== razorpayAmount) {
         const mismatchMsg = "Payment amount mismatch detected. Please refresh cart.";
-        console.error("[PAY:MISMATCH]", { reviewTotal, backendTotal, razorpayAmount });
+        console.error("[PAY:MISMATCH]", { reviewTotal, backendTotal, backendWallet, razorpayAmount });
         throw new Error(mismatchMsg);
       }
 
@@ -803,6 +846,7 @@ export function useApplyFlow({
             await handleFinalSubmit(
               { ...payRes, amount_paise: orderData.amount },
               orderData.application_ids as string[],
+              razorpayAmount,
             );
             payLog("FINALIZE", { stage: "COMPLETED" });
           } catch (e) {
@@ -838,7 +882,7 @@ export function useApplyFlow({
       toastError(errMsg);
       setIsSubmitting(false);
     }
-  }, [cartItems, customer, cartTotal, handleFinalSubmit, toastError]);
+  }, [cartItems, customer, cartTotal, walletUseAmount, refreshWalletPreview, handleFinalSubmit, toastError]);
 
   // Step navigation
   const handleNext = useCallback(() => {
@@ -903,6 +947,12 @@ export function useApplyFlow({
     cart,
     cartItems,
     cartTotal,
+    payableTotal,
+    walletBalance,
+    walletUseAmount,
+    walletMaxRedeem,
+    useWallet,
+    setUseWallet,
     totalItemCount,
     addToCart,
     removeFromCart,

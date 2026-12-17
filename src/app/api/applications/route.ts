@@ -584,7 +584,16 @@ export async function POST(request: Request) {
         ? await fetchRazorpayPaymentDetails(body.razorpayPayment.razorpay_payment_id)
         : null;
 
+    /*
+      Finalizing rows that /api/create-order priced and /api/verify-payment
+      settled: the wallet share was fixed on those rows and has already been
+      debited, so re-deriving it from today's (smaller) balance would give a
+      different figure. Those rows are checked against the order id below.
+    */
+    const finalizingExistingRows = Array.isArray(body.applicationIds) && body.applicationIds.some((id) => String(id ?? "").trim());
+
     if (
+      !finalizingExistingRows &&
       hasVerifiedRazorpayPayment &&
       razorpayDetails?.amount !== undefined &&
       Number(razorpayDetails.amount) !== expectedRazorpayAmountPaise
@@ -662,7 +671,7 @@ export async function POST(request: Request) {
       });
       const { data: existingApplications, error: existingApplicationsError } = await supabase
         .from("applications")
-        .select("id, user_id, service_name, service_slug, amount, payment_status, razorpay_order_id, razorpay_payment_id, customer_id")
+        .select("id, user_id, service_name, service_slug, amount, wallet_redeemed_amount, fresh_payable_amount, payment_status, razorpay_order_id, razorpay_payment_id, customer_id")
         .in("id", existingApplicationIds)
         .eq("user_id", user.id);
 
@@ -700,6 +709,8 @@ export async function POST(request: Request) {
           }
         });
 
+        const rowWallet = Math.max(0, Number(application.wallet_redeemed_amount ?? 0));
+        const rowFresh = Math.max(0, Number(application.amount ?? 0) - rowWallet);
         const rowFormData = {
           service: application.service_name,
           name: customer.name,
@@ -710,9 +721,9 @@ export async function POST(request: Request) {
           service_slugs: [application.service_slug],
           payment: {
             total_amount: application.amount,
-            wallet_redeemed_amount: 0,
-            fresh_payable_amount: application.amount,
-            cashback_eligible_amount: application.amount,
+            wallet_redeemed_amount: rowWallet,
+            fresh_payable_amount: rowFresh,
+            cashback_eligible_amount: rowFresh,
           },
           ...serviceSpecificDetails,
           documents: documents.filter((doc) => doc.document_type.endsWith(`_${index}`) || !doc.document_type.match(/_\d+$/)),
@@ -728,7 +739,7 @@ export async function POST(request: Request) {
               slug: application.service_slug,
               price: application.amount,
             },
-            metadata: applicationMetadata,
+            metadata: { ...applicationMetadata, payment: rowFormData.payment },
             status: body.status || "submitted",
             payment_status: hasVerifiedRazorpayPayment && !isDraft ? "verified" : "pending",
             razorpay_order_id: body.razorpayPayment?.razorpay_order_id ?? application.razorpay_order_id ?? null,

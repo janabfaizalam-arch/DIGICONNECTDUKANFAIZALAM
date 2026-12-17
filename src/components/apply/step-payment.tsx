@@ -1,6 +1,6 @@
 "use client";
 
-import { CreditCard, Loader2, Lock, ShieldCheck } from "lucide-react";
+import { CreditCard, Loader2, Lock, ShieldCheck, Wallet } from "lucide-react";
 
 import { PortalCard } from "@/components/customer/ui";
 import { formatINR } from "@/components/apply/shared";
@@ -19,7 +19,10 @@ type Flow = ReturnType<typeof useApplyFlow>;
  * the total, and the check is described as the safeguard it is.
  */
 export function StepPayment({ flow }: { flow: Flow }) {
-  const { cartItems, cartTotal, isScriptReady, paymentError } = flow;
+  const {
+    cartItems, payableTotal, isScriptReady, paymentError,
+    walletBalance, walletMaxRedeem, walletUseAmount, useWallet, setUseWallet,
+  } = flow;
 
   return (
     <div className="space-y-5">
@@ -45,14 +48,48 @@ export function StepPayment({ flow }: { flow: Flow }) {
             ))}
           </ul>
 
+          {walletUseAmount > 0 ? (
+            <div className="mt-2 flex items-baseline justify-between gap-3 text-[13px]">
+              <span className="font-semibold text-white/70">Wallet se</span>
+              <span className="font-bold text-emerald-200">− {formatINR(walletUseAmount)}</span>
+            </div>
+          ) : null}
+
           <div className="mt-3.5 flex items-end justify-between border-t border-white/20 pt-3.5">
             <span className="text-[13px] font-bold text-white/70">Amount payable</span>
             <span className="text-[30px] font-extrabold leading-none tracking-[-0.02em]">
-              {formatINR(cartTotal)}
+              {formatINR(payableTotal)}
             </span>
           </div>
         </div>
       </PortalCard>
+
+      {walletMaxRedeem > 0 ? (
+        <PortalCard>
+          <label className="flex cursor-pointer items-center gap-3">
+            <span
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600"
+              aria-hidden="true"
+            >
+              <Wallet className="h-5 w-5" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[14.5px] font-extrabold text-[var(--dc-ink)]">
+                Wallet se {formatINR(walletMaxRedeem)} use karein
+              </span>
+              <span className="mt-0.5 block text-[12.5px] font-semibold text-[var(--dc-ink)]/55">
+                Balance {formatINR(walletBalance)} · order ka 50% tak wallet se
+              </span>
+            </span>
+            <input
+              type="checkbox"
+              className="h-5 w-5 shrink-0 accent-emerald-600"
+              checked={useWallet}
+              onChange={(event) => setUseWallet(event.target.checked)}
+            />
+          </label>
+        </PortalCard>
+      ) : null}
 
       <PortalCard>
         <div className="flex items-center gap-3">

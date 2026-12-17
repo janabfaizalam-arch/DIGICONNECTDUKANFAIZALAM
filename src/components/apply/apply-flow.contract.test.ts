@@ -41,7 +41,13 @@ describe("the apply flow keeps its behaviour out of its markup", () => {
    */
   it("still refuses a payment whose amount does not match the basket", () => {
     expect(hook).toContain("Payment amount mismatch detected");
-    expect(hook).toMatch(/reviewTotal !== backendTotal \|\| backendTotal !== razorpayAmount/);
+    expect(hook).toMatch(/reviewTotal !== backendTotal \|\| backendTotal - backendWallet !== razorpayAmount/);
+  });
+
+  it("sends the wallet share (max 50%) to create-order and checks the server agreed", () => {
+    expect(hook).toContain("/api/wallet/redeem-preview");
+    expect(hook).toMatch(/receipt:\s+`wiz-\$\{Date\.now\(\)\}`,\s+walletUseAmount,/);
+    expect(hook).toContain("backendWallet !== walletUseAmount");
   });
 
   it("still logs every stage of the handshake", () => {
