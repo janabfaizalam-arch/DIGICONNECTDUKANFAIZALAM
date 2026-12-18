@@ -21,6 +21,8 @@ export type ParsedCustomerSupportFlow = {
   urgency: string | null;
   summary: string;
   rawFields: Record<string, unknown>;
+  /** CRM campaign attribution; defaults to the legacy support Flow's. */
+  attribution?: string;
 };
 
 /**
@@ -140,7 +142,7 @@ export async function syncFlowResponseToCrm(input: {
     city: input.flow.city,
     email: input.flow.email,
     notes: `[Flow: ${input.flow.flowName}] ${input.flow.summary}`,
-    campaignAttribution: "whatsapp_flow_support",
+    campaignAttribution: input.flow.attribution ?? "whatsapp_flow_support",
     externalId: idempotencyKey,
   });
 

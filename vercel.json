@@ -33,6 +33,10 @@
       "schedule": "* * * * *"
     },
     {
+      "path": "/api/cron/whatsapp-webhook-events",
+      "schedule": "*/5 * * * *"
+    },
+    {
       "path": "/api/cron/service-sheets",
       "schedule": "* * * * *"
     }

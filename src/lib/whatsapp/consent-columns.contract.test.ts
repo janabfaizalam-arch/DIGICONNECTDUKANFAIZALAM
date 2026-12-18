@@ -68,6 +68,7 @@ function filesTouching(dir: string, needle: string): string[] {
  */
 const CALLERS = [
   "src/lib/whatsapp/broadcast-send.ts",
+  "src/lib/whatsapp/flows/send.ts",
   "src/lib/whatsapp/inbox-send.ts",
   "src/lib/whatsapp/inbox-storage.ts",
   "src/lib/whatsapp/partner-daily-broadcast.ts",
