@@ -470,3 +470,170 @@
     display: none;
   }
 }
+
+/* ─────────────────────────────────────────────────────────────────────────
+   Liquid glass — floating chrome only
+
+   This file's elevation block says "not glass (brief §A5)", and that stays
+   true of CARDS. A frosted card is the mistake that reading said it was: a
+   panel of twelve frosted tiles has twelve competing blurs, every one of them
+   costing a repaint, and the content behind them shows through as mud.
+
+   What was asked for on 17 December — "clear liquid glass like apple" — is
+   the other thing, and it is where Apple actually uses it: the CHROME that
+   floats over content. A toolbar, a tab bar, a search field, a date pill.
+   One layer, over something that scrolls underneath it, so the blur has
+   something to do. That reads as depth; a blur over a static background
+   reads as a dirty window.
+
+   So the rule is: `.ds-glass` goes on a bar, a pill or a sheet that content
+   passes beneath. It never goes on a card, a row or a tile.
+
+   `saturate()` is doing as much work as `blur()`. Blur alone greys whatever
+   is behind it, because averaging a spread of colours pulls them toward the
+   middle; pushing saturation back up is what keeps the green of a message
+   bubble reading as green through the bar above it.
+
+   The fallback matters: ~`backdrop-filter` is still unsupported on a few
+   Android browsers, and without it the bar is 72% white over live content,
+   which is unreadable. The @supports block is the floor, not an enhancement.
+   ───────────────────────────────────────────────────────────────────────── */
+
+:root {
+  --ds-glass-surface: rgba(255, 255, 255, 0.72);
+  --ds-glass-surface-strong: rgba(255, 255, 255, 0.86);
+  --ds-glass-hairline: rgba(16, 33, 61, 0.08);
+  --ds-glass-blur: blur(20px) saturate(180%);
+
+  /*
+    The conversation canvas. WhatsApp's own is a warm paper, and the warm
+    neutral this panel already uses lands in the same family — so the thread
+    does not read as a different product bolted into the admin.
+  */
+  --ds-chat-canvas: #ece5db;
+  --ds-chat-bubble-in: #ffffff;
+  --ds-chat-bubble-out: #d9fdd3;
+  --ds-chat-bubble-out-ink: #0b2e13;
+}
+
+:root[data-theme="dark"] {
+  --ds-glass-surface: rgba(24, 31, 45, 0.72);
+  --ds-glass-surface-strong: rgba(24, 31, 45, 0.88);
+  --ds-glass-hairline: rgba(255, 255, 255, 0.08);
+
+  --ds-chat-canvas: #0b121d;
+  --ds-chat-bubble-in: #1f2736;
+  --ds-chat-bubble-out: #11452f;
+  --ds-chat-bubble-out-ink: #d9fdd3;
+}
+
+@theme inline {
+  --color-ds-glass: var(--ds-glass-surface);
+  --color-ds-glass-strong: var(--ds-glass-surface-strong);
+  --color-ds-glass-hairline: var(--ds-glass-hairline);
+  --color-ds-chat-canvas: var(--ds-chat-canvas);
+  --color-ds-chat-in: var(--ds-chat-bubble-in);
+  --color-ds-chat-out: var(--ds-chat-bubble-out);
+  --color-ds-chat-out-ink: var(--ds-chat-bubble-out-ink);
+}
+
+.ds-glass {
+  background-color: var(--ds-glass-surface);
+  backdrop-filter: var(--ds-glass-blur);
+  -webkit-backdrop-filter: var(--ds-glass-blur);
+}
+
+.ds-glass-strong {
+  background-color: var(--ds-glass-surface-strong);
+  backdrop-filter: var(--ds-glass-blur);
+  -webkit-backdrop-filter: var(--ds-glass-blur);
+}
+
+/* No backdrop-filter: fall back to the opaque surface rather than a veil. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .ds-glass,
+  .ds-glass-strong {
+    background-color: var(--ds-surface);
+  }
+}
+
+/* ─────────────────────────────────────────────────────────────────────────
+   The press
+
+   `--ds-ease-spring` was added for "button animation like apple uiux" and
+   then only one screen used it. This is that curve applied once, as a class,
+   so a pressable does not have to re-type four utilities to feel like the
+   last one.
+
+   Scale, not colour. A hover tint says "you are over this"; a scale says
+   "this moved because you pushed it", which is the whole difference between
+   an animated control and a physical one. 0.97 is deliberately small — at
+   0.9 a list row visibly jumps and the text inside it reflows.
+
+   `touch-action: manipulation` is part of the feel, not an afterthought: it
+   drops the 300ms double-tap-to-zoom wait that otherwise sits between the
+   finger and the response on a phone. "fast smooth" is mostly this.
+   ───────────────────────────────────────────────────────────────────────── */
+
+.ds-pressable {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform var(--ds-motion-fast) var(--ds-ease-spring),
+    background-color var(--ds-motion-fast) var(--ds-ease),
+    color var(--ds-motion-fast) var(--ds-ease),
+    border-color var(--ds-motion-fast) var(--ds-ease),
+    box-shadow var(--ds-motion-fast) var(--ds-ease);
+}
+
+.ds-pressable:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* A row is wide, so the same 3% is a lot of travel. Half of it reads right. */
+.ds-pressable-row:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+/*
+  One focus ring for the whole surface. `focus-visible`, so a mouse click
+  does not leave a ring behind but a Tab key does.
+*/
+.ds-focusable:focus-visible {
+  outline: none;
+  box-shadow: var(--ds-focus-ring);
+}
+
+/*
+  A message arriving.
+
+  8px and 160ms: far enough to read as "this is new", short enough that a
+  thread of forty does not feel like it is being dealt out. Only ever applied
+  to the last few bubbles — animating a whole scrollback on every render is
+  how a chat screen starts dropping frames.
+*/
+@keyframes ds-bubble-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.ds-bubble-in {
+  animation: ds-bubble-in var(--ds-motion-base) var(--ds-ease-spring) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ds-pressable:active:not(:disabled),
+  .ds-pressable-row:active:not(:disabled) {
+    transform: none;
+  }
+
+  .ds-bubble-in {
+    animation: none;
+  }
+}

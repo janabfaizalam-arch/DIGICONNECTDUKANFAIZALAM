@@ -66,7 +66,7 @@ describe("a chat row is two lines, as it is in the app", () => {
   });
 
   it("turns the time green when there is something unread", () => {
-    expect(list).toContain('hasUnread ? "font-bold text-ds-success" : "text-slate-400"');
+    expect(list).toContain('hasUnread ? "font-bold text-ds-success" : "text-ds-text-muted"');
   });
 
   it("counts unread in green, the colour the app uses for it", () => {
@@ -76,7 +76,7 @@ describe("a chat row is two lines, as it is in the app", () => {
 
 describe("the conversation header fits a phone", () => {
   it("truncates the name rather than wrapping it", () => {
-    expect(thread).toContain("truncate text-sm font-bold leading-tight text-slate-900");
+    expect(thread).toContain("truncate text-sm font-bold leading-tight text-ds-text-primary");
   });
 
   it("gives the name the room by letting the row shrink", () => {
