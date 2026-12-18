@@ -29,6 +29,7 @@ import { requestSection, useActiveSection } from "@/lib/customer/section-bus";
 import { resolveSection, type CustomerSection } from "@/lib/customer/sections";
 import { cn } from "@/lib/utils";
 
+import { CustomerPushAutoEnroll } from "@/components/customer/customer-push-auto-enroll";
 import { HomeSection } from "@/components/customer/section-home";
 import { PortalButton } from "@/components/customer/ui";
 
@@ -207,6 +208,7 @@ export function CustomerPortal(data: CustomerPortalData) {
 
   return (
     <MotionRoot>
+      <CustomerPushAutoEnroll />
       {/*
         `overflow-x-clip`, for the same reason the marketing shell has it. The
         ambient orbs are sized in `vw`, and `vw` counts the classic scrollbar
