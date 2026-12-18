@@ -495,26 +495,6 @@
     "palette": 63,
     "hex": 0
   },
-  "src/components/admin/whatsapp-inbox/admin-whatsapp-inbox-client.tsx": {
-    "palette": 24,
-    "hex": 1
-  },
-  "src/components/admin/whatsapp-inbox/inbox-chat-thread.tsx": {
-    "palette": 72,
-    "hex": 8
-  },
-  "src/components/admin/whatsapp-inbox/inbox-conversation-list.tsx": {
-    "palette": 42,
-    "hex": 6
-  },
-  "src/components/admin/whatsapp-inbox/inbox-customer-drawer.tsx": {
-    "palette": 89,
-    "hex": 5
-  },
-  "src/components/admin/whatsapp-inbox/inbox-template-picker.tsx": {
-    "palette": 36,
-    "hex": 5
-  },
   "src/components/admin/whatsapp/template-manager.tsx": {
     "palette": 26,
     "hex": 0

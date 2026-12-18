@@ -88,7 +88,11 @@ export function WhatsAppWorkspace({
       <nav
         aria-label="WhatsApp sections"
         className={cn(
-          "order-2 flex shrink-0 items-stretch border-ds-border bg-ds-surface",
+          // Glass, because this bar sits over a list that scrolls beneath it
+          // — the same reason the app's own tab bar is translucent. On a
+          // surface with nothing moving behind it this would be a grey band
+          // and a wasted repaint, which is why it is not on the panels.
+          "ds-glass-strong order-2 flex shrink-0 items-stretch border-ds-glass-hairline",
           // A conversation is the whole screen on a phone, as it is in the app.
           chatOpen && section === "chats" ? "hidden lg:flex" : "",
           // Phone: a bottom bar, with room below it for the home indicator.
@@ -100,7 +104,7 @@ export function WhatsAppWorkspace({
         <Link
           href="/admin"
           title="Back to the admin panel"
-          className="hidden h-10 w-10 items-center justify-center rounded-xl text-ds-text-muted transition hover:bg-ds-surface-sunken hover:text-ds-text-primary lg:mb-2 lg:flex"
+          className="ds-pressable ds-focusable hidden h-10 w-10 items-center justify-center rounded-full text-ds-text-muted hover:bg-ds-surface-sunken hover:text-ds-text-primary lg:mb-2 lg:flex"
         >
           <ArrowLeft className="h-5 w-5" aria-hidden="true" />
           <span className="sr-only">Back to the admin panel</span>
@@ -117,13 +121,24 @@ export function WhatsAppWorkspace({
               title={item.hint}
               aria-current={active ? "page" : undefined}
               className={cn(
-                "flex flex-1 flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-[11px] font-bold transition lg:w-full lg:flex-none",
-                active
-                  ? "bg-ds-primary-soft text-ds-primary"
-                  : "text-ds-text-muted hover:bg-ds-surface-sunken hover:text-ds-text-primary",
+                "ds-pressable ds-focusable group flex flex-1 flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-[11px] font-bold lg:w-full lg:flex-none",
+                active ? "text-ds-primary" : "text-ds-text-muted hover:text-ds-text-primary",
               )}
             >
-              <Icon className="h-5 w-5" aria-hidden="true" />
+              {/*
+                The active pill is behind the icon, not around the whole
+                button. A filled rectangle under icon AND label is a block of
+                colour the size of a thumb; the app marks the glyph and lets
+                the label simply turn on.
+              */}
+              <span
+                className={cn(
+                  "flex h-7 w-12 items-center justify-center rounded-full transition-colors duration-ds-fast ease-ds",
+                  active ? "bg-ds-primary-soft" : "group-hover:bg-ds-surface-sunken",
+                )}
+              >
+                <Icon className="h-5 w-5" aria-hidden="true" />
+              </span>
               {item.label}
             </button>
           );

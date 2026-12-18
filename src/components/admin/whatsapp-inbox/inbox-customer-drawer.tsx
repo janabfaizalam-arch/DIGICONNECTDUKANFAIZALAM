@@ -10,12 +10,13 @@ import {
   Search,
   ShieldCheck,
   Tag,
-  UserCheck,
   UserPlus,
   X,
 } from "lucide-react";
 
 import type { InboxConversationSummary } from "@/lib/whatsapp/inbox-ops";
+import { STATUS_TONE_CLASS } from "@/lib/admin/status-tone";
+import { cn } from "@/lib/utils";
 
 type CustomerData = {
   id: string;
@@ -26,6 +27,20 @@ type CustomerData = {
   address?: string | null;
   notes?: string;
 };
+
+/**
+ * The shared shape of the drawer's small inputs.
+ *
+ * Six fields here each carried their own border, background, focus colour and
+ * text colour, written out longhand — which is how three of them ended up
+ * with a different focus blue from the other three. One constant, so a field
+ * cannot drift from its neighbour.
+ */
+const FIELD_CLASS =
+  "ds-focusable w-full rounded-lg border border-ds-border bg-ds-surface px-2 py-1.5 text-xs text-ds-text-primary transition-colors duration-ds-fast ease-ds placeholder:text-ds-text-muted focus:border-ds-primary focus:outline-none";
+
+const SECTION_LABEL_CLASS =
+  "flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-ds-text-secondary";
 
 export function InboxCustomerDrawer({
   conversation,
@@ -176,56 +191,55 @@ export function InboxCustomerDrawer({
   const crmLeadId = conversation.metadata?.crm_lead_id ? String(conversation.metadata.crm_lead_id) : null;
 
   return (
-    <div className="flex h-full flex-col bg-white border-l border-slate-200">
-      {/* Drawer Header */}
-      <div className="flex h-14 items-center justify-between border-b border-slate-100 px-4 bg-slate-50/50">
-        <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider">Customer Details</h3>
+    <div className="flex h-full flex-col border-l border-ds-border bg-ds-surface">
+      <div className="ds-glass-strong sticky top-0 z-10 flex h-14 items-center justify-between border-b border-ds-glass-hairline px-4">
+        <h3 className="text-xs font-bold uppercase tracking-wider text-ds-text-primary">Customer Details</h3>
         <button
           type="button"
           onClick={onClose}
-          className="rounded-lg p-1 text-slate-400 hover:bg-slate-200 hover:text-slate-600 transition"
+          className="ds-pressable ds-focusable inline-flex h-8 w-8 items-center justify-center rounded-full text-ds-text-muted hover:bg-ds-surface-sunken hover:text-ds-text-primary"
           aria-label="Close drawer"
         >
           <X className="h-4 w-4" />
         </button>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-4 space-y-5 text-xs">
+      <div className="flex-1 space-y-5 overflow-y-auto p-4 text-xs">
         {/* Profile Summary Card */}
-        <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-3.5 space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="font-bold text-sm text-slate-900 truncate">
+        <div className="space-y-2 rounded-xl bg-ds-surface-sunken p-3.5 ring-1 ring-ds-border">
+          <div className="flex items-center justify-between gap-2">
+            <span className="truncate text-sm font-bold text-ds-text-primary">
               {customerData?.fullName || conversation.customerName || "Customer"}
             </span>
             {customerData?.id ? (
-              <span className="inline-flex items-center gap-1 rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-bold text-blue-800 shrink-0">
+              <span className={cn("inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-bold", STATUS_TONE_CLASS.success)}>
                 <CheckCircle2 className="h-3 w-3" /> CRM Linked
               </span>
             ) : (
-              <span className="rounded bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 shrink-0">
+              <span className={cn("shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold", STATUS_TONE_CLASS.warning)}>
                 Unlinked Contact
               </span>
             )}
           </div>
 
-          <div className="space-y-1 text-slate-600">
-            <p className="font-mono text-slate-800">+91 {conversation.phoneNumber.slice(-10)}</p>
+          <div className="space-y-1 text-ds-text-secondary">
+            <p className="font-mono text-ds-text-primary">+91 {conversation.phoneNumber.slice(-10)}</p>
             {customerData?.email && <p className="truncate">{customerData.email}</p>}
             {customerData?.city && <p className="capitalize">{customerData.city}</p>}
           </div>
 
           {customerData?.id ? (
-            <div className="pt-2 border-t border-slate-200/60 flex flex-col gap-1.5">
+            <div className="flex flex-col gap-1.5 border-t border-ds-border pt-2">
               <Link
                 href={`/admin/customers/${customerData.id}`}
-                className="inline-flex items-center gap-1.5 font-bold text-[#1268e8] hover:underline text-[11px]"
+                className="ds-focusable inline-flex items-center gap-1.5 rounded text-[11px] font-bold text-ds-primary hover:underline"
               >
                 Open full CRM profile <ExternalLink className="h-3.5 w-3.5" />
               </Link>
             </div>
           ) : (
-            <div className="pt-2 border-t border-slate-200/60 space-y-2">
-              <p className="text-[11px] text-slate-500">
+            <div className="space-y-2 border-t border-ds-border pt-2">
+              <p className="text-[11px] text-ds-text-muted">
                 Connect this WhatsApp contact to the DigiConnect CRM to unify customer history.
               </p>
               <div className="flex items-center gap-2">
@@ -235,7 +249,7 @@ export function InboxCustomerDrawer({
                     setShowCreateForm((v) => !v);
                     setShowSearchModal(false);
                   }}
-                  className="inline-flex items-center gap-1 rounded-lg bg-[#1268e8] px-2.5 py-1.5 font-bold text-white hover:bg-blue-700 transition"
+                  className="ds-pressable ds-focusable inline-flex items-center gap-1 rounded-full bg-ds-primary px-2.5 py-1.5 font-bold text-ds-on-primary shadow-ds-sm hover:bg-ds-primary-hover"
                 >
                   <UserPlus className="h-3.5 w-3.5" />
                   <span>{showCreateForm ? "Close Form" : "Create Profile"}</span>
@@ -246,7 +260,7 @@ export function InboxCustomerDrawer({
                     setShowSearchModal((v) => !v);
                     setShowCreateForm(false);
                   }}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-bold text-slate-700 hover:bg-slate-50 transition"
+                  className="ds-pressable ds-focusable inline-flex items-center gap-1 rounded-full border border-ds-border-strong bg-ds-surface px-2.5 py-1.5 font-bold text-ds-text-secondary hover:bg-ds-surface-sunken hover:text-ds-text-primary"
                 >
                   <Search className="h-3.5 w-3.5" />
                   <span>Link Existing</span>
@@ -257,52 +271,64 @@ export function InboxCustomerDrawer({
 
           {/* Inline Create Customer Form */}
           {showCreateForm && !customerData?.id && (
-            <form onSubmit={handleCreateCustomer} className="mt-3 space-y-2 rounded-lg border border-blue-200 bg-blue-50/40 p-3">
-              <p className="font-bold text-slate-900 text-[11px]">New CRM Customer Profile</p>
-              {customerError && <p className="text-[11px] text-red-600">{customerError}</p>}
-              <div>
-                <label className="text-[10px] font-bold text-slate-600 block">Full Name</label>
+            <form
+              onSubmit={handleCreateCustomer}
+              className="mt-3 space-y-2 rounded-lg bg-ds-primary-soft p-3 ring-1 ring-ds-primary-border"
+            >
+              <p className="text-[11px] font-bold text-ds-text-primary">New CRM Customer Profile</p>
+              {customerError && <p className="text-[11px] text-ds-danger">{customerError}</p>}
+              <div className="space-y-1">
+                <label htmlFor="drawer-customer-name" className="block text-[10px] font-bold text-ds-text-secondary">
+                  Full Name
+                </label>
                 <input
+                  id="drawer-customer-name"
                   type="text"
                   value={nameInput}
                   onChange={(e) => setNameInput(e.target.value)}
                   required
                   placeholder="Customer Name"
-                  className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+                  className={FIELD_CLASS}
                 />
               </div>
-              <div>
-                <label className="text-[10px] font-bold text-slate-600 block">Email (optional)</label>
+              <div className="space-y-1">
+                <label htmlFor="drawer-customer-email" className="block text-[10px] font-bold text-ds-text-secondary">
+                  Email (optional)
+                </label>
                 <input
+                  id="drawer-customer-email"
                   type="email"
                   value={emailInput}
                   onChange={(e) => setEmailInput(e.target.value)}
                   placeholder="customer@example.com"
-                  className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+                  className={FIELD_CLASS}
                 />
               </div>
-              <div>
-                <label className="text-[10px] font-bold text-slate-600 block">City (optional)</label>
+              <div className="space-y-1">
+                <label htmlFor="drawer-customer-city" className="block text-[10px] font-bold text-ds-text-secondary">
+                  City (optional)
+                </label>
                 <input
+                  id="drawer-customer-city"
                   type="text"
                   value={cityInput}
                   onChange={(e) => setCityInput(e.target.value)}
                   placeholder="e.g. Patna, Kolkata"
-                  className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+                  className={FIELD_CLASS}
                 />
               </div>
               <div className="flex items-center justify-end gap-2 pt-1">
                 <button
                   type="button"
                   onClick={() => setShowCreateForm(false)}
-                  className="rounded px-2 py-1 text-slate-600 hover:bg-slate-200 text-xs"
+                  className="ds-pressable ds-focusable rounded-full px-2.5 py-1 text-xs text-ds-text-secondary hover:bg-ds-surface hover:text-ds-text-primary"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={submittingCustomer}
-                  className="inline-flex items-center gap-1 rounded bg-[#1268e8] px-3 py-1 font-bold text-white hover:bg-blue-700 text-xs"
+                  className="ds-pressable ds-focusable inline-flex items-center gap-1 rounded-full bg-ds-primary px-3 py-1 text-xs font-bold text-ds-on-primary hover:bg-ds-primary-hover disabled:opacity-50"
                 >
                   {submittingCustomer && <Loader2 className="h-3 w-3 animate-spin" />}
                   Save Customer
@@ -313,41 +339,46 @@ export function InboxCustomerDrawer({
 
           {/* Inline Link Existing Search */}
           {showSearchModal && !customerData?.id && (
-            <div className="mt-3 space-y-2 rounded-lg border border-slate-200 bg-white p-3 shadow-xs">
-              <p className="font-bold text-slate-900 text-[11px]">Search & Link Existing Customer</p>
+            <div className="mt-3 space-y-2 rounded-lg bg-ds-surface p-3 shadow-ds-sm ring-1 ring-ds-border">
+              <p className="text-[11px] font-bold text-ds-text-primary">Search &amp; Link Existing Customer</p>
+              {customerError && <p className="text-[11px] text-ds-danger">{customerError}</p>}
               <form onSubmit={handleSearchCustomers} className="flex gap-1.5">
+                <label htmlFor="drawer-customer-search" className="sr-only">
+                  Search customers by name, mobile or email
+                </label>
                 <input
+                  id="drawer-customer-search"
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Name, mobile or email..."
-                  className="flex-1 rounded border border-slate-300 px-2 py-1 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+                  className={FIELD_CLASS}
                 />
                 <button
                   type="submit"
                   disabled={searching}
-                  className="rounded bg-slate-800 px-2.5 py-1 text-white hover:bg-slate-900"
+                  className="ds-pressable ds-focusable shrink-0 rounded-full bg-ds-primary px-3 py-1 text-xs font-bold text-ds-on-primary hover:bg-ds-primary-hover disabled:opacity-50"
                 >
                   {searching ? <Loader2 className="h-3 w-3 animate-spin" /> : "Search"}
                 </button>
               </form>
 
               {searchResults.length > 0 && (
-                <div className="max-h-40 overflow-y-auto space-y-1.5 pt-1">
+                <div className="max-h-40 space-y-1.5 overflow-y-auto pt-1">
                   {searchResults.map((cust) => (
                     <div
                       key={cust.id}
-                      className="flex items-center justify-between rounded border border-slate-100 bg-slate-50 p-2 hover:bg-slate-100 transition"
+                      className="flex items-center justify-between rounded-lg bg-ds-surface-sunken p-2 ring-1 ring-ds-border"
                     >
                       <div className="min-w-0 pr-2">
-                        <p className="font-bold text-slate-900 truncate text-[11px]">{cust.fullName}</p>
-                        <p className="text-[10px] text-slate-500 font-mono">+91 {cust.mobile.slice(-10)}</p>
+                        <p className="truncate text-[11px] font-bold text-ds-text-primary">{cust.fullName}</p>
+                        <p className="font-mono text-[10px] text-ds-text-muted">+91 {cust.mobile.slice(-10)}</p>
                       </div>
                       <button
                         type="button"
                         onClick={() => handleLinkCustomer(cust.id)}
                         disabled={submittingCustomer}
-                        className="rounded bg-emerald-600 px-2 py-0.5 font-bold text-[10px] text-white hover:bg-emerald-700 shrink-0"
+                        className="ds-pressable ds-focusable shrink-0 rounded-full bg-ds-primary px-2.5 py-0.5 text-[10px] font-bold text-ds-on-primary hover:bg-ds-primary-hover disabled:opacity-50"
                       >
                         Link
                       </button>
@@ -361,18 +392,18 @@ export function InboxCustomerDrawer({
 
         {/* WhatsApp Flow & CRM Lead Integration Pill */}
         {(hasFlowSubmission || crmLeadId) && (
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 space-y-1.5">
-            <div className="flex items-center gap-1.5 font-bold text-emerald-900 text-[11px]">
-              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-              <span>WhatsApp Flow & CRM Lead</span>
+          <div className={cn("space-y-1.5 rounded-xl p-3", STATUS_TONE_CLASS.success)}>
+            <div className="flex items-center gap-1.5 text-[11px] font-bold">
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              <span>WhatsApp Flow &amp; CRM Lead</span>
             </div>
-            <p className="text-slate-600 text-[11px]">
-              Flow Enquiry: <span className="font-semibold text-slate-800">DigiConnect Customer Support</span>
+            <p className="text-[11px] text-ds-text-secondary">
+              Flow Enquiry: <span className="font-semibold text-ds-text-primary">DigiConnect Customer Support</span>
             </p>
             {crmLeadId && (
               <Link
                 href={`/admin/leads?q=${conversation.phoneNumber}`}
-                className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 hover:underline pt-0.5"
+                className="ds-focusable inline-flex items-center gap-1 rounded pt-0.5 text-[11px] font-bold text-ds-success hover:underline"
               >
                 View Pipeline Lead <ExternalLink className="h-3 w-3" />
               </Link>
@@ -382,15 +413,15 @@ export function InboxCustomerDrawer({
 
         {/* Conversation Status */}
         <div className="space-y-1.5">
-          <label htmlFor="inbox-status-select" className="text-[11px] font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
-            <Tag className="h-3.5 w-3.5 text-slate-500" /> Conversation Status
+          <label htmlFor="inbox-status-select" className={SECTION_LABEL_CLASS}>
+            <Tag className="h-3.5 w-3.5 text-ds-text-muted" /> Conversation Status
           </label>
           <select
             id="inbox-status-select"
             value={conversation.status}
             disabled={busy}
             onChange={(e) => onUpdateStatus(e.target.value as "open" | "pending" | "resolved" | "archived")}
-            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-[#1268e8] focus:outline-none"
+            className="ds-focusable h-ds-control-md w-full rounded-lg border border-ds-border bg-ds-surface px-3 text-xs text-ds-text-primary transition-colors duration-ds-fast ease-ds focus:border-ds-primary focus:outline-none disabled:cursor-not-allowed disabled:bg-ds-disabled-surface disabled:text-ds-disabled-text"
           >
             <option value="open">Open (Active)</option>
             <option value="pending">Pending (Awaiting reply)</option>
@@ -400,34 +431,34 @@ export function InboxCustomerDrawer({
         </div>
 
         {/* WhatsApp Consent Scope */}
-        <div className="rounded-xl border border-slate-100 bg-slate-50/50 p-3 space-y-1 text-[11px]">
-          <div className="flex items-center gap-1.5 font-bold text-slate-800">
-            <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
+        <div className="space-y-1 rounded-xl bg-ds-surface-sunken p-3 text-[11px] ring-1 ring-ds-border">
+          <div className="flex items-center gap-1.5 font-bold text-ds-text-primary">
+            <ShieldCheck className="h-3.5 w-3.5 text-ds-success" />
             <span>WhatsApp Permissions</span>
           </div>
-          <p className="text-slate-600">
-            Service Scope: <span className="font-semibold text-emerald-700">Allowed</span>
+          <p className="text-ds-text-secondary">
+            Service Scope: <span className="font-semibold text-ds-success">Allowed</span>
           </p>
-          <p className="text-slate-600">
-            Marketing Scope: <span className="font-semibold text-slate-700">Standard Opt-In</span>
+          <p className="text-ds-text-secondary">
+            Marketing Scope: <span className="font-semibold text-ds-text-primary">Standard Opt-In</span>
           </p>
         </div>
 
         {/* Internal Notes */}
-        <div className="space-y-2 pt-2 border-t border-slate-100">
+        <div className="space-y-2 border-t border-ds-border pt-3">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
-              <MessageSquare className="h-3.5 w-3.5 text-slate-500" /> Internal Notes
+            <span className={SECTION_LABEL_CLASS}>
+              <MessageSquare className="h-3.5 w-3.5 text-ds-text-muted" /> Internal Notes
             </span>
-            <span className="text-[10px] text-slate-400">Team only</span>
+            <span className="text-[10px] text-ds-text-muted">Team only</span>
           </div>
 
           {notesList.length > 0 ? (
-            <div className="space-y-1.5 max-h-36 overflow-y-auto">
+            <div className="max-h-36 space-y-1.5 overflow-y-auto">
               {notesList.map((n, i) => (
-                <div key={i} className="rounded-lg bg-slate-50 p-2 text-slate-700 border border-slate-100 space-y-0.5">
+                <div key={i} className="space-y-0.5 rounded-lg bg-ds-surface-sunken p-2 text-ds-text-secondary ring-1 ring-ds-border">
                   <p className="text-[11.5px] leading-relaxed">{n.text}</p>
-                  <p className="text-[10px] text-slate-400">
+                  <p className="text-[10px] text-ds-text-muted">
                     {new Date(n.created_at).toLocaleDateString([], {
                       month: "short",
                       day: "numeric",
@@ -439,21 +470,25 @@ export function InboxCustomerDrawer({
               ))}
             </div>
           ) : (
-            <p className="text-[11px] italic text-slate-400">No internal notes yet.</p>
+            <p className="text-[11px] italic text-ds-text-muted">No internal notes yet.</p>
           )}
 
           <form onSubmit={handleNoteSubmit} className="space-y-1.5 pt-1">
+            <label htmlFor="drawer-internal-note" className="sr-only">
+              Add an internal note
+            </label>
             <textarea
+              id="drawer-internal-note"
               rows={2}
               value={noteText}
               onChange={(e) => setNoteText(e.target.value)}
               placeholder="Add internal note about customer..."
-              className="w-full resize-none rounded-lg border border-slate-200 p-2 text-xs text-slate-900 focus:border-[#1268e8] focus:outline-none"
+              className="ds-focusable w-full resize-none rounded-lg border border-ds-border bg-ds-surface p-2 text-xs text-ds-text-primary transition-colors duration-ds-fast ease-ds placeholder:text-ds-text-muted focus:border-ds-primary focus:outline-none"
             />
             <button
               type="submit"
               disabled={savingNote || !noteText.trim()}
-              className="w-full rounded-lg bg-slate-900 py-1.5 text-center font-bold text-white hover:bg-slate-800 disabled:opacity-50 transition text-xs"
+              className="ds-pressable ds-focusable w-full rounded-full bg-ds-primary py-2 text-center text-xs font-bold text-ds-on-primary shadow-ds-sm hover:bg-ds-primary-hover disabled:opacity-50 disabled:shadow-none"
             >
               {savingNote ? "Saving..." : "Add Note"}
             </button>

@@ -73,3 +73,24 @@ export function isWhatsAppSection(value: unknown): value is WhatsAppSectionId {
 export function sectionFromParam(value: unknown): WhatsAppSectionId {
   return isWhatsAppSection(value) ? value : DEFAULT_WHATSAPP_SECTION;
 }
+
+/**
+ * What a conversation's status means, in colour.
+ *
+ * The chat list and the conversation header both render this word, and until
+ * now each decided its own palette inline — `bg-blue-100 text-blue-800` in one,
+ * `bg-emerald-100 text-emerald-800` in the other, with no reason for the two
+ * to agree beyond whoever typed them last. The panel's rule is that tone comes
+ * from one place, so here it is for this vocabulary:
+ *
+ *   open      a live conversation. A fact, not an achievement — info.
+ *   pending   waiting on us. Warning, because it is a thing to do.
+ *   resolved  finished, and finished well.
+ *   archived  filed. No opinion, so grey.
+ */
+export const CONVERSATION_STATUS_TONE = {
+  open: "info",
+  pending: "warning",
+  resolved: "success",
+  archived: "neutral",
+} as const satisfies Record<string, "info" | "warning" | "success" | "neutral">;

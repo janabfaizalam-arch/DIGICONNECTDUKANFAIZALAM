@@ -20,8 +20,21 @@ import {
 
 import type { InboxConversationDetail, InboxMessageItem } from "@/lib/whatsapp/inbox-ops";
 import { readAdSource } from "@/lib/whatsapp/ad-source";
+import { CONVERSATION_STATUS_TONE } from "@/lib/admin/whatsapp-workspace";
+import { STATUS_TONE_CLASS, toneFrom } from "@/lib/admin/status-tone";
 import { cn } from "@/lib/utils";
 import { InboxTemplatePicker } from "./inbox-template-picker";
+
+/**
+ * How many of the newest bubbles rise in.
+ *
+ * Only the tail, because a thread of two hundred animating on mount is two
+ * hundred composited layers for a quarter of a second, and the frame drop is
+ * visible on the phones this panel actually runs on. Six covers "a message
+ * just arrived" and the bottom of the screen on open, which is all the
+ * motion is for.
+ */
+const ANIMATED_TAIL = 6;
 
 function formatMessageTime(isoString: string): string {
   if (!isoString) return "";
@@ -41,18 +54,27 @@ function formatDateSeparator(isoString: string): string {
   return d.toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" });
 }
 
+/**
+ * The delivery ticks.
+ *
+ * Read is the only one that gets colour, which is the rule the phone app
+ * follows and the reason it works: when every state is tinted, none of them
+ * is a signal. Sent, delivered and pending differ by SHAPE — one tick, two
+ * ticks, a clock — and a failure is the one thing worth interrupting for, so
+ * it is the one thing in danger red.
+ */
 function StatusIndicator({ status }: { status: InboxMessageItem["messageStatus"] }) {
   switch (status) {
     case "read":
-      return <span title="Read"><CheckCheck className="h-3.5 w-3.5 text-blue-500 inline-block" /></span>;
+      return <span title="Read"><CheckCheck className="inline-block h-3.5 w-3.5 text-ds-info" /></span>;
     case "delivered":
-      return <span title="Delivered"><CheckCheck className="h-3.5 w-3.5 text-slate-400 inline-block" /></span>;
+      return <span title="Delivered"><CheckCheck className="inline-block h-3.5 w-3.5 text-ds-text-muted" /></span>;
     case "sent":
-      return <span title="Sent"><Check className="h-3.5 w-3.5 text-slate-400 inline-block" /></span>;
+      return <span title="Sent"><Check className="inline-block h-3.5 w-3.5 text-ds-text-muted" /></span>;
     case "failed":
-      return <span title="Failed"><AlertCircle className="h-3.5 w-3.5 text-red-500 inline-block" /></span>;
+      return <span title="Failed"><AlertCircle className="inline-block h-3.5 w-3.5 text-ds-danger" /></span>;
     default:
-      return <span title="Pending"><Clock className="h-3 w-3 text-slate-400 inline-block" /></span>;
+      return <span title="Pending"><Clock className="inline-block h-3 w-3 text-ds-text-muted" /></span>;
   }
 }
 
@@ -117,15 +139,22 @@ export function InboxChatThread({
   };
 
   return (
-    <div className="flex h-full flex-col bg-[#efeae2]/30 bg-repeat">
-      {/* Top Bar */}
-      <div className="flex h-14 items-center justify-between border-b border-slate-200 bg-white px-3 py-2 z-10 shadow-2xs">
+    <div className="flex h-full flex-col bg-ds-chat-canvas">
+      {/*
+        Top bar, floating over the thread.
+
+        Glass here earns itself: messages scroll up and pass behind it, so the
+        blur has live content to work on and the bar reads as a layer above
+        the conversation rather than a band stuck to the top of it. The
+        hairline does the rest — no shadow, because a shadow under a
+        translucent bar is two different claims about the same edge.
+      */}
+      <div className="ds-glass-strong z-20 flex h-14 flex-shrink-0 items-center justify-between gap-2 border-b border-ds-glass-hairline px-3">
         <div className="flex min-w-0 flex-1 items-center gap-2">
-          {/* Mobile Back Button */}
           <button
             type="button"
             onClick={onBackToList}
-            className="inline-flex lg:hidden items-center justify-center rounded-lg p-1.5 text-slate-600 hover:bg-slate-100 transition"
+            className="ds-pressable ds-focusable inline-flex h-9 w-9 items-center justify-center rounded-full text-ds-text-secondary hover:bg-ds-surface-sunken hover:text-ds-text-primary lg:hidden"
             aria-label="Back to conversations"
           >
             <ArrowLeft className="h-5 w-5" />
@@ -141,19 +170,19 @@ export function InboxChatThread({
             screen; the status is on the row in the list either way.
           */}
           <div className="flex min-w-0 flex-1 items-center gap-2.5">
-            <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-[#1268e8] text-xs font-bold text-white">
+            <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-ds-success text-xs font-bold text-white">
               {conversation.customerName
                 ? conversation.customerName.slice(0, 2).toUpperCase()
                 : <User className="h-4 w-4" />}
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex min-w-0 items-center gap-1.5">
-                <h3 className="truncate text-sm font-bold leading-tight text-slate-900">
+                <h3 className="truncate text-sm font-bold leading-tight text-ds-text-primary">
                   {conversation.customerName || conversation.phoneNumber}
                 </h3>
                 {conversation.adSource && (
                   <span
-                    className="hidden max-w-[16rem] items-center gap-1 truncate rounded bg-ds-accent-soft px-1.5 py-0.5 text-[11px] font-bold text-ds-accent sm:inline-flex"
+                    className="hidden max-w-[16rem] items-center gap-1 truncate rounded-full bg-ds-accent-soft px-1.5 py-0.5 text-[11px] font-bold text-ds-accent sm:inline-flex"
                     title={`Ad se aaya: ${conversation.adSource.adName}${conversation.adSource.adId ? ` (Ad ID ${conversation.adSource.adId})` : ""}`}
                   >
                     <Megaphone className="h-3 w-3 flex-shrink-0" />
@@ -163,42 +192,39 @@ export function InboxChatThread({
                 <span
                   className={cn(
                     "hidden flex-shrink-0 rounded px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wider sm:inline",
-                    conversation.status === "open" && "bg-blue-100 text-blue-800",
-                    conversation.status === "pending" && "bg-amber-100 text-amber-800",
-                    conversation.status === "resolved" && "bg-emerald-100 text-emerald-800",
-                    conversation.status === "archived" && "bg-slate-100 text-slate-600",
+                    STATUS_TONE_CLASS[toneFrom(CONVERSATION_STATUS_TONE, conversation.status)],
                   )}
                 >
                   {conversation.status}
                 </span>
               </div>
-              <p className="mt-0.5 truncate font-mono text-[11px] text-slate-500">
+              <p className="mt-0.5 truncate font-mono text-[11px] text-ds-text-muted">
                 +91 {conversation.phoneNumber.slice(-10)}
               </p>
             </div>
           </div>
         </div>
 
-        {/* Top Right Controls */}
         <div className="flex flex-shrink-0 items-center gap-1.5">
           <button
             type="button"
             onClick={() => setTemplatePickerOpen(true)}
-            className="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 transition"
+            className="ds-pressable ds-focusable flex items-center gap-1 rounded-full border border-ds-border bg-ds-surface px-2.5 py-1.5 text-xs font-semibold text-ds-text-secondary hover:bg-ds-surface-sunken hover:text-ds-text-primary"
             title="Send WhatsApp Template"
           >
-            <Sparkles className="h-3.5 w-3.5 text-blue-600" />
+            <Sparkles className="h-3.5 w-3.5 text-ds-primary" />
             <span className="hidden sm:inline">Templates</span>
           </button>
 
           <button
             type="button"
             onClick={onToggleDrawer}
+            aria-pressed={drawerOpen}
             className={cn(
-              "flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition",
+              "ds-pressable ds-focusable flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-semibold",
               drawerOpen
-                ? "bg-[#1268e8] text-white"
-                : "bg-slate-100 text-slate-700 hover:bg-slate-200/80",
+                ? "bg-ds-primary text-ds-on-primary shadow-ds-sm"
+                : "border border-ds-border bg-ds-surface text-ds-text-secondary hover:bg-ds-surface-sunken hover:text-ds-text-primary",
             )}
             title="Customer CRM details"
           >
@@ -211,16 +237,18 @@ export function InboxChatThread({
       {/* Service Window Banner */}
       <div
         className={cn(
-          "px-4 py-1.5 text-[11px] flex items-center justify-between border-b transition-colors",
-          isWindowOpen
-            ? "bg-blue-50/80 border-blue-100 text-blue-900"
-            : "bg-amber-50/90 border-amber-200/80 text-amber-900",
+          "flex flex-shrink-0 items-center justify-between gap-3 px-4 py-1.5 text-[11px] transition-colors duration-ds-base ease-ds",
+          // Open or expired is a status, so its colour comes from the one
+          // module that decides what a tone looks like. The ring the module
+          // carries draws the banner's hairline; a `border-b` on top of it
+          // would be two claims about the same edge.
+          STATUS_TONE_CLASS[isWindowOpen ? "info" : "warning"],
         )}
       >
-        <div className="flex items-center gap-2">
-          <Clock className={cn("h-3.5 w-3.5", isWindowOpen ? "text-blue-600" : "text-amber-600")} />
+        <div className="flex min-w-0 items-center gap-2">
+          <Clock className="h-3.5 w-3.5 flex-shrink-0" />
           {isWindowOpen ? (
-            <span>
+            <span className="truncate">
               24-hour service window active ({serviceWindow?.hoursRemaining}h remaining)
             </span>
           ) : (
@@ -233,7 +261,7 @@ export function InboxChatThread({
           <button
             type="button"
             onClick={() => setTemplatePickerOpen(true)}
-            className="font-bold underline text-amber-800 hover:text-amber-900"
+            className="ds-pressable ds-focusable flex-shrink-0 rounded-full px-2 py-0.5 font-bold underline underline-offset-2 hover:bg-ds-warning-border"
           >
             Choose Template
           </button>
@@ -241,24 +269,21 @@ export function InboxChatThread({
       </div>
 
       {/* Message Stream */}
-      <div
-        ref={scrollRef}
-        className="flex-1 overflow-y-auto p-4 space-y-3"
-      >
+      <div ref={scrollRef} className="flex-1 space-y-3 overflow-y-auto p-4">
         {loading && messages.length === 0 ? (
           <div className="flex h-full items-center justify-center">
-            <div className="space-y-2 text-center text-xs text-slate-400">
-              <div className="inline-block h-6 w-6 animate-spin rounded-full border-2 border-slate-300 border-t-[#1268e8]" />
+            <div className="space-y-2 text-center text-xs text-ds-text-muted">
+              <div className="inline-block h-6 w-6 animate-spin rounded-full border-2 border-ds-border border-t-ds-primary" />
               <p>Loading messages...</p>
             </div>
           </div>
         ) : messages.length === 0 ? (
-          <div className="flex h-full flex-col items-center justify-center text-center p-6">
-            <div className="rounded-full bg-slate-100 p-3 text-slate-400">
+          <div className="flex h-full flex-col items-center justify-center p-6 text-center">
+            <div className="rounded-full bg-ds-surface p-3 text-ds-text-muted ring-1 ring-ds-border">
               <Check className="h-6 w-6" />
             </div>
-            <p className="mt-2 text-xs font-semibold text-slate-800">No message history yet</p>
-            <p className="text-[11px] text-slate-500">Inbound and outbound messages will appear here.</p>
+            <p className="mt-2 text-xs font-semibold text-ds-text-primary">No message history yet</p>
+            <p className="text-[11px] text-ds-text-muted">Inbound and outbound messages will appear here.</p>
           </div>
         ) : (
           messages.map((msg, index) => {
@@ -267,31 +292,31 @@ export function InboxChatThread({
             const showDate =
               !prevMsg ||
               formatDateSeparator(msg.timestamp) !== formatDateSeparator(prevMsg.timestamp);
+            // Consecutive messages from the same side are one block: only the
+            // first of a run keeps its tail corner, which is what turns a
+            // column of identical lozenges into a conversation.
+            const startsRun = !prevMsg || (prevMsg.direction === "outbound") !== isOutbound || showDate;
+            const isTail = index >= messages.length - ANIMATED_TAIL;
 
             return (
               <div key={msg.id} className="space-y-2">
-                {/* Date separator pill */}
                 {showDate && (
-                  <div className="flex justify-center my-2">
-                    <span className="rounded-full bg-white/90 px-3 py-0.5 text-[10px] font-semibold text-slate-600 shadow-2xs border border-slate-200/60">
+                  <div className="my-2 flex justify-center">
+                    <span className="ds-glass-strong rounded-full px-3 py-0.5 text-[10px] font-semibold text-ds-text-secondary ring-1 ring-ds-glass-hairline">
                       {formatDateSeparator(msg.timestamp)}
                     </span>
                   </div>
                 )}
 
-                {/* Message Bubble Container */}
-                <div
-                  className={cn(
-                    "flex w-full",
-                    isOutbound ? "justify-end" : "justify-start",
-                  )}
-                >
+                <div className={cn("flex w-full", isOutbound ? "justify-end" : "justify-start")}>
                   <div
                     className={cn(
-                      "relative max-w-[85%] sm:max-w-[70%] rounded-2xl px-3.5 py-2 text-xs shadow-2xs space-y-1.5",
+                      "relative max-w-[85%] space-y-1.5 rounded-2xl px-3.5 py-2 text-xs shadow-ds-sm sm:max-w-[70%]",
+                      isTail && "ds-bubble-in",
                       isOutbound
-                        ? "bg-[#d9fdd3] text-slate-900 rounded-tr-xs"
-                        : "bg-white text-slate-900 border border-slate-200/80 rounded-tl-xs",
+                        ? "bg-ds-chat-out text-ds-chat-out-ink"
+                        : "bg-ds-chat-in text-ds-text-primary ring-1 ring-ds-border",
+                      startsRun && (isOutbound ? "rounded-tr-xs" : "rounded-tl-xs"),
                     )}
                   >
                     {msg.senderType === "bot" && (
@@ -303,7 +328,7 @@ export function InboxChatThread({
 
                     {/* Media Previews */}
                     {msg.mediaId && msg.messageType === "image" && (
-                      <div className="overflow-hidden rounded-lg border border-black/5 bg-black/5">
+                      <div className="overflow-hidden rounded-lg bg-black/5 ring-1 ring-black/5">
                         <img
                           src={`/api/admin/whatsapp-inbox/media/${msg.mediaId}`}
                           alt="Customer attachment"
@@ -318,13 +343,13 @@ export function InboxChatThread({
                         href={`/api/admin/whatsapp-inbox/media/${msg.mediaId}`}
                         target="_blank"
                         rel="noreferrer"
-                        className="flex items-center gap-2 rounded-lg bg-black/5 p-2 text-xs font-medium text-slate-800 hover:bg-black/10 transition"
+                        className="ds-pressable ds-focusable flex items-center gap-2 rounded-lg bg-black/5 p-2 text-xs font-medium hover:bg-black/10"
                       >
-                        <FileText className="h-5 w-5 text-blue-600 flex-shrink-0" />
-                        <span className="truncate flex-1">
+                        <FileText className="h-5 w-5 flex-shrink-0 text-ds-primary" />
+                        <span className="flex-1 truncate">
                           {msg.rawMetadata?.filename ? String(msg.rawMetadata.filename) : "Attached Document"}
                         </span>
-                        <Download className="h-4 w-4 text-slate-500 flex-shrink-0" />
+                        <Download className="h-4 w-4 flex-shrink-0 opacity-60" />
                       </a>
                     )}
 
@@ -343,7 +368,7 @@ export function InboxChatThread({
                       const ad = readAdSource(msg.rawMetadata?.ad_referral);
                       if (!ad) return null;
                       return (
-                        <div className="rounded-lg border border-ds-accent-border bg-ds-accent-soft p-2 text-[11px] space-y-0.5">
+                        <div className="space-y-0.5 rounded-lg bg-ds-accent-soft p-2 text-[11px] ring-1 ring-ds-accent-border">
                           <div className="flex items-center gap-1.5 font-bold text-ds-accent">
                             <Megaphone className="h-3.5 w-3.5 flex-shrink-0 text-ds-accent" />
                             <span>Ad se aaya: {ad.adName}</span>
@@ -359,7 +384,7 @@ export function InboxChatThread({
                                 href={ad.sourceUrl}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="inline-flex items-center gap-0.5 text-ds-accent hover:underline"
+                                className="ds-focusable inline-flex items-center gap-0.5 rounded text-ds-accent hover:underline"
                               >
                                 Ad dekhein <ExternalLink className="h-3 w-3" />
                               </a>
@@ -371,18 +396,18 @@ export function InboxChatThread({
 
                     {/* WhatsApp Flow / Interactive reply card */}
                     {Boolean(msg.rawMetadata?.flow_name) && (
-                      <div className="rounded-lg bg-blue-50/90 border border-blue-200/80 p-2 space-y-1 text-[11px]">
-                        <div className="flex items-center gap-1.5 font-bold text-blue-900">
-                          <CheckCheck className="h-3.5 w-3.5 text-blue-600" />
+                      <div className={cn("space-y-1 rounded-lg p-2 text-[11px]", STATUS_TONE_CLASS.info)}>
+                        <div className="flex items-center gap-1.5 font-bold">
+                          <CheckCheck className="h-3.5 w-3.5" />
                           <span>{String(msg.rawMetadata?.flow_name)}</span>
                         </div>
                         {Boolean(msg.rawMetadata?.flow_data && typeof msg.rawMetadata.flow_data === "object") && (
-                          <div className="mt-1 space-y-0.5 border-t border-blue-100 pt-1 text-slate-700 font-mono text-[10px]">
+                          <div className="mt-1 space-y-0.5 border-t border-current/20 pt-1 font-mono text-[10px] text-ds-text-secondary">
                             {Object.entries((msg.rawMetadata?.flow_data ?? {}) as Record<string, unknown>).map(
                               ([key, val]) => (
                                 <div key={key} className="flex justify-between gap-2">
-                                  <span className="text-slate-500 capitalize">{key}:</span>
-                                  <span className="font-semibold text-slate-900 truncate">{String(val)}</span>
+                                  <span className="capitalize text-ds-text-muted">{key}:</span>
+                                  <span className="truncate font-semibold text-ds-text-primary">{String(val)}</span>
                                 </div>
                               ),
                             )}
@@ -401,8 +426,8 @@ export function InboxChatThread({
                     {/* Message Meta (Time & Status Tick) */}
                     <div
                       className={cn(
-                        "flex items-center justify-end gap-1 text-[10px] select-none",
-                        isOutbound ? "text-slate-500" : "text-slate-400",
+                        "flex select-none items-center justify-end gap-1 text-[10px] tabular-nums",
+                        isOutbound ? "opacity-60" : "text-ds-text-muted",
                       )}
                     >
                       <span>{formatMessageTime(msg.timestamp)}</span>
@@ -416,15 +441,22 @@ export function InboxChatThread({
         )}
       </div>
 
-      {/* Message Composer */}
-      <div className="border-t border-slate-200 bg-white p-3 space-y-2">
+      {/*
+        Composer, also floating.
+
+        Same reasoning as the top bar: the last bubble scrolls under it. The
+        safe-area padding is here and not only on the workspace's tab bar
+        because the tab bar HIDES while a conversation is open — without this
+        the send button sits under a phone's home indicator.
+      */}
+      <div className="ds-glass-strong flex-shrink-0 space-y-2 border-t border-ds-glass-hairline p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         {errorBanner && (
-          <div className="rounded-lg bg-red-50 border border-red-200 px-3 py-1.5 text-xs text-red-700 flex items-center justify-between">
+          <div className={cn("flex items-center justify-between gap-3 rounded-lg px-3 py-1.5 text-xs", STATUS_TONE_CLASS.danger)}>
             <span>{errorBanner}</span>
             <button
               type="button"
               onClick={() => setErrorBanner(null)}
-              className="font-bold hover:underline"
+              className="ds-pressable ds-focusable flex-shrink-0 rounded font-bold hover:underline"
             >
               Dismiss
             </button>
@@ -432,17 +464,16 @@ export function InboxChatThread({
         )}
 
         <div className="flex items-center gap-2">
-          {/* Open Template Picker */}
           <button
             type="button"
             onClick={() => setTemplatePickerOpen(true)}
-            className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-blue-600 transition"
+            className="ds-pressable ds-focusable inline-flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full text-ds-text-muted hover:bg-ds-surface-sunken hover:text-ds-primary"
             title="Choose Approved WhatsApp Template"
+            aria-label="Choose Approved WhatsApp Template"
           >
             <Sparkles className="h-5 w-5" />
           </button>
 
-          {/* Text Input */}
           <input
             type="text"
             value={textBody}
@@ -452,18 +483,29 @@ export function InboxChatThread({
             placeholder={
               isWindowOpen
                 ? "Type a reply (Enter to send)..."
-                : "24-hour service window closed. Click the sparkle button to send an approved template."
+                // Short, because the banner right above says the whole thing
+                // and a 70-character placeholder is clipped at 390px.
+                : "Send an approved template instead"
             }
-            className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-[#1268e8] focus:outline-none disabled:bg-slate-100 disabled:cursor-not-allowed"
+            className="ds-focusable h-10 min-w-0 flex-1 rounded-full border border-ds-border bg-ds-surface px-4 text-xs text-ds-text-primary transition-colors duration-ds-fast ease-ds placeholder:text-ds-text-muted focus:border-ds-primary focus:outline-none disabled:cursor-not-allowed disabled:bg-ds-disabled-surface disabled:text-ds-disabled-text disabled:placeholder:text-ds-disabled-text"
           />
 
-          {/* Send Button */}
+          {/*
+            Send is green, not blue.
+
+            The panel's rule is that blue is the interactive colour, and this
+            does not break it — on a WhatsApp thread green IS the send
+            affordance, learned from the app itself, and the button sits
+            beside bubbles that are already that green. A blue circle here
+            reads as a different product's control.
+          */}
           <button
             type="button"
             onClick={() => void handleSend()}
             disabled={!textBody.trim() || !isWindowOpen || sending}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-[#1268e8] text-white shadow-xs hover:bg-[#0b4fb8] transition disabled:opacity-40 disabled:cursor-not-allowed"
+            className="ds-pressable ds-focusable inline-flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-ds-success text-white shadow-ds-sm hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
             title="Send WhatsApp Reply"
+            aria-label="Send WhatsApp Reply"
           >
             <Send className={cn("h-4 w-4", sending && "animate-pulse")} />
           </button>
