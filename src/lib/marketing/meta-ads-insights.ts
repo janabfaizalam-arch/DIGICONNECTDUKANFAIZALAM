@@ -80,13 +80,16 @@ async function graphGet<T>(path: string, params: Record<string, string>, config:
     const body = (await response.json().catch(() => ({}))) as T & GraphError;
     if (!response.ok || body.error) {
       const code = body.error?.code;
-      const message =
+      const hint =
         code === 190
           ? "Token galat hai ya expire ho gaya. Naya token banao."
-          : code === 200 || code === 10 || code === 100
-            ? "Is token ko ye ad account dekhne ki permission nahi hai (account business mein juda hai? token mein ads_read hai?)."
-            : body.error?.message || `Meta ne ${response.status} lautaya.`;
-      return { ok: false as const, error: message };
+          : code === 200 || code === 10
+            ? "Is token ko ye ad account dekhne ki permission nahi hai (system user ko account diya hai? token mein ads_read hai?)."
+            : null;
+      // Meta's own words go along with the hint: a guess alone hid the real
+      // cause once already.
+      const meta = body.error?.message ? `Meta: ${body.error.message}${code ? ` (code ${code})` : ""}` : `Meta ne ${response.status} lautaya.`;
+      return { ok: false as const, error: hint ? `${hint} ${meta}` : meta };
     }
     return { ok: true as const, data: body as T };
   } catch (error) {
@@ -125,8 +128,11 @@ export async function readAdAccount(
   config: { accessToken: string; version: string },
 ): Promise<AdAccountReport> {
   const act = `act_${id}`;
-  const [account, campaigns, insights] = await Promise.all([
-    graphGet<AccountReply>(act, { fields: "name,account_status,funding_source_details" }, config),
+  const [account, funding, campaigns, insights] = await Promise.all([
+    graphGet<AccountReply>(act, { fields: "name,account_status" }, config),
+    // Asked apart: the money-left text can need more than ads_read, and its
+    // absence must not hide the account's numbers.
+    graphGet<AccountReply>(act, { fields: "funding_source_details" }, config),
     graphGet<CampaignReply>(
       `${act}/campaigns`,
       {
@@ -178,7 +184,7 @@ export async function readAdAccount(
     }
   }
 
-  const fundingText = account.data.funding_source_details?.display_string ?? null;
+  const fundingText = funding.ok ? (funding.data.funding_source_details?.display_string ?? null) : null;
   return {
     ok: true,
     id,
