@@ -327,3 +327,58 @@ export function generateTemporaryPassword(): string {
 
   return characters.join("");
 }
+
+/** A partner row, as far as spotting a duplicate applicant goes. */
+export type PartnerIdentityRow = {
+  mobile?: unknown;
+  email?: unknown;
+  partner_code?: unknown;
+};
+
+export type IdentityConflict = {
+  /** The form field to show it against — the one that actually matched. */
+  field: "mobile" | "email";
+  error: string;
+};
+
+/**
+ * Whether an applicant is already a partner, and on which detail.
+ *
+ * The screen used to blame the mobile field whatever matched, so somebody
+ * applying with a *new* number and an email already on a partner account was
+ * told their number was taken — and it was not. The number was free; the email
+ * was the duplicate, and nothing said so. An applicant could not work that out,
+ * and it cost a support round trip to discover.
+ *
+ * The mobile is checked first because it is the login: a match there means
+ * "this is your account, sign in". An email match is a different sentence,
+ * since the account they already have answers to a different number.
+ */
+export function describeIdentityConflict(
+  rows: PartnerIdentityRow[],
+  input: { mobile: string; email?: string | null },
+): IdentityConflict | null {
+  const mobile = String(input.mobile ?? "").trim();
+  const email = String(input.email ?? "").trim().toLowerCase();
+
+  const mobileMatch = mobile ? rows.find((row) => String(row.mobile ?? "").trim() === mobile) : undefined;
+  const emailMatch = email
+    ? rows.find((row) => String(row.email ?? "").trim().toLowerCase() === email)
+    : undefined;
+
+  const hit = mobileMatch ?? emailMatch;
+  if (!hit) return null;
+
+  const code = String(hit.partner_code ?? "").trim();
+  const named = code ? ` (${code})` : "";
+
+  return mobileMatch
+    ? {
+        field: "mobile",
+        error: `This mobile number already belongs to a DC Partner account${named}. Please sign in instead.`,
+      }
+    : {
+        field: "email",
+        error: `This email already belongs to a DC Partner account${named}. Sign in with that account's mobile number, or apply with a different email.`,
+      };
+}
