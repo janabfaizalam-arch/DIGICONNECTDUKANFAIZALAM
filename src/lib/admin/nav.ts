@@ -572,6 +572,12 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
         emphasis: true,
       },
       {
+        href: "/admin/ads",
+        label: "Ads",
+        description: "Meta ads ka kharch, WhatsApp chats aur signups, live",
+        icon: Megaphone,
+      },
+      {
         href: "/admin/reports",
         label: "Reports",
         description: "Revenue, volumes and conversion over a date range",

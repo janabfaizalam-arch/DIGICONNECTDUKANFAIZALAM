@@ -88,6 +88,7 @@ const ALIASES: Record<string, readonly string[]> = {
   "/admin/settings": ["business details", "contact", "address", "config"],
   "/admin/settings/core-config": ["template", "switch", "flag", "low level"],
   "/admin/analytics": ["traffic", "visitors", "google analytics", "ga"],
+  "/admin/ads": ["meta", "facebook", "instagram", "campaign", "kharch", "spend", "whatsapp ads"],
   "/admin/automation": ["rule", "trigger", "auto", "workflow"],
   "/admin/branches": ["office", "shakha", "location"],
 };
