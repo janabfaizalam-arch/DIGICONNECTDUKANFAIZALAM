@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import {
+  describeIdentityConflict,
   generateTrackingCode,
   toApplicationRow,
   validatePartnerApplication,
@@ -67,21 +68,28 @@ export async function POST(request: Request) {
     ? `mobile.eq.${input.mobile},email.eq.${input.email}`
     : `mobile.eq.${input.mobile}`;
 
-  const { data: existingPartner } = await supabase
-    .from("agency_partners")
-    .select("id")
-    .or(identityFilter)
-    .maybeSingle();
+  /*
+    Which of the two matched decides what the applicant is told.
 
-  if (existingPartner) {
-    return NextResponse.json(
-      {
-        ok: false,
-        field: "mobile",
-        error: "You are already a DC Partner. Please sign in instead.",
-      },
-      { status: 409 },
-    );
+    This used to blame the mobile field whatever matched, so somebody applying
+    with a new number and an email already on a partner account was told their
+    number was taken — and it was not. The number was free; the email was the
+    duplicate, and nothing on the screen said so. It cost a support round trip
+    to find out, and the applicant could not have worked it out at all.
+
+    `maybeSingle()` was also wrong here: a mobile on one partner and an email
+    on another are two rows, and it errors rather than picking one.
+  */
+  const { data: identityMatches } = await supabase
+    .from("agency_partners")
+    .select("id, mobile, email, partner_code")
+    .or(identityFilter)
+    .limit(5);
+
+  const conflict = describeIdentityConflict(identityMatches ?? [], input);
+
+  if (conflict) {
+    return NextResponse.json({ ok: false, ...conflict }, { status: 409 });
   }
 
   const { data, error } = await supabase
