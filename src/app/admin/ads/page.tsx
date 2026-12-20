@@ -183,6 +183,9 @@ export default async function AdminAdsPage({ searchParams }: { searchParams: Pro
 
   const readable = (accounts ?? []).filter((account) => account.ok);
   const totals = sumTotals(readable.map((account) => account.totals));
+  // With no account read, a ₹0 spend would be a wrong number, not a zero.
+  const haveAds = readable.length > 0;
+  const spend = haveAds ? totals.spend : null;
   const generatedAt = new Date().toISOString();
 
   return (
@@ -220,11 +223,11 @@ export default async function AdminAdsPage({ searchParams }: { searchParams: Pro
       ) : null}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Ads ka kharch" value={rupees(totals.spend, 2)} hint={`${count(totals.reach)} logon ko dikha`} />
+        <Stat label="Ads ka kharch" value={rupees(spend, 2)} hint={haveAds ? `${count(totals.reach)} logon ko dikha` : "Meta se data nahi aaya"} />
         <Stat
           label="WhatsApp chats (ads se)"
-          value={count(totals.chats)}
-          hint={`Ek chat: ${rupees(costPer(totals.spend, totals.chats), 2)}`}
+          value={haveAds ? count(totals.chats) : "—"}
+          hint={`Ek chat: ${rupees(haveAds ? costPer(totals.spend, totals.chats) : null, 2)}`}
         />
         <Stat
           label="Nayi WhatsApp chats (sab)"
@@ -236,7 +239,7 @@ export default async function AdminAdsPage({ searchParams }: { searchParams: Pro
           value={ours ? count(ours.signups) : "—"}
           hint={
             ours
-              ? `${count(ours.botSignups)} bot link se · ek signup: ${rupees(costPer(totals.spend, ours.signups))}`
+              ? `${count(ours.botSignups)} bot link se · ek signup: ${rupees(spend === null ? null : costPer(spend, ours.signups))}`
               : undefined
           }
         />
