@@ -100,6 +100,12 @@ describe("the form", () => {
     expect(decideKamalReply(input({ text: "pan card banwana hai" }))).toEqual({ action: "none", reason: "not_in_form" });
   });
 
+  it("starts for a chat from the Kamal ad, whatever its first message", () => {
+    const d = sent(decideKamalReply(input({ text: "Hi", adText: "CM KAMAL योजना: फ़्री फ़ॉर्म आवेदन" })));
+    expect(d.nextState.step).toBe("eligible");
+    expect(decideKamalReply(input({ text: "Hi", adText: "35+ Digital & Government Services" })).action).toBe("none");
+  });
+
   it("stays quiet while staff are in the chat", () => {
     expect(decideKamalReply(input({ text: "kamal" })).action).toBe("send");
     expect(decideKamalReply(input({ text: "kamal", staffRepliedRecently: true })).action).toBe("none");

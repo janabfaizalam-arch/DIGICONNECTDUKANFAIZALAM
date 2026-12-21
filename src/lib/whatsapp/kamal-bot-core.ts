@@ -157,6 +157,8 @@ export type KamalInput = {
   pin?: PinLookup | null;
   /** Live status of the pending fee link, when the person says they paid. */
   payment?: "paid" | "unpaid" | "unknown" | null;
+  /** Headline and text of the Click-to-WhatsApp ad that opened the chat. */
+  adText?: string | null;
 };
 
 export type KamalDecision =
@@ -805,7 +807,8 @@ export function decideKamalReply(input: KamalInput): KamalDecision {
 
   const state = input.state;
   const t = input.text;
-  const trigger = isKamalTrigger(t, input.replyId);
+  // The Kamal ad itself counts, whatever the first message says ("Hi").
+  const trigger = isKamalTrigger(t, input.replyId) || (!isKamalActive(state) && RE_TRIGGER.test(String(input.adText ?? "")));
 
   // A fresh "kamal" always starts (again), unless the form is mid-way and
   // the person simply mentions the scheme name in an answer.

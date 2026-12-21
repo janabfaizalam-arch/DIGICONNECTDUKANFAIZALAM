@@ -71,6 +71,7 @@ export async function runKamalBot(input: {
     now: new Date(),
     pin: pin ? await lookupPincode(pin) : null,
     payment: pendingPayment ? await paymentLinkStatus(pendingPayment.linkId) : null,
+    adText: message.referral ? `${message.referral.headline ?? ""} ${message.referral.body ?? ""}` : null,
   });
 
   if (decision.action === "none") {
