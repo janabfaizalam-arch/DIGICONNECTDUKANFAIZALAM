@@ -280,6 +280,21 @@ export function parsePincode(text: string | null): string | null {
   return /^[1-9]\d{5}$/.test(digits) ? digits : null;
 }
 
+/** Words people send that are not names ("ok", "test", "kkkk"). */
+const NOT_A_NAME = /^(ok|okay|oky|but|test|testing|hello|hii+|hey|thik|theek|done|yes|no|haan|nahi|abc|xyz|asdf|name|naam|mahila|madam|sir)$/i;
+
+/** A person's name for the form: a real-looking name, not "Okay But" or "Kkkk". */
+export function parsePersonName(text: string | null): string | null {
+  const name = parseCustomerName(text);
+  if (!name) return null;
+  const words = name.split(" ");
+  if (words.some((w) => NOT_A_NAME.test(w.replace(/[.'-]/g, "")))) return null;
+  // The same letter over and over ("Kkkk", "aaaa") is not a name.
+  if (words.some((w) => /^(\p{L})\1{2,}$/iu.test(w))) return null;
+  if ((name.match(/\p{L}/gu)?.length ?? 0) < 3) return null;
+  return name;
+}
+
 /** Free text such as a place or address: trimmed, one line, within limits. */
 function parsePlace(text: string | null, min: number, max: number): string | null {
   const t = String(text ?? "").replace(/\s+/g, " ").trim();
@@ -468,10 +483,20 @@ export function summaryText(data: KamalData): string {
   ].join("\n");
 }
 
+/** Stands in the final message for the Track ID, known only once the form is saved. */
+export const TRACK_ID_SLOT = "{{TRACK_ID}}";
+
+/** Put the Track ID into the final message (or drop the slot if there is none). */
+export function fillTrackId(message: KamalMessage, trackId: string | null): KamalMessage {
+  if (message.kind !== "text" || !message.body.includes(TRACK_ID_SLOT)) return message;
+  const body = trackId ? message.body.replace(TRACK_ID_SLOT, trackId) : message.body.replace(` Track ID: *${TRACK_ID_SLOT}*`, "");
+  return { kind: "text", body };
+}
+
 function doneMessage(data: KamalData): KamalMessage {
   const callers = KAMAL_CALLERS.map((c) => `${c.name} ${c.phone}`).join("\n");
   return text(
-    `✅ जानकारी मिल गई:\n${summaryText(data)}\n\n` +
+    `✅ जानकारी मिल गई। Track ID: *${TRACK_ID_SLOT}*\n${summaryText(data)}\n\n` +
       `OTP के लिए इनमें से किसी नंबर से कॉल आएगी:\n${callers}\n\n` +
       "⚠️ इनके अलावा किसी को OTP या बैंक PIN न दें। कुछ गलत है तो *team* लिखें।",
   );
@@ -697,7 +722,7 @@ function stepAnswer(input: KamalInput, state: KamalState): KamalDecision {
   const data = state.data;
   switch (state.step) {
     case "name": {
-      const name = parseCustomerName(t);
+      const name = parsePersonName(t);
       return name ? send(input, [askMobile(input.waNumber)], "mobile", { ...data, name }) : retry(input, state);
     }
     case "mobile": {
@@ -744,7 +769,7 @@ function stepAnswer(input: KamalInput, state: KamalState): KamalDecision {
       return chosen.id === "married" ? send(input, [askHusband()], "husband", updated) : send(input, [askCategory()], "category", updated);
     }
     case "husband": {
-      const husband = parseCustomerName(t);
+      const husband = parsePersonName(t);
       return husband ? send(input, [askCategory()], "category", { ...data, husband }) : retry(input, state);
     }
     case "category": {
@@ -840,36 +865,129 @@ export function readKamalState(metadata: unknown): KamalState | null {
   };
 }
 
+/* ── The team's Google Sheet ───────────────────────────────────────────── */
+
+/** Bump when the columns or the look of the "WhatsApp Bot" tab change. */
+export const KAMAL_SHEET_DESIGN = "3";
+
+/** Dropdown for the team to track each form; the bot writes "New". */
+export const KAMAL_SHEET_STATUSES = ["New", "Call kiya", "OTP mila", "Form bhara", "Reject"] as const;
+
 /**
- * The team's Google Sheet columns (full Aadhaar: the team fills the form).
- * Same 17 columns as before: "Vidhan Sabha" became husband's name and
- * "Address" became village / mohalla.
+ * Columns, in the order the team works: who and what first, money checks
+ * after, system ids last. Full Aadhaar: the team fills the form from it.
  */
 export const KAMAL_SHEET_HEADERS = [
-  "Date (IST)", "Name", "Mobile", "WhatsApp", "Aadhaar", "EPIC", "EPIC verify (₹5)", "PIN code", "District",
-  "Tehsil", "Pati ka naam", "Gaon / Mohalla", "Marital status", "Category", "DBT check (₹20)", "Status", "Lead ID",
-];
+  "Date", "Track ID", "Status", "Naam", "Pati ka naam", "Mobile", "Aadhaar", "EPIC", "District", "Tehsil",
+  "Gaon / Mohalla", "PIN", "Vaivahik", "Varg", "EPIC check ₹5", "DBT check ₹20", "Team note", "WhatsApp",
+] as const;
+
+/** Earlier header names, read as today's column (null: no longer kept). */
+const OLD_HEADERS: Record<string, (typeof KAMAL_SHEET_HEADERS)[number] | null> = {
+  "Date (IST)": "Date",
+  Name: "Naam",
+  "EPIC verify (₹5)": "EPIC check ₹5",
+  "PIN code": "PIN",
+  "Tehsil / Block": "Tehsil",
+  "Vidhan Sabha": null,
+  Address: "Gaon / Mohalla",
+  "Marital status": "Vaivahik",
+  Category: "Varg",
+  "DBT check (₹20)": "DBT check ₹20",
+  "Lead ID": "Track ID",
+};
+
+/**
+ * A short id the team and the applicant can read out on a call, e.g.
+ * KMY-1A2B3C (the first 6 characters of the database id, so it also finds
+ * the row there).
+ */
+export function kamalTrackId(leadId: string): string {
+  const v = leadId.trim();
+  if (/^KMY-[0-9A-Z]{6}$/.test(v)) return v;
+  const uuid = v.match(/^([0-9a-f]{6})[0-9a-f]{2}-/i);
+  if (uuid) return `KMY-${uuid[1].toUpperCase()}`;
+  // Fallback ids (wa-<conv>-<ms>): the time part, in base 36.
+  const ms = v.match(/(\d{10,})$/);
+  if (ms) return `KMY-${Number(ms[1]).toString(36).toUpperCase().slice(-6).padStart(6, "0")}`;
+  return `KMY-${v.replace(/[^0-9a-z]/gi, "").toUpperCase().slice(0, 6).padEnd(6, "0")}`;
+}
+
+const feeCell = (f?: KamalFeeState) => (f?.status === "paid" ? "Paid" : f?.status === "unpaid" ? "Link bheja, unpaid" : "Nahi");
+
+/** "21-12-2026 13:12" in India time. */
+function istStamp(now: Date): string {
+  const t = new Date(now.getTime() + 330 * 60 * 1000).toISOString();
+  return `${t.slice(8, 10)}-${t.slice(5, 7)}-${t.slice(0, 4)} ${t.slice(11, 16)}`;
+}
 
 export function kamalSheetRow(data: KamalData, waNumber: string, leadId: string, now: Date): string[] {
-  const ist = new Date(now.getTime() + 330 * 60 * 1000).toISOString().replace("T", " ").slice(0, 16);
-  const fee = (f?: KamalFeeState) => (f?.status === "paid" ? "Paid" : f?.status === "unpaid" ? "Unpaid (link sent)" : "No");
-  return [
-    ist,
-    data.name ?? "",
-    data.mobile ?? "",
-    waNumber,
-    data.aadhaar ?? "",
-    data.epic ?? "",
-    fee(data.epicVerify),
-    data.pincode ?? "",
-    data.district ?? "",
-    data.block ?? "",
-    data.husband ?? "",
-    data.address ?? "",
-    MARITAL_OPTIONS.find((o) => o.id === data.marital)?.label ?? "",
-    CATEGORY_OPTIONS.find((o) => o.id === data.category)?.label ?? "",
-    fee(data.dbtCheck),
-    "New (WhatsApp bot)",
-    leadId,
-  ];
+  const byHeader: Record<(typeof KAMAL_SHEET_HEADERS)[number], string> = {
+    Date: istStamp(now),
+    Status: "New",
+    Naam: data.name ?? "",
+    "Pati ka naam": data.husband ?? "",
+    Mobile: data.mobile ?? "",
+    Aadhaar: data.aadhaar ?? "",
+    EPIC: data.epic ?? "",
+    District: data.district ?? "",
+    Tehsil: data.block ?? "",
+    "Gaon / Mohalla": data.address ?? "",
+    PIN: data.pincode ?? "",
+    Vaivahik: MARITAL_OPTIONS.find((o) => o.id === data.marital)?.label ?? "",
+    Varg: CATEGORY_OPTIONS.find((o) => o.id === data.category)?.label ?? "",
+    "EPIC check ₹5": feeCell(data.epicVerify),
+    "DBT check ₹20": feeCell(data.dbtCheck),
+    "Team note": "",
+    WhatsApp: waNumber.replace(/^91(?=\d{10}$)/, ""),
+    "Track ID": kamalTrackId(leadId),
+  };
+  return KAMAL_SHEET_HEADERS.map((h) => byHeader[h]);
+}
+
+/** One cell written by an earlier version, in today's wording. */
+function tidyOldCell(header: string, value: string): string {
+  const v = value.trim();
+  if (header === "Date") {
+    const m = v.match(/^(\d{4})-(\d{2})-(\d{2})\s+(\d{2}:\d{2})/);
+    return m ? `${m[3]}-${m[2]}-${m[1]} ${m[4]}` : v;
+  }
+  if (header === "Status" && /^new\b/i.test(v)) return "New";
+  if (header === "EPIC check ₹5" || header === "DBT check ₹20") {
+    if (/^unpaid/i.test(v)) return "Link bheja, unpaid";
+    if (/^no$/i.test(v)) return "Nahi";
+  }
+  if (header === "WhatsApp") return v.replace(/^91(?=\d{10}$)/, "");
+  if (header === "Track ID" && v) return kamalTrackId(v);
+  return v;
+}
+
+/**
+ * Rows written under an older header, rearranged into today's columns.
+ * Cells the team typed under a column we still keep come along; a column we
+ * dropped (Vidhan Sabha) is left out; unknown columns go into "Team note".
+ */
+export function remapKamalRows(oldHeader: string[], rows: string[][]): string[][] {
+  const target = KAMAL_SHEET_HEADERS as readonly string[];
+  return rows
+    .filter((row) => row.some((cell) => String(cell ?? "").trim()))
+    .map((row) => {
+      const out = target.map(() => "");
+      const extra: string[] = [];
+      oldHeader.forEach((name, i) => {
+        const value = String(row[i] ?? "");
+        if (!value.trim()) return;
+        const key = name.trim();
+        const mapped = key in OLD_HEADERS ? OLD_HEADERS[key] : target.includes(key) ? key : undefined;
+        if (mapped === null) return;
+        if (mapped === undefined) {
+          extra.push(`${key}: ${value.trim()}`);
+          return;
+        }
+        out[target.indexOf(mapped)] = tidyOldCell(mapped, value);
+      });
+      const note = target.indexOf("Team note");
+      if (extra.length) out[note] = [out[note], ...extra].filter(Boolean).join(" · ");
+      return out;
+    });
 }

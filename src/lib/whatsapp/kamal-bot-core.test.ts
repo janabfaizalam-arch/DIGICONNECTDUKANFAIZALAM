@@ -3,6 +3,10 @@ import { describe, expect, it } from "vitest";
 import {
   KAMAL_IDS,
   KAMAL_SHEET_HEADERS,
+  fillTrackId,
+  kamalTrackId,
+  parsePersonName,
+  remapKamalRows,
   decideKamalReply,
   isKamalTrigger,
   kamalSheetRow,
@@ -60,6 +64,14 @@ function walk(answers: Array<Partial<KamalInput>>, from: KamalState | null = nul
 const UP_PIN = { ok: true as const, state: "Uttar Pradesh", district: "Lucknow", blocks: ["Chinhat", "Sarojini Nagar"], postOffices: ["Chinhat"] };
 
 describe("reading answers", () => {
+  it("turns away words that are not names", () => {
+    expect(parsePersonName("Okay But")).toBeNull();
+    expect(parsePersonName("Kkkk")).toBeNull();
+    expect(parsePersonName("test")).toBeNull();
+    expect(parsePersonName("Aayesha Bano")).toBe("Aayesha Bano");
+    expect(parsePersonName("सुनीता देवी")).toBe("सुनीता देवी");
+  });
+
   it("accepts a checksum-valid Aadhaar number, with spaces", () => {
     expect(parseAadhaar("2345 6789 0124")).toBe(AADHAAR);
     expect(parseAadhaar("234567890125")).toBeNull();
@@ -258,16 +270,61 @@ describe("stored state and the sheet", () => {
     expect(readKamalState({ kamal_yojana: { step: "eligible", data: {} } })?.step).toBe("name");
   });
 
-  it("writes a sheet row in header order", () => {
-    const row = kamalSheetRow({ name: "Sunita Devi", aadhaar: AADHAAR, marital: "married", husband: "Ramesh", address: "Chinhat", category: "sc" }, "919876543210", "lead-1", NOW);
+  it("writes a sheet row in header order, with a short Track ID", () => {
+    const leadId = "1a2b3c4d-0000-4000-8000-000000000000";
+    const row = kamalSheetRow({ name: "Sunita Devi", aadhaar: AADHAAR, marital: "married", husband: "Ramesh", address: "Chinhat", category: "sc" }, "919876543210", leadId, NOW);
+    const cell = (h: (typeof KAMAL_SHEET_HEADERS)[number]) => row[KAMAL_SHEET_HEADERS.indexOf(h)];
     expect(row).toHaveLength(KAMAL_SHEET_HEADERS.length);
-    expect(row[10]).toBe("Ramesh");
-    expect(row[11]).toBe("Chinhat");
-    expect(row[0]).toBe("2026-12-21 11:30");
-    expect(row[4]).toBe(AADHAAR);
-    expect(row[12]).toBe("Married");
-    expect(row[13]).toBe("SC");
-    expect(row.at(-1)).toBe("lead-1");
+    expect(cell("Date")).toBe("21-12-2026 11:30");
+    expect(cell("Track ID")).toBe("KMY-1A2B3C");
+    expect(cell("Status")).toBe("New");
+    expect(cell("Aadhaar")).toBe(AADHAAR);
+    expect(cell("Pati ka naam")).toBe("Ramesh");
+    expect(cell("Gaon / Mohalla")).toBe("Chinhat");
+    expect(cell("Vaivahik")).toBe("Married");
+    expect(cell("Varg")).toBe("SC");
+    expect(cell("EPIC check ₹5")).toBe("Nahi");
+    expect(cell("WhatsApp")).toBe("9876543210");
+  });
+
+  it("makes a readable Track ID from any lead id", () => {
+    expect(kamalTrackId("c11d24bd-787a-4387-a7e3-70a3aad52860")).toBe("KMY-C11D24");
+    expect(kamalTrackId("KMY-C11D24")).toBe("KMY-C11D24");
+    expect(kamalTrackId("wa-abcd1234-1797835000000")).toMatch(/^KMY-[0-9A-Z]{6}$/);
+  });
+
+  it("puts the Track ID into the final message", () => {
+    const { last } = walk([
+      { text: "kamal" }, { text: "Sunita Devi" }, { text: "9876543210" }, { text: AADHAAR }, { text: "ABC1234567" },
+      { replyId: KAMAL_IDS.epicSkip, type: "interactive" }, { text: "226028", pin: UP_PIN },
+      { replyId: `${KAMAL_IDS.blockPrefix}0`, type: "interactive" }, { text: "Chinhat" },
+      { replyId: `${KAMAL_IDS.maritalPrefix}unmarried`, type: "interactive" },
+      { replyId: `${KAMAL_IDS.categoryPrefix}sc`, type: "interactive" }, { replyId: KAMAL_IDS.dbtSkip, type: "interactive" },
+    ]);
+    const filled = fillTrackId(last.messages[0], "KMY-1A2B3C");
+    expect(filled.kind === "text" && filled.body).toContain("Track ID: *KMY-1A2B3C*");
+    const none = fillTrackId(last.messages[0], null);
+    expect(none.kind === "text" && none.body).not.toContain("Track ID");
+  });
+
+  it("moves rows from the old columns into the new ones", () => {
+    const oldHeader = ["Date (IST)", "Name", "Mobile", "WhatsApp", "Aadhaar", "EPIC", "EPIC verify (₹5)", "PIN code", "District",
+      "Tehsil / Block", "Vidhan Sabha", "Address", "Marital status", "Category", "DBT check (₹20)", "Status", "Lead ID"];
+    const old = ["2026-12-21 12:05", "Mahila", "7007595931", "917007595931", "387653126224", "ZJU7686547", "Paid", "285123", "Jalaun",
+      "Orai", "", "Jalaun orai", "Married", "OBC", "Unpaid (link sent)", "New (WhatsApp bot)", "c11d24bd-787a-4387-a7e3-70a3aad52860"];
+    const [row] = remapKamalRows(oldHeader, [old, ["", ""]]);
+    const cell = (h: (typeof KAMAL_SHEET_HEADERS)[number]) => row[KAMAL_SHEET_HEADERS.indexOf(h)];
+    expect(cell("Date")).toBe("21-12-2026 12:05");
+    expect(cell("Track ID")).toBe("KMY-C11D24");
+    expect(cell("Naam")).toBe("Mahila");
+    expect(cell("Tehsil")).toBe("Orai");
+    expect(cell("Gaon / Mohalla")).toBe("Jalaun orai");
+    expect(cell("EPIC check ₹5")).toBe("Paid");
+    expect(cell("DBT check ₹20")).toBe("Link bheja, unpaid");
+    expect(cell("Status")).toBe("New");
+    expect(cell("WhatsApp")).toBe("7007595931");
+    // Empty rows are dropped.
+    expect(remapKamalRows(oldHeader, [old, ["", ""]])).toHaveLength(1);
   });
 
   it("summarises fees", () => {
