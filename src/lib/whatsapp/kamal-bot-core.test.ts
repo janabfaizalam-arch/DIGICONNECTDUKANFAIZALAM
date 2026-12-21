@@ -1,0 +1,251 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  KAMAL_IDS,
+  decideKamalReply,
+  isKamalTrigger,
+  kamalSheetRow,
+  maskAadhaar,
+  parseAadhaar,
+  parseEpic,
+  parseMobile,
+  parsePincode,
+  paymentToCheck,
+  pinToLookUp,
+  readKamalState,
+  summaryText,
+  type KamalDecision,
+  type KamalInput,
+  type KamalState,
+} from "@/lib/whatsapp/kamal-bot-core";
+
+// A checksum-valid, made-up Aadhaar number.
+const AADHAAR = "234567890124";
+const NOW = new Date("2026-12-21T06:00:00Z");
+
+function input(partial: Partial<KamalInput>): KamalInput {
+  return {
+    type: "text",
+    text: null,
+    replyId: null,
+    profileName: null,
+    waNumber: "919876543210",
+    staffRepliedRecently: false,
+    optedOut: false,
+    isFlowSubmission: false,
+    state: null,
+    now: NOW,
+    ...partial,
+  };
+}
+
+function sent(decision: KamalDecision) {
+  if (decision.action !== "send") throw new Error(`expected send, got ${decision.reason}`);
+  return decision;
+}
+
+/** Feed answers one after another, as WhatsApp would. */
+function walk(answers: Array<Partial<KamalInput>>, from: KamalState | null = null): { state: KamalState; last: ReturnType<typeof sent> } {
+  let state = from;
+  let last: ReturnType<typeof sent> | null = null;
+  for (const answer of answers) {
+    last = sent(decideKamalReply(input({ ...answer, state })));
+    state = last.nextState;
+  }
+  return { state: state!, last: last! };
+}
+
+const UP_PIN = { ok: true as const, state: "Uttar Pradesh", district: "Lucknow", blocks: ["Chinhat", "Sarojini Nagar"], postOffices: ["Chinhat"] };
+
+describe("reading answers", () => {
+  it("accepts a checksum-valid Aadhaar number, with spaces", () => {
+    expect(parseAadhaar("2345 6789 0124")).toBe(AADHAAR);
+    expect(parseAadhaar("234567890125")).toBeNull();
+    expect(parseAadhaar("034567890124")).toBeNull();
+    expect(parseAadhaar("12345")).toBeNull();
+  });
+
+  it("masks Aadhaar to the last four digits", () => {
+    expect(maskAadhaar(AADHAAR)).toBe("XXXX XXXX 0124");
+  });
+
+  it("reads mobile numbers with +91 or 0", () => {
+    expect(parseMobile("+91 98765 43210")).toBe("9876543210");
+    expect(parseMobile("09876543210")).toBe("9876543210");
+    expect(parseMobile("1234567890")).toBeNull();
+  });
+
+  it("reads both EPIC formats", () => {
+    expect(parseEpic("abc 1234567")).toBe("ABC1234567");
+    expect(parseEpic("UP/12/345/678901")).toBe("UP/12/345/678901");
+    expect(parseEpic("AB12345")).toBeNull();
+  });
+
+  it("reads PIN codes, Hindi digits too", () => {
+    expect(parsePincode("226001")).toBe("226001");
+    expect(parsePincode("२२६००१")).toBe("226001");
+    expect(parsePincode("026001")).toBeNull();
+  });
+
+  it("starts on the ad's typed message or the menu row", () => {
+    expect(isKamalTrigger("CM Kamal Yojna form bharna hai", null)).toBe(true);
+    expect(isKamalTrigger("कमल योजना", null)).toBe(true);
+    expect(isKamalTrigger(null, KAMAL_IDS.start)).toBe(true);
+    expect(isKamalTrigger("pan card", null)).toBe(false);
+  });
+});
+
+describe("the form", () => {
+  it("does nothing for an unrelated message with no form under way", () => {
+    expect(decideKamalReply(input({ text: "pan card banwana hai" }))).toEqual({ action: "none", reason: "not_in_form" });
+  });
+
+  it("starts for a chat from the Kamal ad, whatever its first message", () => {
+    const d = sent(decideKamalReply(input({ text: "Hi", adText: "CM KAMAL योजना: फ़्री फ़ॉर्म आवेदन" })));
+    expect(d.nextState.step).toBe("eligible");
+    expect(decideKamalReply(input({ text: "Hi", adText: "35+ Digital & Government Services" })).action).toBe("none");
+  });
+
+  it("stays quiet while staff are in the chat", () => {
+    expect(decideKamalReply(input({ text: "kamal" })).action).toBe("send");
+    expect(decideKamalReply(input({ text: "kamal", staffRepliedRecently: true })).action).toBe("none");
+  });
+
+  it("walks the whole form to a saved lead, with no fees", () => {
+    const { state, last } = walk([
+      { text: "CM Kamal Yojna form bharna hai" },
+      { replyId: KAMAL_IDS.eligibleYes, type: "interactive" },
+      { text: "Sunita Devi" },
+      { replyId: KAMAL_IDS.sameMobile, type: "interactive" },
+      { text: "2345 6789 0124" },
+      { text: "ABC1234567" },
+      { replyId: KAMAL_IDS.epicSkip, type: "interactive" },
+      { text: "226028", pin: UP_PIN },
+      { replyId: `${KAMAL_IDS.blockPrefix}0`, type: "interactive" },
+      { text: "Lucknow East" },
+      { text: "Gram Chinhat, Post Chinhat" },
+      { replyId: `${KAMAL_IDS.maritalPrefix}married`, type: "interactive" },
+      { replyId: `${KAMAL_IDS.categoryPrefix}obc`, type: "interactive" },
+      { replyId: KAMAL_IDS.dbtSkip, type: "interactive" },
+    ]);
+    expect(state.step).toBe("confirm");
+    expect(state.data).toMatchObject({
+      name: "Sunita Devi",
+      mobile: "9876543210",
+      aadhaar: AADHAAR,
+      epic: "ABC1234567",
+      pincode: "226028",
+      district: "Lucknow",
+      block: "Chinhat",
+      vidhanSabha: "Lucknow East",
+      marital: "married",
+      category: "obc",
+      epicVerify: { status: "skipped" },
+      dbtCheck: { status: "skipped" },
+    });
+    // The summary never shows the full Aadhaar number.
+    const preview = last.messages.map((m) => (m.kind === "text" ? m.body : m.preview)).join("\n");
+    expect(preview).toContain("XXXX XXXX 0124");
+    expect(preview).not.toContain(AADHAAR);
+
+    const done = sent(decideKamalReply(input({ replyId: KAMAL_IDS.confirm, type: "interactive", state })));
+    expect(done.effects?.saveLead).toBe(true);
+    expect(done.nextState.step).toBe("done");
+    const body = done.messages[0].kind === "text" ? done.messages[0].body : "";
+    for (const phone of ["7458968947", "9455062648", "7007890402"]) expect(body).toContain(phone);
+  });
+
+  it("asks for a payment link when the person wants EPIC verification", () => {
+    const { state } = walk([
+      { text: "kamal" },
+      { replyId: KAMAL_IDS.eligibleYes, type: "interactive" },
+      { text: "Sunita" },
+      { text: "9876543210" },
+      { text: AADHAAR },
+      { text: "ABC1234567" },
+    ]);
+    const pay = sent(decideKamalReply(input({ replyId: KAMAL_IDS.epicPay, type: "interactive", state })));
+    expect(pay.effects?.createPaymentLink).toEqual({ kind: "epic", amount: 5 });
+    expect(pay.nextState.step).toBe("epic_pay");
+
+    const withLink: KamalState = { ...pay.nextState, data: { ...pay.nextState.data, epicVerify: { status: "unpaid", linkId: "plink_ABC123", url: "https://rzp.io/x" } } };
+    expect(paymentToCheck(withLink, null, KAMAL_IDS.paid)).toEqual({ kind: "epic", linkId: "plink_ABC123" });
+
+    const notYet = sent(decideKamalReply(input({ replyId: KAMAL_IDS.paid, type: "interactive", state: withLink, payment: "unpaid" })));
+    expect(notYet.nextState.step).toBe("epic_pay");
+
+    const paid = sent(decideKamalReply(input({ replyId: KAMAL_IDS.paid, type: "interactive", state: withLink, payment: "paid" })));
+    expect(paid.nextState.step).toBe("pincode");
+    expect(paid.nextState.data.epicVerify?.status).toBe("paid");
+
+    // Skipping a sent link keeps it "unpaid" so the team can ask about it.
+    const skipped = sent(decideKamalReply(input({ replyId: KAMAL_IDS.payLater, type: "interactive", state: withLink })));
+    expect(skipped.nextState.step).toBe("pincode");
+    expect(skipped.nextState.data.epicVerify?.status).toBe("unpaid");
+  });
+
+  it("asks to confirm a PIN code outside Uttar Pradesh", () => {
+    const state: KamalState = { step: "pincode", retries: 0, data: {}, startedAt: NOW.toISOString(), updatedAt: NOW.toISOString() };
+    expect(pinToLookUp(state, "110001")).toBe("110001");
+    const decision = sent(
+      decideKamalReply(input({ text: "110001", state, pin: { ok: true, state: "Delhi", district: "New Delhi", blocks: [], postOffices: [] } })),
+    );
+    expect(decision.nextState.step).toBe("pin_confirm");
+  });
+
+  it("asks for the district when the PIN service is down", () => {
+    const state: KamalState = { step: "pincode", retries: 0, data: {}, startedAt: NOW.toISOString(), updatedAt: NOW.toISOString() };
+    const decision = sent(decideKamalReply(input({ text: "226028", state, pin: { ok: false, reason: "unavailable" } })));
+    expect(decision.nextState.step).toBe("district");
+  });
+
+  it("re-asks a wrong answer, then hands the chat to the team", () => {
+    let state: KamalState = { step: "aadhaar", retries: 0, data: {}, startedAt: NOW.toISOString(), updatedAt: NOW.toISOString() };
+    for (const expected of ["aadhaar", "aadhaar"]) {
+      const d = sent(decideKamalReply(input({ text: "1234", state })));
+      expect(d.nextState.step).toBe(expected);
+      expect(d.handoff).toBe(false);
+      state = d.nextState;
+    }
+    const last = sent(decideKamalReply(input({ text: "1234", state })));
+    expect(last.handoff).toBe(true);
+    expect(last.nextState.step).toBe("stopped");
+  });
+
+  it("does not restart when a name contains 'Kamala'", () => {
+    const state: KamalState = { step: "name", retries: 0, data: {}, startedAt: NOW.toISOString(), updatedAt: NOW.toISOString() };
+    const d = sent(decideKamalReply(input({ text: "Kamala Devi", state })));
+    expect(d.nextState.step).toBe("mobile");
+    expect(d.nextState.data.name).toBe("Kamala Devi");
+  });
+
+  it("leaves the form for the menu", () => {
+    const state: KamalState = { step: "epic", retries: 0, data: {}, startedAt: NOW.toISOString(), updatedAt: NOW.toISOString() };
+    expect(decideKamalReply(input({ text: "menu", state }))).toEqual({ action: "none", reason: "exit_to_menu" });
+  });
+
+  it("stops for someone not eligible", () => {
+    const { state } = walk([{ text: "kamal" }, { replyId: KAMAL_IDS.eligibleNo, type: "interactive" }]);
+    expect(state.step).toBe("stopped");
+  });
+});
+
+describe("stored state and the sheet", () => {
+  it("reads only a well-formed state", () => {
+    expect(readKamalState({ kamal_yojana: { step: "bogus" } })).toBeNull();
+    expect(readKamalState({ kamal_yojana: { step: "name", retries: 1, data: { name: "A" } } })?.step).toBe("name");
+  });
+
+  it("writes a sheet row in header order", () => {
+    const row = kamalSheetRow({ name: "Sunita Devi", aadhaar: AADHAAR, marital: "widow", category: "sc" }, "919876543210", "lead-1", NOW);
+    expect(row[0]).toBe("2026-12-21 11:30");
+    expect(row[4]).toBe(AADHAAR);
+    expect(row[12]).toBe("Widow");
+    expect(row[13]).toBe("SC");
+    expect(row.at(-1)).toBe("lead-1");
+  });
+
+  it("summarises fees", () => {
+    expect(summaryText({ epicVerify: { status: "paid" }, dbtCheck: { status: "unpaid" } })).toMatch(/फ़ीस भरी[\s\S]*फ़ीस बाकी/);
+  });
+});
