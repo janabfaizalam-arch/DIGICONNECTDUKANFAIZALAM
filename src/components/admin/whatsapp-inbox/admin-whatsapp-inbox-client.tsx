@@ -42,6 +42,28 @@ import {
  */
 export type InboxVariant = "page" | "workspace";
 
+const PAGE_SIZE = 50;
+
+/**
+ * Newest first, and one row per conversation.
+ *
+ * A refresh re-fetches page 1 only, so a conversation that has just received a
+ * message arrives there while a stale copy of it may still be sitting in a
+ * page the operator scrolled to earlier. Keyed by id, newest wins, and the
+ * result is re-sorted — otherwise the bumped chat would show up twice, once at
+ * the top and once where it used to be.
+ */
+function mergeConversations(
+  existing: InboxConversationSummary[],
+  incoming: InboxConversationSummary[],
+): InboxConversationSummary[] {
+  const byId = new Map(existing.map((c) => [c.id, c]));
+  for (const conv of incoming) byId.set(conv.id, conv);
+  return [...byId.values()].sort((a, b) =>
+    String(b.lastMessageAt ?? "").localeCompare(String(a.lastMessageAt ?? "")),
+  );
+}
+
 export function AdminWhatsAppInboxClient({
   currentUserId,
   variant = "page",
@@ -74,6 +96,9 @@ export function AdminWhatsAppInboxClient({
   const [filter, setFilter] = useState<InboxFilter>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [totalUnread, setTotalUnread] = useState(0);
+  const [totalConversations, setTotalConversations] = useState(0);
+  const [loadedPages, setLoadedPages] = useState(1);
+  const [loadingMore, setLoadingMore] = useState(false);
 
   const [loadingConversations, setLoadingConversations] = useState(true);
   const [loadingMessages, setLoadingMessages] = useState(false);
@@ -86,6 +111,12 @@ export function AdminWhatsAppInboxClient({
 
   const activeIdRef = useRef<string | null>(null);
   activeIdRef.current = activeConversation?.id ?? null;
+
+  // How many pages are on screen, for the refresh that must not shrink them.
+  const loadedPagesRef = useRef(1);
+  loadedPagesRef.current = loadedPages;
+  const conversationCountRef = useRef(0);
+  conversationCountRef.current = conversations.length;
 
   // Sound & notification preferences
   useEffect(() => {
@@ -105,34 +136,56 @@ export function AdminWhatsAppInboxClient({
   };
 
   // Fetch Conversations list
+  const fetchConversationPage = useCallback(
+    async (page: number) => {
+      const params = new URLSearchParams({
+        filter,
+        q: searchQuery,
+        page: String(page),
+        pageSize: String(PAGE_SIZE),
+      });
+      const res = await fetch(`/api/admin/whatsapp-inbox/conversations?${params}`, {
+        cache: "no-store",
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        conversations?: InboxConversationSummary[];
+        totalUnread?: number;
+        total?: number;
+      };
+      if (!res.ok || !data.conversations) return null;
+      return data;
+    },
+    [filter, searchQuery],
+  );
+
   const loadConversations = useCallback(
     async (silent = false) => {
       if (!silent) setLoadingConversations(true);
       try {
-        const params = new URLSearchParams({
-          filter,
-          q: searchQuery,
-          pageSize: "50",
-        });
-        const res = await fetch(`/api/admin/whatsapp-inbox/conversations?${params}`, {
-          cache: "no-store",
-        });
-        const data = (await res.json()) as {
-          ok?: boolean;
-          conversations?: InboxConversationSummary[];
-          totalUnread?: number;
-        };
+        const data = await fetchConversationPage(1);
+        if (!data?.conversations) return;
 
-        if (res.ok && data.conversations) {
-          setConversations(data.conversations);
-          setTotalUnread(data.totalUnread ?? 0);
+        /*
+          A silent refresh keeps whatever the operator has already scrolled
+          to. Replacing the list with page 1 would snap a 150-row list back
+          to 50 every time a message arrived — the same disappearing act
+          this change is fixing, just faster.
+        */
+        setConversations((prev) =>
+          silent && prev.length > PAGE_SIZE
+            ? mergeConversations(prev, data.conversations ?? [])
+            : (data.conversations ?? []),
+        );
+        if (!silent) setLoadedPages(1);
+        setTotalUnread(data.totalUnread ?? 0);
+        setTotalConversations(data.total ?? data.conversations.length);
 
-          // Update active conversation in state if present
-          if (activeIdRef.current) {
-            const updatedActive = data.conversations.find((c) => c.id === activeIdRef.current);
-            if (updatedActive) {
-              setActiveConversation((prev) => (prev ? { ...prev, ...updatedActive } : null));
-            }
+        // Update active conversation in state if present
+        if (activeIdRef.current) {
+          const updatedActive = data.conversations.find((c) => c.id === activeIdRef.current);
+          if (updatedActive) {
+            setActiveConversation((prev) => (prev ? { ...prev, ...updatedActive } : null));
           }
         }
       } catch (err) {
@@ -141,8 +194,29 @@ export function AdminWhatsAppInboxClient({
         if (!silent) setLoadingConversations(false);
       }
     },
-    [filter, searchQuery],
+    [fetchConversationPage],
   );
+
+  const loadMoreConversations = useCallback(async () => {
+    if (loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const next = loadedPagesRef.current + 1;
+      const data = await fetchConversationPage(next);
+      if (!data?.conversations?.length) {
+        // Nothing came back: stop asking, and let the footer say so.
+        setTotalConversations((t) => Math.min(t, conversationCountRef.current));
+        return;
+      }
+      setConversations((prev) => mergeConversations(prev, data.conversations ?? []));
+      setLoadedPages(next);
+      setTotalConversations(data.total ?? 0);
+    } catch (err) {
+      console.error("[inbox-client] loadMoreConversations error", err);
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [fetchConversationPage, loadingMore]);
 
   useEffect(() => {
     void loadConversations();
@@ -496,6 +570,10 @@ export function AdminWhatsAppInboxClient({
             totalUnread={totalUnread}
             loading={loadingConversations}
             onRefresh={() => loadConversations(false)}
+            total={totalConversations}
+            hasMore={conversations.length < totalConversations}
+            loadingMore={loadingMore}
+            onLoadMore={() => void loadMoreConversations()}
           />
         </div>
 
