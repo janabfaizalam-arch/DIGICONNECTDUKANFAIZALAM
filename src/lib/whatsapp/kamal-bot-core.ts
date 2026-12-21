@@ -3,11 +3,14 @@
  * each answer, and the next state.
  *
  * A woman (or someone for her) taps the Kamal Yojana ad, lands on WhatsApp
- * with a typed message, and the bot collects the details the team needs to
- * fill her form: name, mobile, Aadhaar, Voter ID (EPIC), address by PIN code,
- * marital status and category. Two optional paid checks (EPIC verification ₹5,
- * DBT bank check ₹20) go through a Razorpay link; saying no never stops the
- * form, because filling the form itself is free.
+ * and the bot collects what the team needs to fill her form: name, mobile,
+ * Aadhaar, Voter ID (EPIC), PIN code (gives the district), tehsil, village or
+ * mohalla, marital status (and husband's name), and category. Two optional
+ * paid checks (EPIC verification ₹5, DBT bank check ₹20) go through a
+ * Razorpay link; saying no never stops the form, because filling it is free.
+ *
+ * Messages are short and most answers are one tap: buttons wherever three
+ * choices are enough, a list only for tehsils.
  *
  * Nothing here talks to Meta, Razorpay, the PIN code service or the database
  * (see kamal-bot.ts). The IO layer looks things up first and passes the
@@ -15,6 +18,7 @@
  */
 
 import { parseCustomerName } from "@/lib/whatsapp/journey-core";
+import { upTehsils } from "@/lib/whatsapp/kamal-tehsils";
 
 /* ── Constants ─────────────────────────────────────────────────────────── */
 
@@ -31,8 +35,6 @@ export const KAMAL_CALLERS = [
 /** Reply ids on our buttons / list rows. */
 export const KAMAL_IDS = {
   start: "km_start",
-  eligibleYes: "km_elig_yes",
-  eligibleNo: "km_elig_no",
   sameMobile: "km_mob_same",
   epicPay: "km_epic_pay",
   epicSkip: "km_epic_skip",
@@ -44,11 +46,10 @@ export const KAMAL_IDS = {
   pinRetry: "km_pin_retry",
   blockPrefix: "km_blk_",
   blockOther: "km_blk_other",
-  acUnknown: "km_ac_unknown",
   maritalPrefix: "km_mar_",
+  maritalMore: "km_mar_more",
   categoryPrefix: "km_cat_",
-  confirm: "km_confirm",
-  restart: "km_restart",
+  categoryMore: "km_cat_more",
 } as const;
 
 export const MARITAL_OPTIONS = [
@@ -59,19 +60,18 @@ export const MARITAL_OPTIONS = [
 ] as const;
 
 export const CATEGORY_OPTIONS = [
-  { id: "general", title: "General (सामान्य)", label: "General" },
+  { id: "obc", title: "OBC", label: "OBC" },
+  { id: "sc", title: "SC", label: "SC" },
+  { id: "general", title: "General", label: "General" },
   { id: "ews", title: "EWS", label: "EWS" },
-  { id: "obc", title: "OBC (पिछड़ा वर्ग)", label: "OBC" },
-  { id: "sc", title: "SC (अनुसूचित जाति)", label: "SC" },
-  { id: "st", title: "ST (अनुसूचित जनजाति)", label: "ST" },
+  { id: "st", title: "ST", label: "ST" },
 ] as const;
 
-const FOOTER = "DigiConnect Dukan · RNoS India";
+const FOOTER = "DigiConnect Dukan";
 
 /* ── Types ─────────────────────────────────────────────────────────────── */
 
 export type KamalStep =
-  | "eligible"
   | "name"
   | "mobile"
   | "aadhaar"
@@ -83,15 +83,27 @@ export type KamalStep =
   | "district"
   | "block"
   | "block_text"
-  | "vidhan_sabha"
-  | "address"
+  | "village"
   | "marital"
+  | "husband"
   | "category"
   | "dbt_offer"
   | "dbt_pay"
-  | "confirm"
   | "done"
   | "stopped";
+
+const STEPS: KamalStep[] = [
+  "name", "mobile", "aadhaar", "epic", "epic_offer", "epic_pay", "pincode", "pin_confirm", "district",
+  "block", "block_text", "village", "marital", "husband", "category", "dbt_offer", "dbt_pay", "done", "stopped",
+];
+
+/** Steps of the first version of the form, read as the step that replaced them. */
+const OLD_STEPS: Record<string, KamalStep> = {
+  eligible: "name",
+  vidhan_sabha: "village",
+  address: "village",
+  confirm: "dbt_offer",
+};
 
 export type KamalFeeState = {
   /** "unpaid" until paid; "skipped" when the person chose not to pay. */
@@ -108,13 +120,15 @@ export type KamalData = {
   pincode?: string;
   state?: string;
   district?: string;
-  /** Tehsil / block offered by the PIN code lookup. */
+  /** Tehsils offered in the list, in order (reply ids point into this). */
   blocks?: string[];
+  /** The tehsil. */
   block?: string;
   postOffice?: string;
-  vidhanSabha?: string;
+  /** Village or mohalla. */
   address?: string;
   marital?: string;
+  husband?: string;
   category?: string;
   epicVerify?: KamalFeeState;
   dbtCheck?: KamalFeeState;
@@ -128,7 +142,7 @@ export type KamalState = {
   data: KamalData;
   startedAt: string;
   updatedAt: string;
-  /** Set once the lead is saved, so a repeat "confirm" does not save twice. */
+  /** Set once the lead is saved, so it is never saved twice. */
   leadId?: string;
 };
 
@@ -286,12 +300,17 @@ function buttons(body: string, items: Array<{ id: string; title: string }>): Kam
       type: "button",
       body: { text: body },
       footer: { text: FOOTER },
-      action: { buttons: items.slice(0, 3).map((b) => ({ type: "reply", reply: { id: b.id, title: b.title.slice(0, 20) } })) },
+      action: {
+        buttons: items.slice(0, 3).map((b) => ({
+          type: "reply",
+          reply: { id: b.id, title: b.title.length <= 20 ? b.title : `${b.title.slice(0, 19)}…` },
+        })),
+      },
     },
   };
 }
 
-function list(body: string, button: string, rows: Array<{ id: string; title: string; description?: string }>): KamalMessage {
+function list(body: string, button: string, rows: Array<{ id: string; title: string }>): KamalMessage {
   return {
     kind: "interactive",
     preview: `${body}\n[${rows.map((r) => r.title).join(" | ")}]`,
@@ -307,7 +326,6 @@ function list(body: string, button: string, rows: Array<{ id: string; title: str
             rows: rows.slice(0, 10).map((r) => ({
               id: r.id.slice(0, 200),
               title: r.title.length <= 24 ? r.title : `${r.title.slice(0, 23)}…`,
-              ...(r.description ? { description: r.description.slice(0, 72) } : {}),
             })),
           },
         ],
@@ -316,206 +334,165 @@ function list(body: string, button: string, rows: Array<{ id: string; title: str
   };
 }
 
-const HINT_EXIT = "\n\nबीच में रुकना हो तो *menu* लिखें, टीम से बात के लिए *team* लिखें।";
-
-function introMessages(): KamalMessage[] {
-  return [
-    text(
-      "🙏 नमस्ते! *CM KAMAL योजना* का फ़ॉर्म यहीं WhatsApp पर भरिए।\n\n" +
-        "✅ फ़ॉर्म भरवाना *बिल्कुल FREE* है।\n" +
-        "📋 तैयार रखें: आधार नंबर, आधार से जुड़ा मोबाइल, वोटर ID (EPIC) नंबर, पिन कोड और पता।\n\n" +
-        "🔒 आपकी जानकारी सिर्फ़ फ़ॉर्म भरने के लिए है। हम कभी बैंक PIN, ATM PIN या पासवर्ड नहीं माँगते।\n\n" +
-        "_DigiConnect Dukan एक निजी सेवा केंद्र है, सरकारी विभाग नहीं। योजना की आख़िरी जानकारी सरकारी पोर्टल से ही मानें।_",
-    ),
-    buttons("यह योजना उत्तर प्रदेश की *18 से 60 साल की महिलाओं* के लिए है।\n\nक्या आवेदक महिला UP की रहने वाली हैं और उम्र 18–60 साल है?", [
-      { id: KAMAL_IDS.eligibleYes, title: "हाँ" },
-      { id: KAMAL_IDS.eligibleNo, title: "नहीं" },
-    ]),
-  ];
-}
-
-const askName = () => text("1️⃣ आवेदक महिला का *पूरा नाम* लिखें (जैसा आधार कार्ड पर है)।" + HINT_EXIT);
+const askName = () =>
+  text(
+    "*CM KAMAL योजना* फ़ॉर्म, भरवाना *FREE* है।\n" +
+      "_DigiConnect Dukan निजी सेवा केंद्र है, सरकारी विभाग नहीं।_\n\n" +
+      "आवेदक महिला का *पूरा नाम* लिखें (आधार जैसा)।",
+  );
 
 function askMobile(waNumber: string): KamalMessage {
   const mobile = parseMobile(waNumber);
-  const body =
-    "2️⃣ आवेदक का *मोबाइल नंबर* जो *आधार से जुड़ा* है और चालू है (इसी पर OTP आएगा)।\n\n" +
-    (mobile ? `अगर यही नंबर (${mobile}) है तो नीचे बटन दबाएँ, वरना 10 अंकों का नंबर लिखें।` : "10 अंकों का नंबर लिखें।");
-  return mobile ? buttons(body, [{ id: KAMAL_IDS.sameMobile, title: "यही नंबर है" }]) : text(body);
+  if (!mobile) return text("आधार से जुड़ा *मोबाइल नंबर* लिखें (OTP इसी पर आएगा)।");
+  return buttons(`आधार से जुड़ा *मोबाइल नंबर* (OTP इसी पर आएगा)।\n\n${mobile} है तो बटन दबाएँ, नहीं तो नंबर लिखें।`, [
+    { id: KAMAL_IDS.sameMobile, title: "यही नंबर है" },
+  ]);
 }
 
-const askAadhaar = () => text("3️⃣ आवेदक का *12 अंकों का आधार नंबर* लिखें।\n\n🔒 हम इसे सिर्फ़ फ़ॉर्म में भरेंगे और आगे कहीं नहीं दिखाएँगे।");
+const askAadhaar = () => text("*आधार नंबर* (12 अंक) लिखें।");
 
-const askEpic = () =>
-  text("4️⃣ *वोटर ID (EPIC) नंबर* लिखें। यह वोटर कार्ड के ऊपर लिखा होता है, जैसे *ABC1234567*।");
+const askEpic = () => text("*वोटर ID (EPIC) नंबर* लिखें, जैसे ABC1234567।");
 
-function epicOffer(): KamalMessage {
-  return buttons(
-    "क्या आप अपना *EPIC (वोटर ID) वेरिफ़ाई* करवाना चाहती हैं? इससे पक्का हो जाता है कि आपका नाम वोटर लिस्ट में चालू है।\n\n" +
-      `फ़ीस: *₹${KAMAL_FEES.epic}* (वैकल्पिक)। अगर आपको पता है कि EPIC चालू है तो बिना फ़ीस आगे बढ़ें।`,
-    [
-      { id: KAMAL_IDS.epicPay, title: `हाँ, ₹${KAMAL_FEES.epic} में वेरिफ़ाई` },
-      { id: KAMAL_IDS.epicSkip, title: "नहीं, EPIC चालू है" },
-    ],
-  );
-}
+const epicOffer = () =>
+  buttons(`EPIC चालू है या नहीं, चेक करवाएँ?\nफ़ीस *₹${KAMAL_FEES.epic}* (ज़रूरी नहीं)।`, [
+    { id: KAMAL_IDS.epicPay, title: `हाँ, ₹${KAMAL_FEES.epic} में चेक` },
+    { id: KAMAL_IDS.epicSkip, title: "नहीं, EPIC चालू है" },
+  ]);
 
-function dbtOffer(): KamalMessage {
-  return buttons(
-    "योजना का पैसा *DBT* से उसी बैंक खाते में आता है जो *आधार से जुड़ा (seeded)* हो।\n\n" +
-      `क्या आप अपना *DBT बैंक खाता चेक* करवाना चाहती हैं? फ़ीस: *₹${KAMAL_FEES.dbt}* (वैकल्पिक)।`,
-    [
-      { id: KAMAL_IDS.dbtPay, title: `हाँ, ₹${KAMAL_FEES.dbt} में चेक` },
-      { id: KAMAL_IDS.dbtSkip, title: "नहीं, अभी नहीं" },
-    ],
-  );
-}
+const dbtOffer = () =>
+  buttons(`पैसा आधार से जुड़े (DBT) बैंक खाते में आता है। खाता चेक करवाएँ?\nफ़ीस *₹${KAMAL_FEES.dbt}* (ज़रूरी नहीं)।`, [
+    { id: KAMAL_IDS.dbtPay, title: `हाँ, ₹${KAMAL_FEES.dbt} में चेक` },
+    { id: KAMAL_IDS.dbtSkip, title: "नहीं" },
+  ]);
 
 /** After a link is sent: tap when paid, or carry on without it. */
 export function paymentWaitMessage(kind: KamalFeeKind, url: string): KamalMessage {
-  const what = kind === "epic" ? "EPIC वेरिफ़िकेशन" : "DBT खाता चेक";
-  return buttons(
-    `💳 ${what} की फ़ीस *₹${KAMAL_FEES[kind]}* इस लिंक से भरें (UPI / कार्ड):\n${url}\n\n` +
-      "पेमेंट के बाद नीचे *पेमेंट हो गया* दबाएँ। फ़ीस नहीं भरनी तो *बिना फ़ीस आगे* दबाएँ, फ़ॉर्म फिर भी FREE भरा जाएगा।",
-    [
-      { id: KAMAL_IDS.paid, title: "पेमेंट हो गया" },
-      { id: KAMAL_IDS.payLater, title: "बिना फ़ीस आगे" },
-    ],
-  );
+  return buttons(`*₹${KAMAL_FEES[kind]}* यहाँ भरें (UPI):\n${url}\n\nभरने के बाद *पेमेंट हो गया* दबाएँ।`, [
+    { id: KAMAL_IDS.paid, title: "पेमेंट हो गया" },
+    { id: KAMAL_IDS.payLater, title: "बिना फ़ीस आगे" },
+  ]);
 }
 
 export function paymentLinkFailedMessage(): KamalMessage {
-  return text("माफ़ कीजिए, अभी पेमेंट लिंक नहीं बन पाया। कोई बात नहीं, फ़ॉर्म बिना फ़ीस आगे बढ़ रहा है। टीम कॉल पर यह चेक कर देगी।");
+  return text("पेमेंट लिंक अभी नहीं बना। फ़ॉर्म बिना फ़ीस आगे बढ़ रहा है, टीम कॉल पर देख लेगी।");
 }
 
-const askPincode = () => text("5️⃣ अपने घर का *6 अंकों का पिन कोड* लिखें।");
+const askPincode = () => text("घर का *पिन कोड* लिखें।");
 
-function pinConfirm(lookup: Extract<PinLookup, { ok: true }>, pin: string): KamalMessage {
-  return buttons(
-    `पिन कोड *${pin}*: ज़िला *${lookup.district}*, राज्य *${lookup.state}*।\n\n` +
-      "⚠️ यह योजना सिर्फ़ उत्तर प्रदेश के लिए है। क्या यह पिन कोड सही है?",
-    [
-      { id: KAMAL_IDS.pinOk, title: "हाँ, सही है" },
-      { id: KAMAL_IDS.pinRetry, title: "दूसरा पिन कोड" },
-    ],
-  );
+const pinConfirm = (lookup: Extract<PinLookup, { ok: true }>, pin: string) =>
+  buttons(`पिन ${pin}: *${lookup.district}, ${lookup.state}*।\nयोजना सिर्फ़ UP के लिए है। पिन सही है?`, [
+    { id: KAMAL_IDS.pinOk, title: "हाँ, सही है" },
+    { id: KAMAL_IDS.pinRetry, title: "दूसरा पिन कोड" },
+  ]);
+
+const askDistrict = () => text("अपने *ज़िले* का नाम लिखें।");
+
+/**
+ * Tehsils to offer. A known UP district gives its full list, with the ones
+ * India Post names for this PIN first; otherwise India Post's names alone.
+ * At most 9, so the 10th row can be "other".
+ */
+export function tehsilOptions(district: string | undefined, pinBlocks: string[] = []): string[] {
+  const norm = (s: string) => s.toLowerCase().replace(/[^a-z]/g, "");
+  const known = upTehsils(district);
+  if (known.length) {
+    const pins = pinBlocks.map(norm).filter((b) => b.length >= 4);
+    const nearby = (t: string) => pins.some((b) => norm(t).startsWith(b.slice(0, 5)) || b.startsWith(norm(t).slice(0, 5)));
+    return [...known.filter(nearby), ...known.filter((t) => !nearby(t))].slice(0, 9);
+  }
+  const seen = new Set<string>();
+  return pinBlocks
+    .map((b) => b.replace(/\s*\*+\s*$/, "").trim())
+    .filter((b) => b && !seen.has(norm(b)) && seen.add(norm(b)))
+    .slice(0, 9);
 }
-
-const askDistrict = () => text("पिन कोड से ज़िला नहीं मिल पाया। कृपया अपने *ज़िले (District)* का नाम लिखें।");
 
 function askBlock(data: KamalData): KamalMessage {
   const blocks = data.blocks ?? [];
   if (!blocks.length) return askBlockText(data);
-  return list(
-    `ज़िला: *${data.district}*\n\n6️⃣ अपनी *तहसील / ब्लॉक* चुनें। सूची में न हो तो *दूसरा* चुनें।`,
-    "ब्लॉक चुनें",
-    [
-      ...blocks.slice(0, 9).map((b, i) => ({ id: `${KAMAL_IDS.blockPrefix}${i}`, title: b })),
-      { id: KAMAL_IDS.blockOther, title: "दूसरा (लिखकर बताएँ)" },
-    ],
-  );
+  const body = `ज़िला: *${data.district}*\nअपनी *तहसील* चुनें।`;
+  const other = { id: KAMAL_IDS.blockOther, title: "दूसरी (लिखें)" };
+  // Two choices or fewer: buttons, one tap.
+  if (blocks.length <= 2) return buttons(body, [...blocks.map((b, i) => ({ id: `${KAMAL_IDS.blockPrefix}${i}`, title: b })), other]);
+  return list(body, "तहसील चुनें", [...blocks.map((b, i) => ({ id: `${KAMAL_IDS.blockPrefix}${i}`, title: b })), other]);
 }
 
 const askBlockText = (data: KamalData) =>
-  text(`${data.district ? `ज़िला: *${data.district}*\n\n` : ""}6️⃣ अपनी *तहसील और ब्लॉक* का नाम लिखें।`);
+  text(`${data.district ? `ज़िला: *${data.district}*\n` : ""}अपनी *तहसील* का नाम लिखें।`);
 
-const askVidhanSabha = () =>
-  buttons(
-    "7️⃣ आपकी *विधानसभा (Assembly) सीट* का नाम लिखें। यह वोटर कार्ड के पीछे या वोटर स्लिप पर लिखा होता है।\n\nपता न हो तो नीचे बटन दबाएँ, टीम EPIC से देख लेगी।",
-    [{ id: KAMAL_IDS.acUnknown, title: "पता नहीं" }],
-  );
-
-const askAddress = () => text("8️⃣ पूरा *पता* लिखें: मकान नंबर / गाँव / मोहल्ला, डाकघर।");
+const askVillage = () => text("अपने *गाँव या मोहल्ले* का नाम लिखें।");
 
 const askMarital = () =>
-  list(
-    "9️⃣ *वैवाहिक स्थिति* चुनें।",
-    "स्थिति चुनें",
-    MARITAL_OPTIONS.map((o) => ({ id: `${KAMAL_IDS.maritalPrefix}${o.id}`, title: o.title })),
-  );
+  buttons("*वैवाहिक स्थिति*?", [
+    { id: `${KAMAL_IDS.maritalPrefix}married`, title: "विवाहित" },
+    { id: `${KAMAL_IDS.maritalPrefix}unmarried`, title: "अविवाहित" },
+    { id: KAMAL_IDS.maritalMore, title: "विधवा / अन्य" },
+  ]);
+
+const askMaritalMore = () =>
+  buttons("*वैवाहिक स्थिति*?", [
+    { id: `${KAMAL_IDS.maritalPrefix}widow`, title: "विधवा" },
+    { id: `${KAMAL_IDS.maritalPrefix}divorced`, title: "तलाकशुदा/परित्यक्ता" },
+  ]);
+
+const askHusband = () => text("*पति का नाम* लिखें।");
 
 const askCategory = () =>
-  list(
-    "🔟 *वर्ग (Category)* चुनें।",
-    "वर्ग चुनें",
-    CATEGORY_OPTIONS.map((o) => ({ id: `${KAMAL_IDS.categoryPrefix}${o.id}`, title: o.title })),
-  );
+  buttons("*वर्ग*?", [
+    { id: `${KAMAL_IDS.categoryPrefix}obc`, title: "OBC" },
+    { id: `${KAMAL_IDS.categoryPrefix}sc`, title: "SC" },
+    { id: KAMAL_IDS.categoryMore, title: "General / EWS / ST" },
+  ]);
 
-function feeLine(label: string, fee: KamalFeeState | undefined): string {
-  const status =
-    fee?.status === "paid" ? "✅ फ़ीस भरी" : fee?.status === "unpaid" ? "⏳ फ़ीस बाकी (टीम पूछेगी)" : "नहीं चाहिए";
-  return `${label}: ${status}`;
+const askCategoryMore = () =>
+  buttons("*वर्ग*?", [
+    { id: `${KAMAL_IDS.categoryPrefix}general`, title: "General" },
+    { id: `${KAMAL_IDS.categoryPrefix}ews`, title: "EWS" },
+    { id: `${KAMAL_IDS.categoryPrefix}st`, title: "ST" },
+  ]);
+
+function feeLine(fee: KamalFeeState | undefined): string {
+  return fee?.status === "paid" ? "फ़ीस भरी ✅" : fee?.status === "unpaid" ? "फ़ीस बाकी" : "नहीं";
 }
 
-/** The answers in one message, Aadhaar masked, for the person to check. */
+/** The answers in a few lines, Aadhaar masked. */
 export function summaryText(data: KamalData): string {
   const marital = MARITAL_OPTIONS.find((o) => o.id === data.marital)?.title ?? "-";
   const category = CATEGORY_OPTIONS.find((o) => o.id === data.category)?.title ?? "-";
-  return (
-    "📋 *आपकी जानकारी*\n\n" +
-    `नाम: ${data.name ?? "-"}\n` +
-    `मोबाइल: ${data.mobile ?? "-"}\n` +
-    `आधार: ${data.aadhaar ? maskAadhaar(data.aadhaar) : "-"}\n` +
-    `EPIC: ${data.epic ?? "-"}\n` +
-    `पिन कोड: ${data.pincode ?? "-"}\n` +
-    `ज़िला: ${data.district ?? "-"}\n` +
-    `तहसील / ब्लॉक: ${data.block ?? "-"}\n` +
-    `विधानसभा: ${data.vidhanSabha ?? "पता नहीं"}\n` +
-    `पता: ${data.address ?? "-"}\n` +
-    `वैवाहिक स्थिति: ${marital}\n` +
-    `वर्ग: ${category}\n` +
-    `${feeLine("EPIC वेरिफ़िकेशन", data.epicVerify)}\n` +
-    `${feeLine("DBT खाता चेक", data.dbtCheck)}`
-  );
+  return [
+    `${data.name ?? "-"} · ${data.mobile ?? "-"}`,
+    `आधार ${data.aadhaar ? maskAadhaar(data.aadhaar) : "-"} · EPIC ${data.epic ?? "-"}`,
+    `${data.address ?? "-"}, ${data.block ?? "-"}, ${data.district ?? "-"} ${data.pincode ?? ""}`.trim(),
+    `${marital}${data.husband ? ` (पति: ${data.husband})` : ""} · ${category}`,
+    `EPIC चेक: ${feeLine(data.epicVerify)} · DBT चेक: ${feeLine(data.dbtCheck)}`,
+  ].join("\n");
 }
 
-function confirmMessage(data: KamalData): KamalMessage {
-  return buttons(`${summaryText(data)}\n\nसब सही है तो *जमा करें* दबाएँ। कुछ गलत है तो *फिर से भरें*।`, [
-    { id: KAMAL_IDS.confirm, title: "जमा करें" },
-    { id: KAMAL_IDS.restart, title: "फिर से भरें" },
-  ]);
-}
-
-function doneMessage(name: string | undefined): KamalMessage {
-  const callers = KAMAL_CALLERS.map((c) => `📞 ${c.name}: ${c.phone}`).join("\n");
+function doneMessage(data: KamalData): KamalMessage {
+  const callers = KAMAL_CALLERS.map((c) => `${c.name} ${c.phone}`).join("\n");
   return text(
-    `🎉 धन्यवाद${name ? ` ${name}` : ""}! आपकी जानकारी हमारी टीम को मिल गई है।\n\n` +
-      "*अब आगे क्या:* फ़ॉर्म भरने के लिए हमारी टीम में से कोई आपको *इन्हीं नंबरों से कॉल* करेगा:\n" +
-      `${callers}\n\n` +
-      "कॉल पर आपके आधार से जुड़े मोबाइल पर आया *OTP* बताना होगा, वह सिर्फ़ इस फ़ॉर्म के लिए है।\n\n" +
-      "⚠️ इन 3 नंबरों के अलावा कोई और कॉल करके OTP, बैंक PIN या पैसे माँगे तो *बिल्कुल न दें*।\n\n" +
-      "कोई सवाल हो तो यहीं *team* लिखें।",
+    `✅ जानकारी मिल गई:\n${summaryText(data)}\n\n` +
+      `OTP के लिए इनमें से किसी नंबर से कॉल आएगी:\n${callers}\n\n` +
+      "⚠️ इनके अलावा किसी को OTP या बैंक PIN न दें। कुछ गलत है तो *team* लिखें।",
   );
 }
 
-const ineligibleMessage = () =>
-  text(
-    "जानकारी के लिए धन्यवाद 🙏 CM KAMAL योजना सिर्फ़ उत्तर प्रदेश की 18–60 साल की महिलाओं के लिए है।\n\n" +
-      "अगर आप घर की किसी महिला का फ़ॉर्म भरवाना चाहते हैं तो *kamal* लिखकर फिर से शुरू करें। दूसरी सेवाओं के लिए *menu* लिखें।",
-  );
-
-const handoffMessage = () =>
-  text("ठीक है 👍 हमारी टीम जल्दी ही आपको यहीं WhatsApp पर जवाब देगी। फ़ॉर्म फिर से शुरू करने के लिए *kamal* लिखें।");
+const handoffMessage = () => text("ठीक है, टीम जल्दी यहीं जवाब देगी। फ़ॉर्म फिर से भरने के लिए *kamal* लिखें।");
 
 const alreadyDoneMessage = () =>
-  text(
-    "आपकी जानकारी पहले ही टीम को मिल चुकी है 👍 टीम जल्दी कॉल करेगी।\n\n" +
-      "किसी और महिला का फ़ॉर्म भरना हो तो *kamal* लिखें। सवाल हो तो *team* लिखें।",
-  );
+  text("आपका फ़ॉर्म टीम को मिल चुका है, कॉल जल्दी आएगी। दूसरी महिला का फ़ॉर्म: *kamal* लिखें। सवाल: *team* लिखें।");
 
 function retryMessage(step: KamalStep, data: KamalData, waNumber: string): KamalMessage[] {
-  const prefix = (hint: string) => text(`⚠️ ${hint}`);
+  const warn = (hint: string) => text(`⚠️ ${hint}`);
   switch (step) {
-    case "eligible":
-      return [introMessages()[1]];
     case "name":
-      return [prefix("नाम समझ नहीं आया। सिर्फ़ नाम लिखें, जैसे *Sunita Devi*।")];
+      return [warn("सिर्फ़ नाम लिखें, जैसे *Sunita Devi*।")];
     case "mobile":
-      return [prefix("मोबाइल नंबर सही नहीं लगा। 10 अंकों का नंबर लिखें, जैसे *9876543210*।"), askMobile(waNumber)];
+      return [warn("10 अंकों का मोबाइल नंबर लिखें।"), askMobile(waNumber)];
     case "aadhaar":
-      return [prefix("आधार नंबर सही नहीं है। 12 अंक दोबारा ध्यान से लिखें (बीच में स्पेस हो तो चलेगा)।")];
+      return [warn("आधार नंबर सही नहीं है। 12 अंक दोबारा लिखें।")];
     case "epic":
-      return [prefix("EPIC नंबर सही नहीं लगा। वोटर कार्ड पर लिखा नंबर वैसा ही लिखें, जैसे *ABC1234567*।")];
+      return [warn("EPIC नंबर वोटर कार्ड जैसा लिखें, जैसे *ABC1234567*।")];
     case "epic_offer":
       return [epicOffer()];
     case "dbt_offer":
@@ -526,25 +503,23 @@ function retryMessage(step: KamalStep, data: KamalData, waNumber: string): Kamal
       return fee?.url ? [paymentWaitMessage(step === "epic_pay" ? "epic" : "dbt", fee.url)] : [];
     }
     case "pincode":
-      return [prefix("पिन कोड 6 अंकों का होता है, जैसे *226001*। दोबारा लिखें।")];
+      return [warn("पिन कोड 6 अंकों का होता है, जैसे *285001*।")];
     case "pin_confirm":
       return [askPincode()];
     case "district":
-      return [prefix("ज़िले का नाम लिखें, जैसे *Lucknow*।")];
+      return [warn("ज़िले का नाम लिखें, जैसे *Jalaun*।")];
     case "block":
       return [askBlock(data)];
     case "block_text":
-      return [prefix("तहसील / ब्लॉक का नाम लिखें।")];
-    case "vidhan_sabha":
-      return [askVidhanSabha()];
-    case "address":
-      return [prefix("पूरा पता थोड़ा और विस्तार से लिखें (कम से कम गाँव / मोहल्ला और डाकघर)।")];
+      return [warn("तहसील का नाम लिखें।")];
+    case "village":
+      return [warn("गाँव या मोहल्ले का नाम लिखें।")];
     case "marital":
       return [askMarital()];
+    case "husband":
+      return [warn("पति का नाम लिखें, जैसे *Ramesh Kumar*।")];
     case "category":
       return [askCategory()];
-    case "confirm":
-      return [confirmMessage(data)];
     default:
       return [];
   }
@@ -578,18 +553,18 @@ function start(input: KamalInput): KamalDecision {
   const iso = input.now.toISOString();
   return {
     action: "send",
-    messages: introMessages(),
-    nextState: { step: "eligible", retries: 0, data: {}, startedAt: iso, updatedAt: iso },
+    messages: [askName()],
+    nextState: { step: "name", retries: 0, data: {}, startedAt: iso, updatedAt: iso },
     handoff: false,
   };
 }
 
-/** A wrong answer: ask again once, then hand the chat to the team. */
+/** A wrong answer: ask again twice, then hand the chat to the team. */
 function retry(input: KamalInput, state: KamalState): KamalDecision {
   if (state.retries >= 2) {
     return {
       action: "send",
-      messages: [text("लगता है कुछ दिक्कत आ रही है 🙏 हमारी टीम जल्दी ही आपको यहीं जवाब देगी।")],
+      messages: [text("कुछ दिक्कत आ रही है, टीम जल्दी यहीं जवाब देगी।")],
       nextState: { ...next(input, state.step, state.data, state.retries + 1), step: "stopped" },
       handoff: true,
     };
@@ -604,8 +579,12 @@ function retry(input: KamalInput, state: KamalState): KamalDecision {
 
 /** Where the form goes after the EPIC question. */
 const afterEpic = (input: KamalInput, data: KamalData) => send(input, [askPincode()], "pincode", data);
-/** Where the form goes after the DBT question. */
-const afterDbt = (input: KamalInput, data: KamalData) => send(input, [confirmMessage(data)], "confirm", data);
+
+/** The DBT question is the last one: save the form and say what happens next. */
+function finish(input: KamalInput, data: KamalData): KamalDecision {
+  if (input.state?.leadId) return send(input, [alreadyDoneMessage()], "done", data);
+  return send(input, [doneMessage(data)], "done", data, { effects: { saveLead: true } });
+}
 
 function feeAnswer(input: KamalInput, state: KamalState, kind: KamalFeeKind): KamalDecision {
   const t = String(input.text ?? "");
@@ -620,7 +599,7 @@ function feeAnswer(input: KamalInput, state: KamalState, kind: KamalFeeKind): Ka
   }
   if (skips) {
     const data = { ...state.data, [key]: { status: "skipped" } satisfies KamalFeeState };
-    return kind === "epic" ? afterEpic(input, data) : afterDbt(input, data);
+    return kind === "epic" ? afterEpic(input, data) : finish(input, data);
   }
   return retry(input, state);
 }
@@ -630,7 +609,7 @@ function paymentAnswer(input: KamalInput, state: KamalState, kind: KamalFeeKind)
   const fee = state.data[key];
   const goOn = (status: KamalFeeState["status"]) => {
     const data = { ...state.data, [key]: { ...fee, status } };
-    return kind === "epic" ? afterEpic(input, data) : afterDbt(input, data);
+    return kind === "epic" ? afterEpic(input, data) : finish(input, data);
   };
   if (input.replyId === KAMAL_IDS.payLater || RE_NO.test(String(input.text ?? ""))) {
     // A link that was sent but not paid stays "unpaid" so the team can ask.
@@ -639,7 +618,7 @@ function paymentAnswer(input: KamalInput, state: KamalState, kind: KamalFeeKind)
   if (input.replyId === KAMAL_IDS.paid || RE_PAID.test(String(input.text ?? ""))) {
     if (input.payment === "paid") {
       const after = goOn("paid");
-      return after.action === "send" ? { ...after, messages: [text("✅ पेमेंट मिल गया, धन्यवाद!"), ...after.messages] } : after;
+      return after.action === "send" ? { ...after, messages: [text("✅ पेमेंट मिल गया।"), ...after.messages] } : after;
     }
     if (input.payment === "unknown") {
       // Razorpay could not be asked: trust the person, the team checks the payment.
@@ -648,7 +627,7 @@ function paymentAnswer(input: KamalInput, state: KamalState, kind: KamalFeeKind)
     return {
       action: "send",
       messages: [
-        text("⏳ अभी पेमेंट नहीं दिखा। पेमेंट पूरा होने में 1–2 मिनट लग सकते हैं, फिर *पेमेंट हो गया* दबाएँ।"),
+        text("⏳ पेमेंट अभी नहीं दिखा। 1–2 मिनट बाद फिर *पेमेंट हो गया* दबाएँ।"),
         ...(fee?.url ? [paymentWaitMessage(kind, fee.url)] : []),
       ],
       nextState: next(input, state.step, state.data, state.retries + 1),
@@ -656,6 +635,13 @@ function paymentAnswer(input: KamalInput, state: KamalState, kind: KamalFeeKind)
     };
   }
   return retry(input, state);
+}
+
+/** Ask for the tehsil, with the options for this district. */
+function toTehsil(input: KamalInput, data: KamalData, pinBlocks: string[] = []): KamalDecision {
+  const blocks = tehsilOptions(data.district, pinBlocks);
+  const withBlocks = { ...data, blocks };
+  return send(input, [askBlock(withBlocks)], blocks.length ? "block" : "block_text", withBlocks);
 }
 
 function pincodeAnswer(input: KamalInput, state: KamalState): KamalDecision {
@@ -666,7 +652,7 @@ function pincodeAnswer(input: KamalInput, state: KamalState): KamalDecision {
     if (lookup && lookup.reason === "not_found") {
       const again = retry(input, state);
       return again.action === "send" && again.nextState.step === "pincode"
-        ? { ...again, messages: [text("⚠️ यह पिन कोड नहीं मिला। दोबारा ध्यान से लिखें।")] }
+        ? { ...again, messages: [text("⚠️ यह पिन कोड नहीं मिला। दोबारा लिखें।")] }
         : again;
     }
     return send(input, [askDistrict()], "district", { ...state.data, pincode: pin });
@@ -680,22 +666,22 @@ function pincodeAnswer(input: KamalInput, state: KamalState): KamalDecision {
     postOffice: lookup.postOffices[0],
   };
   if (!/uttar\s*pradesh/i.test(lookup.state)) return send(input, [pinConfirm(lookup, pin)], "pin_confirm", data);
-  return send(input, [askBlock(data)], data.blocks?.length ? "block" : "block_text", data);
+  return toTehsil(input, data, lookup.blocks);
 }
 
 function blockAnswer(input: KamalInput, state: KamalState): KamalDecision {
   const blocks = state.data.blocks ?? [];
+  const goOn = (block: string) => send(input, [askVillage()], "village", { ...state.data, block });
   if (input.replyId === KAMAL_IDS.blockOther) return send(input, [askBlockText(state.data)], "block_text", state.data);
   if (input.replyId?.startsWith(KAMAL_IDS.blockPrefix)) {
     const chosen = blocks[Number(input.replyId.slice(KAMAL_IDS.blockPrefix.length))];
-    if (chosen) return send(input, [askVidhanSabha()], "vidhan_sabha", { ...state.data, block: chosen });
+    if (chosen) return goOn(chosen);
   }
   const typed = parsePlace(input.text, 2, 80);
-  if (typed) return send(input, [askVidhanSabha()], "vidhan_sabha", { ...state.data, block: typed });
-  return retry(input, state);
+  return typed ? goOn(typed) : retry(input, state);
 }
 
-function optionAnswer<T extends { id: string; title: string }>(
+function optionAnswer<T extends { id: string; title: string; label: string }>(
   input: KamalInput,
   options: readonly T[],
   prefix: string,
@@ -703,17 +689,13 @@ function optionAnswer<T extends { id: string; title: string }>(
   if (input.replyId?.startsWith(prefix)) return options.find((o) => o.id === input.replyId!.slice(prefix.length)) ?? null;
   const t = String(input.text ?? "").trim().toLowerCase();
   if (!t) return null;
-  return options.find((o) => o.id === t || o.title.toLowerCase().startsWith(t) || o.title.toLowerCase() === t) ?? null;
+  return options.find((o) => o.id === t || o.label.toLowerCase() === t || o.title.toLowerCase().startsWith(t)) ?? null;
 }
 
 function stepAnswer(input: KamalInput, state: KamalState): KamalDecision {
   const t = input.text;
   const data = state.data;
   switch (state.step) {
-    case "eligible":
-      if (input.replyId === KAMAL_IDS.eligibleYes || RE_YES.test(String(t ?? ""))) return send(input, [askName()], "name", data);
-      if (input.replyId === KAMAL_IDS.eligibleNo || RE_NO.test(String(t ?? ""))) return send(input, [ineligibleMessage()], "stopped", data);
-      return retry(input, state);
     case "name": {
       const name = parseCustomerName(t);
       return name ? send(input, [askMobile(input.waNumber)], "mobile", { ...data, name }) : retry(input, state);
@@ -737,9 +719,7 @@ function stepAnswer(input: KamalInput, state: KamalState): KamalDecision {
     case "pincode":
       return pincodeAnswer(input, state);
     case "pin_confirm":
-      if (input.replyId === KAMAL_IDS.pinOk || RE_YES.test(String(t ?? ""))) {
-        return send(input, [askBlock(data)], data.blocks?.length ? "block" : "block_text", data);
-      }
+      if (input.replyId === KAMAL_IDS.pinOk || RE_YES.test(String(t ?? ""))) return toTehsil(input, data, data.blocks);
       if (input.replyId === KAMAL_IDS.pinRetry || RE_NO.test(String(t ?? ""))) {
         return send(input, [askPincode()], "pincode", { ...data, pincode: undefined, state: undefined, district: undefined, blocks: undefined });
       }
@@ -747,27 +727,28 @@ function stepAnswer(input: KamalInput, state: KamalState): KamalDecision {
       return retry(input, state);
     case "district": {
       const district = parsePlace(t, 3, 40);
-      return district ? send(input, [askBlockText({ ...data, district })], "block_text", { ...data, district }) : retry(input, state);
+      return district ? toTehsil(input, { ...data, district }) : retry(input, state);
     }
     case "block":
     case "block_text":
       return blockAnswer(input, state);
-    case "vidhan_sabha": {
-      if (input.replyId === KAMAL_IDS.acUnknown || /^(pata nahi|nahi pata|पता नहीं)/i.test(String(t ?? "").trim())) {
-        return send(input, [askAddress()], "address", { ...data, vidhanSabha: undefined });
-      }
-      const ac = parsePlace(t, 2, 60);
-      return ac ? send(input, [askAddress()], "address", { ...data, vidhanSabha: ac }) : retry(input, state);
-    }
-    case "address": {
-      const address = parsePlace(t, 8, 300);
+    case "village": {
+      const address = parsePlace(t, 2, 120);
       return address ? send(input, [askMarital()], "marital", { ...data, address }) : retry(input, state);
     }
     case "marital": {
+      if (input.replyId === KAMAL_IDS.maritalMore) return send(input, [askMaritalMore()], "marital", data);
       const chosen = optionAnswer(input, MARITAL_OPTIONS, KAMAL_IDS.maritalPrefix);
-      return chosen ? send(input, [askCategory()], "category", { ...data, marital: chosen.id }) : retry(input, state);
+      if (!chosen) return retry(input, state);
+      const updated = { ...data, marital: chosen.id, husband: chosen.id === "married" ? data.husband : undefined };
+      return chosen.id === "married" ? send(input, [askHusband()], "husband", updated) : send(input, [askCategory()], "category", updated);
+    }
+    case "husband": {
+      const husband = parseCustomerName(t);
+      return husband ? send(input, [askCategory()], "category", { ...data, husband }) : retry(input, state);
     }
     case "category": {
+      if (input.replyId === KAMAL_IDS.categoryMore) return send(input, [askCategoryMore()], "category", data);
       const chosen = optionAnswer(input, CATEGORY_OPTIONS, KAMAL_IDS.categoryPrefix);
       return chosen ? send(input, [dbtOffer()], "dbt_offer", { ...data, category: chosen.id }) : retry(input, state);
     }
@@ -775,15 +756,6 @@ function stepAnswer(input: KamalInput, state: KamalState): KamalDecision {
       return feeAnswer(input, state, "dbt");
     case "dbt_pay":
       return paymentAnswer(input, state, "dbt");
-    case "confirm":
-      if (input.replyId === KAMAL_IDS.confirm || RE_YES.test(String(t ?? "")) || /^(jama|submit|जमा)/i.test(String(t ?? "").trim())) {
-        if (state.leadId) return send(input, [alreadyDoneMessage()], "done", data);
-        return send(input, [doneMessage(data.name)], "done", data, { effects: { saveLead: true } });
-      }
-      if (input.replyId === KAMAL_IDS.restart || /^(phir se|dobara|restart|फिर से)/i.test(String(t ?? "").trim())) {
-        return send(input, [askName()], "name", {});
-      }
-      return retry(input, state);
     case "done":
       return send(input, [alreadyDoneMessage()], "stopped", data);
     case "stopped":
@@ -827,7 +799,7 @@ export function decideKamalReply(input: KamalInput): KamalDecision {
   if (input.type !== "text" && input.type !== "interactive" && input.type !== "button") {
     return {
       action: "send",
-      messages: [text("कृपया जवाब *लिखकर* भेजें 🙏 (फ़ोटो / आवाज़ वाला मैसेज यहाँ नहीं पढ़ा जाता)।"), ...retryMessage(state.step, state.data, input.waNumber)],
+      messages: [text("कृपया *लिखकर* जवाब दें।"), ...retryMessage(state.step, state.data, input.waNumber)],
       nextState: next(input, state.step, state.data, state.retries),
       handoff: false,
     };
@@ -850,20 +822,16 @@ export function paymentToCheck(state: KamalState | null, text: string | null, re
   return linkId ? { kind, linkId } : null;
 }
 
-/** Read a stored form state, tolerating anything malformed. */
+/** Read a stored form state, tolerating anything malformed or from the old form. */
 export function readKamalState(metadata: unknown): KamalState | null {
   const raw = metadata && typeof metadata === "object" ? (metadata as Record<string, unknown>).kamal_yojana : null;
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
-  const steps: KamalStep[] = [
-    "eligible", "name", "mobile", "aadhaar", "epic", "epic_offer", "epic_pay", "pincode", "pin_confirm",
-    "district", "block", "block_text", "vidhan_sabha", "address", "marital", "category", "dbt_offer",
-    "dbt_pay", "confirm", "done", "stopped",
-  ];
-  if (!steps.includes(r.step as KamalStep)) return null;
+  const step = STEPS.includes(r.step as KamalStep) ? (r.step as KamalStep) : OLD_STEPS[String(r.step)];
+  if (!step) return null;
   const data = r.data && typeof r.data === "object" ? (r.data as KamalData) : {};
   return {
-    step: r.step as KamalStep,
+    step,
     retries: Number.isFinite(Number(r.retries)) ? Math.max(0, Number(r.retries)) : 0,
     data,
     startedAt: typeof r.startedAt === "string" ? r.startedAt : new Date(0).toISOString(),
@@ -872,10 +840,14 @@ export function readKamalState(metadata: unknown): KamalState | null {
   };
 }
 
-/** One row for the team's Google Sheet (full Aadhaar: the team fills the form). */
+/**
+ * The team's Google Sheet columns (full Aadhaar: the team fills the form).
+ * Same 17 columns as before: "Vidhan Sabha" became husband's name and
+ * "Address" became village / mohalla.
+ */
 export const KAMAL_SHEET_HEADERS = [
   "Date (IST)", "Name", "Mobile", "WhatsApp", "Aadhaar", "EPIC", "EPIC verify (₹5)", "PIN code", "District",
-  "Tehsil / Block", "Vidhan Sabha", "Address", "Marital status", "Category", "DBT check (₹20)", "Status", "Lead ID",
+  "Tehsil", "Pati ka naam", "Gaon / Mohalla", "Marital status", "Category", "DBT check (₹20)", "Status", "Lead ID",
 ];
 
 export function kamalSheetRow(data: KamalData, waNumber: string, leadId: string, now: Date): string[] {
@@ -892,7 +864,7 @@ export function kamalSheetRow(data: KamalData, waNumber: string, leadId: string,
     data.pincode ?? "",
     data.district ?? "",
     data.block ?? "",
-    data.vidhanSabha ?? "",
+    data.husband ?? "",
     data.address ?? "",
     MARITAL_OPTIONS.find((o) => o.id === data.marital)?.label ?? "",
     CATEGORY_OPTIONS.find((o) => o.id === data.category)?.label ?? "",
