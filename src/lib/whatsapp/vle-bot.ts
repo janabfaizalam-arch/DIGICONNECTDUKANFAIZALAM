@@ -10,6 +10,7 @@ import type { MetaInboundMessage } from "@/lib/whatsapp/meta-cloud";
 import { getSiteUrl } from "@/lib/site-url";
 import { createJourneyLink, loadApplyCatalog, lookupApplicationsForMobile } from "@/lib/whatsapp/journey";
 import { journeyLinkMessage, linkFailedMessage, statusMessage } from "@/lib/whatsapp/journey-core";
+import { runKamalBot } from "@/lib/whatsapp/kamal-bot";
 import { decideBotReply, readBotState, type BotDecision, type BotMessage } from "@/lib/whatsapp/vle-bot-core";
 
 const STAFF_QUIET_MS = 24 * 60 * 60 * 1000;
@@ -56,7 +57,31 @@ export async function runVleBot(
       .limit(1)
       .maybeSingle();
 
-    const metadata = (conv.metadata && typeof conv.metadata === "object" ? conv.metadata : {}) as Record<string, unknown>;
+    let metadata = (conv.metadata && typeof conv.metadata === "object" ? conv.metadata : {}) as Record<string, unknown>;
+    const destination = String(input.message.from || conv.wa_id || conv.phone_number);
+    const optedOut = isOptOutMessage(input.message.text);
+
+    // CM KAMAL Yojana form: answers it while the form is under way.
+    const kamal = await runKamalBot({
+      supabase,
+      message: input.message,
+      conv,
+      metadata,
+      destination,
+      staffRepliedRecently: Boolean(staffMsg),
+      optedOut,
+      send: (botMessage, intent) => sendAndRecord(supabase, { conv, destination, botMessage, intent }),
+    });
+    if (kamal.handled) {
+      return { ran: true, intent: `kamal:${kamal.step}`, sent: kamal.sent, failed: kamal.failed, handoff: kamal.handoff };
+    }
+    if (kamal.exitToMenu) {
+      // The form was left with "menu": read the metadata again so the menu's
+      // state is saved next to the stopped form, not over it.
+      const { data: fresh } = await supabase.from("whatsapp_conversations").select("metadata").eq("id", conv.id).maybeSingle();
+      if (fresh?.metadata && typeof fresh.metadata === "object") metadata = fresh.metadata as Record<string, unknown>;
+    }
+
     const decision = decideBotReply({
       type: input.message.type,
       text: input.message.text,
@@ -65,7 +90,7 @@ export async function runVleBot(
       isNewConversation: input.isNewConversation,
       fromAd: Boolean(input.message.referral),
       staffRepliedRecently: Boolean(staffMsg),
-      optedOut: isOptOutMessage(input.message.text),
+      optedOut,
       isFlowSubmission: Boolean(input.message.flowResponse?.responseJson),
       state: readBotState(metadata),
       now: new Date(),
@@ -73,7 +98,6 @@ export async function runVleBot(
     });
     if (decision.action === "none") return { ran: false, reason: decision.reason };
 
-    const destination = String(input.message.from || conv.wa_id || conv.phone_number);
     const messages = [...decision.messages, ...(await effectMessages(decision, conv, destination))];
     let sent = 0;
     let failed = 0;

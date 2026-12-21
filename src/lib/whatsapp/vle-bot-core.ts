@@ -23,6 +23,7 @@ import {
   type CatalogService,
   type JourneyLang,
 } from "@/lib/whatsapp/journey-core";
+import { KAMAL_IDS } from "@/lib/whatsapp/kamal-bot-core";
 
 export const VLE_BOT_SIGNUP_URL =
   "https://www.rnos.in/become-dc-partner/apply?utm_source=whatsapp&utm_medium=bot&utm_campaign=vle_bot";
@@ -195,6 +196,7 @@ function menuMessage(profileName: string | null, opening?: string): BotMessage {
           {
             title: "Options",
             rows: [
+              { id: KAMAL_IDS.start, title: "CM KAMAL Yojana form", description: "UP ki mahilaon ke liye · form bharna FREE" },
               { id: BOT_IDS.apply, title: "Service ke liye apply", description: "Apni application online shuru karein" },
               { id: BOT_IDS.status, title: "Application status", description: "Apni application ki taaza jaankari" },
               { id: BOT_IDS.partner, title: "DC Partner kaise banein", description: "Signup aur partner ke fayde" },
