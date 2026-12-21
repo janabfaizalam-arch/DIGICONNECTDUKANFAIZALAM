@@ -30,6 +30,7 @@ const STATIC: Array<{ path: string; changeFrequency: Entry["changeFrequency"]; p
   { path: "/digital-services", changeFrequency: "monthly", priority: 0.7 },
   { path: "/blog", changeFrequency: "weekly", priority: 0.6 },
   { path: "/become-dc-partner", changeFrequency: "monthly", priority: 0.7 },
+  { path: "/cm-kamal-yojana", changeFrequency: "weekly", priority: 0.8 },
   { path: "/print", changeFrequency: "monthly", priority: 0.7 },
   { path: "/download-app", changeFrequency: "monthly", priority: 0.5 },
   { path: "/track-application", changeFrequency: "monthly", priority: 0.6 },

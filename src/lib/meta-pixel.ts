@@ -37,6 +37,7 @@ const PIXEL_PREFIXES = [
   "/credit-cards",
   "/contact",
   "/combo",
+  "/cm-kamal-yojana",
   "/privacy-policy",
   "/terms-and-conditions",
   "/cookie-policy",

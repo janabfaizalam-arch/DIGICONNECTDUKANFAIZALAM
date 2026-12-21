@@ -2963,3 +2963,105 @@ input[id*="email"],
   .dc-journey-cta { transition: none; }
   .dc-journey-cta:active { transform: none; }
 }
+
+/* ── CM KAMAL Yojana landing page (/cm-kamal-yojana) ─────────────────────
+   Soft saffron/pink washes, one accent at a time. WhatsApp green is used on
+   the WhatsApp buttons only, in a deep shade so white text passes AA.
+   Motion is transform/opacity only and is switched off under reduced motion. */
+.kamal-page {
+  --kamal-wa: #0f7a3d;
+  --kamal-wa-hover: #0b6633;
+}
+
+.kamal-hero-wash {
+  background:
+    radial-gradient(60% 55% at 90% 10%, rgba(255, 196, 150, 0.35), transparent 70%),
+    radial-gradient(50% 50% at 0% 85%, rgba(255, 190, 215, 0.3), transparent 70%),
+    linear-gradient(180deg, #fffaf6 0%, #ffffff 100%);
+}
+
+.kamal-soft-wash {
+  background: linear-gradient(180deg, #fff8f3 0%, #fff5f8 100%);
+}
+
+.kamal-cta-band {
+  background:
+    radial-gradient(70% 80% at 15% 0%, rgba(255, 186, 130, 0.4), transparent 70%),
+    radial-gradient(60% 80% at 100% 100%, rgba(255, 182, 210, 0.42), transparent 70%),
+    #fffaf5;
+}
+
+.kamal-card {
+  border-radius: 1rem;
+  background: #ffffff;
+  padding: 1.75rem;
+  box-shadow: 0 14px 40px -24px rgba(0, 29, 95, 0.35);
+  outline: 1px solid rgba(15, 23, 42, 0.06);
+}
+
+.kamal-wa-btn {
+  background: var(--kamal-wa, #0f7a3d);
+  box-shadow: 0 16px 32px -16px rgba(10, 90, 45, 0.75);
+  transition: transform 200ms ease, background-color 200ms ease;
+}
+
+.kamal-wa-btn:hover {
+  background: var(--kamal-wa-hover, #0b6633);
+  transform: translateY(-1px);
+}
+
+.kamal-wa-btn:active {
+  transform: scale(0.98);
+}
+
+.kamal-page a:focus-visible,
+.kamal-page summary:focus-visible,
+.kamal-wa-btn:focus-visible {
+  outline: 3px solid var(--dc-blue-bright);
+  outline-offset: 3px;
+}
+
+.kamal-pop-icon {
+  transition: transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.kamal-pop:hover .kamal-pop-icon,
+.kamal-pop:active .kamal-pop-icon {
+  transform: scale(1.14) rotate(-4deg);
+}
+
+.kamal-faq summary::-webkit-details-marker {
+  display: none;
+}
+
+@keyframes kamal-ring {
+  0% {
+    transform: scale(1);
+    opacity: 0.7;
+  }
+  80%,
+  100% {
+    transform: scale(1.6);
+    opacity: 0;
+  }
+}
+
+.kamal-shield-ring {
+  animation: kamal-ring 2.8s ease-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kamal-shield-ring {
+    animation: none;
+    opacity: 0;
+  }
+  .kamal-wa-btn,
+  .kamal-pop-icon {
+    transition: none;
+  }
+  .kamal-wa-btn:hover,
+  .kamal-pop:hover .kamal-pop-icon,
+  .kamal-pop:active .kamal-pop-icon {
+    transform: none;
+  }
+}

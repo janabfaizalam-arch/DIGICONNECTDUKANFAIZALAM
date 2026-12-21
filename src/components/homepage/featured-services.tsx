@@ -1,3 +1,6 @@
+import Link from "next/link";
+import { ArrowRight } from "lucide-react";
+
 import { HomepageSection, HomepageSectionHeader } from "@/components/homepage/ui";
 import { ServiceCard } from "@/components/homepage/service-card";
 import { Stagger, StaggerItem } from "@/components/homepage/motion";
@@ -75,6 +78,23 @@ export async function FeaturedServices() {
         actionHref="/services"
         actionLabel="All services"
       />
+
+      {/* CM KAMAL Yojana: free form filling, its own landing page. */}
+      <Link
+        href="/cm-kamal-yojana"
+        lang="hi"
+        className="lc-hi lg-card mb-5 flex items-center justify-between gap-4 px-5 py-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--dc-blue-bright)] sm:px-6"
+      >
+        <span className="min-w-0">
+          <span className="block text-[17px] font-bold text-[var(--dc-ink)]">
+            CM KAMAL योजना — फ़ॉर्म भरवाइए बिल्कुल <span className="text-[var(--dc-flame)]">FREE</span>
+          </span>
+          <span className="block text-sm text-[var(--dc-muted)]">
+            उत्तर प्रदेश की 18–60 साल की महिलाओं के लिए · WhatsApp पर
+          </span>
+        </span>
+        <ArrowRight className="h-5 w-5 shrink-0 text-[var(--dc-blue-bright)]" aria-hidden="true" />
+      </Link>
 
       {/* Desktop — lead beside an equal-height 2×2 */}
       <Stagger className="hidden gap-4 lg:grid lg:grid-cols-[1.05fr_1.2fr] lg:items-stretch">
