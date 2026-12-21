@@ -1,10 +1,11 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import {
   FileText,
   Filter,
   Image as ImageIcon,
+  Loader2,
   Mic,
   RefreshCw,
   Search,
@@ -90,6 +91,10 @@ export function InboxConversationList({
   totalUnread,
   loading,
   onRefresh,
+  total,
+  hasMore,
+  loadingMore,
+  onLoadMore,
 }: {
   conversations: InboxConversationSummary[];
   activeId: string | null;
@@ -101,10 +106,59 @@ export function InboxConversationList({
   totalUnread: number;
   loading: boolean;
   onRefresh: () => void;
+  /** How many conversations match the current filter, not how many are loaded. */
+  total: number;
+  hasMore: boolean;
+  loadingMore: boolean;
+  onLoadMore: () => void;
 }) {
   const filteredConversations = useMemo(() => {
     return conversations;
   }, [conversations]);
+
+  /*
+    Older chats load as you reach the bottom of the list.
+
+    Before this, the list asked for 50 conversations and never asked again, so
+    with 189 of them the oldest 139 could not be reached at all — and every new
+    chat pushed one more out of sight. Nothing was ever deleted; the screen
+    simply had no way to show it, which from the outside looks exactly like a
+    chat disappearing.
+
+    200px of slack rather than the exact bottom: a list that only loads once
+    the scrollbar is pinned always shows a gap before the next rows arrive.
+  */
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const loadMoreRef = useRef(onLoadMore);
+  loadMoreRef.current = onLoadMore;
+  const canLoadRef = useRef(false);
+  canLoadRef.current = hasMore && !loadingMore && !loading;
+
+  /*
+    A native listener, not React's `onScroll`.
+
+    The JSX prop is the obvious way to write this and it did not fire: the
+    element scrolled, a listener added by hand saw the event, and React's
+    handler never ran. `scroll` does not bubble, which is why it is the one
+    event where the synthetic system is worth stepping around rather than
+    debugging. Measured in Chromium against a 189-row list — with the prop the
+    list stayed at 50 rows through forty wheel events; with this it pages.
+
+    `passive` because the handler never calls preventDefault, and the browser
+    can then keep scrolling smooth instead of waiting on it.
+  */
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+
+    const onScroll = () => {
+      if (!canLoadRef.current) return;
+      if (el.scrollHeight - el.scrollTop - el.clientHeight < 200) loadMoreRef.current();
+    };
+
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => el.removeEventListener("scroll", onScroll);
+  }, []);
 
   return (
     <div className="flex h-full flex-col border-r border-ds-border bg-ds-surface">
@@ -188,7 +242,7 @@ export function InboxConversationList({
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto">
+      <div ref={scrollRef} className="flex-1 overflow-y-auto">
         {loading && conversations.length === 0 ? (
           <div className="space-y-3 p-4">
             {[1, 2, 3, 4, 5].map((i) => (
@@ -332,6 +386,33 @@ export function InboxConversationList({
               </button>
             );
           })
+        )}
+
+        {/*
+          The button is the fallback, not the mechanism. Scrolling loads the
+          next page on its own; this is here for a short list that cannot be
+          scrolled, for a keyboard, and so the count is stated rather than
+          left to be inferred from a list that keeps growing.
+        */}
+        {filteredConversations.length > 0 && (
+          <div className="flex flex-col items-center gap-1.5 px-3 py-4 text-[11px] text-ds-text-muted">
+            {hasMore ? (
+              <button
+                type="button"
+                onClick={onLoadMore}
+                disabled={loadingMore}
+                className="ds-pressable ds-focusable inline-flex items-center gap-1.5 rounded-full border border-ds-border bg-ds-surface px-3 py-1 font-semibold text-ds-text-secondary hover:bg-ds-surface-sunken hover:text-ds-text-primary disabled:opacity-60"
+              >
+                {loadingMore && <Loader2 className="h-3 w-3 animate-spin" />}
+                {loadingMore ? "Loading..." : "Load older chats"}
+              </button>
+            ) : null}
+            <span className="tabular-nums">
+              {hasMore
+                ? `Showing ${filteredConversations.length} of ${total}`
+                : `All ${filteredConversations.length} chat${filteredConversations.length === 1 ? "" : "s"}`}
+            </span>
+          </div>
         )}
       </div>
     </div>
