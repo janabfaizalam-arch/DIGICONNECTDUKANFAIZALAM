@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   KAMAL_IDS,
   KAMAL_SHEET_HEADERS,
+  aadhaarProblem,
+  kamalReminder,
   fillTrackId,
   kamalTrackId,
   parsePersonName,
@@ -329,5 +331,62 @@ describe("stored state and the sheet", () => {
 
   it("summarises fees", () => {
     expect(summaryText({ epicVerify: { status: "paid" }, dbtCheck: { status: "unpaid" } })).toMatch(/फ़ीस भरी[\s\S]*फ़ीस बाकी/);
+  });
+});
+
+describe("helping her through", () => {
+  const bodies = (d: ReturnType<typeof sent>) =>
+    d.messages.map((m) => (m.kind === "text" ? m.body : m.preview)).join("\n");
+  const atAadhaar = () => walk([{ text: "kamal" }, { text: "Sunita Devi" }, { replyId: KAMAL_IDS.sameMobile }]).state;
+
+  it("says what is wrong with an Aadhaar number", () => {
+    expect(aadhaarProblem("12345")).toMatch(/5\*? अंक/);
+    expect(aadhaarProblem("748481938774")).toMatch(/कोई एक अंक गलत/);
+    const d = sent(decideKamalReply(input({ text: "748481938774", state: atAadhaar() })));
+    expect(bodies(d)).toMatch(/कोई एक अंक गलत/);
+    expect(d.nextState.step).toBe("aadhaar");
+  });
+
+  it("explains it is not a loan, without counting a wrong answer", () => {
+    const state = walk([{ text: "kamal" }]).state;
+    const d = sent(decideKamalReply(input({ text: "लोन", state })));
+    expect(bodies(d)).toMatch(/लोन नहीं/);
+    expect(bodies(d)).toMatch(/पूरा नाम/);
+    expect(d.nextState).toMatchObject({ step: "name", retries: 0 });
+  });
+
+  it("tells her to link her mobile to Aadhaar first", () => {
+    const d = sent(decideKamalReply(input({ text: "आधार नंबर pr  मोबाइल नंबर लिंक नहीं है", state: atAadhaar() })));
+    expect(bodies(d)).toMatch(/आधार केंद्र या पोस्ट ऑफ़िस/);
+    expect(d.nextState.step).toBe("stopped");
+    // A real number is still read as one.
+    expect(sent(decideKamalReply(input({ text: AADHAAR, state: atAadhaar() }))).nextState.step).toBe("epic");
+  });
+
+  it("nudges once after 15 quiet minutes, twice per form at most", () => {
+    const state = walk([{ text: "kamal" }]).state;
+    const at = (min: number) => new Date(NOW.getTime() + min * 60_000);
+    expect(kamalReminder(state, "919876543210", at(10))).toBeNull();
+    const first = kamalReminder(state, "919876543210", at(16));
+    expect(first?.messages[0]).toMatchObject({ kind: "text" });
+    expect(JSON.stringify(first?.messages)).toMatch(/अधूरा[\s\S]*पूरा नाम/);
+    expect(first?.nextState).toMatchObject({ reminders: 1, updatedAt: state.updatedAt });
+    // Same pause: no second nudge.
+    expect(kamalReminder(first!.nextState, "919876543210", at(40))).toBeNull();
+    // She answers, goes quiet again: one more, then no more.
+    const later = sent(decideKamalReply(input({ text: "Sunita Devi", state: first!.nextState, now: at(50) }))).nextState;
+    expect(later.reminders).toBe(1);
+    const second = kamalReminder(later, "919876543210", at(70));
+    expect(second?.nextState.reminders).toBe(2);
+    const after = sent(decideKamalReply(input({ replyId: KAMAL_IDS.sameMobile, state: second!.nextState, now: at(80) }))).nextState;
+    expect(kamalReminder(after, "919876543210", at(120))).toBeNull();
+    // Never after a day, and never on a finished or stopped form.
+    expect(kamalReminder(state, "919876543210", at(21 * 60))).toBeNull();
+    expect(kamalReminder({ ...state, step: "stopped" }, "919876543210", at(30))).toBeNull();
+  });
+
+  it("keeps the reminder count in the stored state", () => {
+    const stored = { kamal_yojana: { step: "aadhaar", retries: 0, data: {}, startedAt: "x", updatedAt: "y", reminders: 1, remindedAt: "z" } };
+    expect(readKamalState(stored)).toMatchObject({ reminders: 1, remindedAt: "z" });
   });
 });

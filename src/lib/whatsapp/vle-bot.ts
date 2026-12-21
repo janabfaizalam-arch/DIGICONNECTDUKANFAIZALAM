@@ -166,7 +166,7 @@ async function effectMessages(
   return [];
 }
 
-async function sendAndRecord(
+export async function sendAndRecord(
   supabase: SupabaseClient,
   input: {
     conv: { id: string; customer_id: string | null };
