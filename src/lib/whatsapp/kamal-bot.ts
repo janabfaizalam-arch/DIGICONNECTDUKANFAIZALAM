@@ -19,6 +19,7 @@ import {
   pinToLookUp,
   readKamalState,
   type KamalData,
+  type KamalDecision,
   type KamalFeeKind,
   type KamalMessage,
   type KamalState,
@@ -82,6 +83,7 @@ export async function runKamalBot(input: {
 
   let nextState: KamalState = decision.nextState;
   const messages = [...decision.messages];
+  let saveNow = Boolean(decision.effects?.saveLead);
 
   const link = decision.effects?.createPaymentLink;
   if (link) {
@@ -93,16 +95,17 @@ export async function runKamalBot(input: {
     } else {
       // No link: carry on for free, the team checks this on the call.
       console.error("[kamal-bot] payment_link_failed", { kind: link.kind, error: created.error });
-      nextState = {
-        ...nextState,
-        step: link.kind === "epic" ? "pincode" : "confirm",
-        data: { ...nextState.data, [key]: { status: "skipped" } },
-      };
-      messages.push(paymentLinkFailedMessage(), ...followUpAfterFailedLink(link.kind, nextState));
+      const followUp = followUpAfterFailedLink(link.kind, { ...nextState, data: { ...nextState.data, [key]: { status: "skipped" } } });
+      messages.push(paymentLinkFailedMessage());
+      if (followUp.action === "send") {
+        nextState = followUp.nextState;
+        messages.push(...followUp.messages);
+        saveNow = saveNow || Boolean(followUp.effects?.saveLead);
+      }
     }
   }
 
-  if (decision.effects?.saveLead) {
+  if (saveNow && !nextState.leadId) {
     const leadId = await saveLead(supabase, { conv, data: nextState.data, destination, referral: message.referral ?? null });
     nextState = { ...nextState, leadId };
   }
@@ -131,10 +134,9 @@ export async function runKamalBot(input: {
   return { handled: true, sent, failed, handoff: decision.handoff, step: nextState.step };
 }
 
-/** The question that follows a fee offer, when no payment link could be made. */
-function followUpAfterFailedLink(kind: KamalFeeKind, state: KamalState): KamalMessage[] {
-  // Re-run the decision as if the person had said "no" to the fee.
-  const decision = decideKamalReply({
+/** What follows a fee offer when no payment link could be made: as if the person said no. */
+function followUpAfterFailedLink(kind: KamalFeeKind, state: KamalState): KamalDecision {
+  return decideKamalReply({
     type: "text",
     text: "nahi",
     replyId: null,
@@ -146,7 +148,6 @@ function followUpAfterFailedLink(kind: KamalFeeKind, state: KamalState): KamalMe
     state: { ...state, step: kind === "epic" ? "epic_offer" : "dbt_offer" },
     now: new Date(),
   });
-  return decision.action === "send" ? decision.messages : [];
 }
 
 async function saveState(supabase: SupabaseClient, convId: string, metadata: Record<string, unknown>, state: KamalState) {
@@ -257,7 +258,7 @@ async function saveLead(
       district: data.district ?? null,
       block: data.block ?? null,
       post_office: data.postOffice ?? null,
-      vidhan_sabha: data.vidhanSabha ?? null,
+      husband_name: data.husband ?? null,
       address: data.address ?? null,
       marital_status: data.marital ?? null,
       category: data.category ?? null,
@@ -297,8 +298,18 @@ async function appendToSheet(row: string[]): Promise<{ ok: true } | { ok: false;
       `spreadsheets/${spreadsheetId}/values/${encodeURIComponent(a1(SHEET_TAB, "A1"))}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
       { method: "POST", body: JSON.stringify({ values: [row] }) },
     );
+  const header = () =>
+    sheets(`spreadsheets/${spreadsheetId}/values/${encodeURIComponent(a1(SHEET_TAB, "A1"))}?valueInputOption=RAW`, {
+      method: "PUT",
+      body: JSON.stringify({ values: [KAMAL_SHEET_HEADERS] }),
+    });
   const first = await append();
-  if (first.ok) return { ok: true };
+  if (first.ok) {
+    // Keep the header row in step with the columns (they changed once).
+    const top = await header();
+    if (!top.ok) console.warn("[kamal-bot] sheet_header_failed", { error: top.error });
+    return { ok: true };
+  }
   if (!/unable to parse range/i.test(first.error)) return { ok: false, error: first.error };
 
   // First lead: make the tab, with its header row.
@@ -307,11 +318,8 @@ async function appendToSheet(row: string[]): Promise<{ ok: true } | { ok: false;
     body: JSON.stringify({ requests: [{ addSheet: { properties: { title: SHEET_TAB, gridProperties: { frozenRowCount: 1 } } } }] }),
   });
   if (!added.ok) return { ok: false, error: added.error };
-  const header = await sheets(
-    `spreadsheets/${spreadsheetId}/values/${encodeURIComponent(a1(SHEET_TAB, "A1"))}?valueInputOption=RAW`,
-    { method: "PUT", body: JSON.stringify({ values: [KAMAL_SHEET_HEADERS] }) },
-  );
-  if (!header.ok) return { ok: false, error: header.error };
+  const made = await header();
+  if (!made.ok) return { ok: false, error: made.error };
   const second = await append();
   return second.ok ? { ok: true } : { ok: false, error: second.error };
 }

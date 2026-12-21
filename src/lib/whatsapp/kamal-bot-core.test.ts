@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   KAMAL_IDS,
+  KAMAL_SHEET_HEADERS,
   decideKamalReply,
   isKamalTrigger,
   kamalSheetRow,
@@ -14,6 +15,7 @@ import {
   pinToLookUp,
   readKamalState,
   summaryText,
+  tehsilOptions,
   type KamalDecision,
   type KamalInput,
   type KamalState,
@@ -102,7 +104,7 @@ describe("the form", () => {
 
   it("starts for a chat from the Kamal ad, whatever its first message", () => {
     const d = sent(decideKamalReply(input({ text: "Hi", adText: "CM KAMAL योजना: फ़्री फ़ॉर्म आवेदन" })));
-    expect(d.nextState.step).toBe("eligible");
+    expect(d.nextState.step).toBe("name");
     expect(decideKamalReply(input({ text: "Hi", adText: "35+ Digital & Government Services" })).action).toBe("none");
   });
 
@@ -114,7 +116,6 @@ describe("the form", () => {
   it("walks the whole form to a saved lead, with no fees", () => {
     const { state, last } = walk([
       { text: "CM Kamal Yojna form bharna hai" },
-      { replyId: KAMAL_IDS.eligibleYes, type: "interactive" },
       { text: "Sunita Devi" },
       { replyId: KAMAL_IDS.sameMobile, type: "interactive" },
       { text: "2345 6789 0124" },
@@ -122,13 +123,14 @@ describe("the form", () => {
       { replyId: KAMAL_IDS.epicSkip, type: "interactive" },
       { text: "226028", pin: UP_PIN },
       { replyId: `${KAMAL_IDS.blockPrefix}0`, type: "interactive" },
-      { text: "Lucknow East" },
-      { text: "Gram Chinhat, Post Chinhat" },
+      { text: "Chinhat" },
       { replyId: `${KAMAL_IDS.maritalPrefix}married`, type: "interactive" },
+      { text: "Ramesh Kumar" },
       { replyId: `${KAMAL_IDS.categoryPrefix}obc`, type: "interactive" },
       { replyId: KAMAL_IDS.dbtSkip, type: "interactive" },
     ]);
-    expect(state.step).toBe("confirm");
+    expect(state.step).toBe("done");
+    expect(last.effects?.saveLead).toBe(true);
     expect(state.data).toMatchObject({
       name: "Sunita Devi",
       mobile: "9876543210",
@@ -136,29 +138,50 @@ describe("the form", () => {
       epic: "ABC1234567",
       pincode: "226028",
       district: "Lucknow",
-      block: "Chinhat",
-      vidhanSabha: "Lucknow East",
+      block: "Sarojini Nagar",
+      address: "Chinhat",
       marital: "married",
+      husband: "Ramesh Kumar",
       category: "obc",
       epicVerify: { status: "skipped" },
       dbtCheck: { status: "skipped" },
     });
-    // The summary never shows the full Aadhaar number.
-    const preview = last.messages.map((m) => (m.kind === "text" ? m.body : m.preview)).join("\n");
-    expect(preview).toContain("XXXX XXXX 0124");
-    expect(preview).not.toContain(AADHAAR);
-
-    const done = sent(decideKamalReply(input({ replyId: KAMAL_IDS.confirm, type: "interactive", state })));
-    expect(done.effects?.saveLead).toBe(true);
-    expect(done.nextState.step).toBe("done");
-    const body = done.messages[0].kind === "text" ? done.messages[0].body : "";
+    // The summary never shows the full Aadhaar number, and gives the callers.
+    const body = last.messages.map((m) => (m.kind === "text" ? m.body : m.preview)).join("\n");
+    expect(body).toContain("XXXX XXXX 0124");
+    expect(body).not.toContain(AADHAAR);
     for (const phone of ["7458968947", "9455062648", "7007890402"]) expect(body).toContain(phone);
+  });
+
+  it("offers the whole district's tehsils, this PIN's first", () => {
+    expect(tehsilOptions("Jalaun", ["Orai"])).toEqual(["Orai", "Jalaun", "Kalpi", "Konch", "Madhogarh"]);
+    expect(tehsilOptions("Jalaun", ["Konch"])[0]).toBe("Konch");
+    expect(tehsilOptions("Allahabad", [])).toContain("Meja");
+    expect(tehsilOptions("Somewhere", ["Block A", "Block A **"])).toEqual(["Block A"]);
+  });
+
+  it("asks the husband's name only when married, and opens more choices in one tap", () => {
+    const at = (step: KamalState["step"]): KamalState => ({ step, retries: 0, data: {}, startedAt: NOW.toISOString(), updatedAt: NOW.toISOString() });
+    const unmarried = sent(decideKamalReply(input({ replyId: `${KAMAL_IDS.maritalPrefix}unmarried`, type: "interactive", state: at("marital") })));
+    expect(unmarried.nextState.step).toBe("category");
+    const more = sent(decideKamalReply(input({ replyId: KAMAL_IDS.maritalMore, type: "interactive", state: at("marital") })));
+    expect(more.nextState.step).toBe("marital");
+    const widow = sent(decideKamalReply(input({ replyId: `${KAMAL_IDS.maritalPrefix}widow`, type: "interactive", state: more.nextState })));
+    expect(widow.nextState.data.marital).toBe("widow");
+    const ews = sent(decideKamalReply(input({ replyId: `${KAMAL_IDS.categoryPrefix}ews`, type: "interactive", state: at("category") })));
+    expect(ews.nextState.step).toBe("dbt_offer");
+  });
+
+  it("keeps every message free of greetings", () => {
+    const d = sent(decideKamalReply(input({ text: "kamal" })));
+    expect(d.messages).toHaveLength(1);
+    const body = d.messages[0].kind === "text" ? d.messages[0].body : "";
+    expect(body).not.toMatch(/नमस्ते|namaste|🙏/i);
   });
 
   it("asks for a payment link when the person wants EPIC verification", () => {
     const { state } = walk([
       { text: "kamal" },
-      { replyId: KAMAL_IDS.eligibleYes, type: "interactive" },
       { text: "Sunita" },
       { text: "9876543210" },
       { text: AADHAAR },
@@ -224,23 +247,25 @@ describe("the form", () => {
     expect(decideKamalReply(input({ text: "menu", state }))).toEqual({ action: "none", reason: "exit_to_menu" });
   });
 
-  it("stops for someone not eligible", () => {
-    const { state } = walk([{ text: "kamal" }, { replyId: KAMAL_IDS.eligibleNo, type: "interactive" }]);
-    expect(state.step).toBe("stopped");
-  });
 });
 
 describe("stored state and the sheet", () => {
   it("reads only a well-formed state", () => {
     expect(readKamalState({ kamal_yojana: { step: "bogus" } })).toBeNull();
     expect(readKamalState({ kamal_yojana: { step: "name", retries: 1, data: { name: "A" } } })?.step).toBe("name");
+    // Chats left mid-way in the first version of the form carry on.
+    expect(readKamalState({ kamal_yojana: { step: "vidhan_sabha", data: {} } })?.step).toBe("village");
+    expect(readKamalState({ kamal_yojana: { step: "eligible", data: {} } })?.step).toBe("name");
   });
 
   it("writes a sheet row in header order", () => {
-    const row = kamalSheetRow({ name: "Sunita Devi", aadhaar: AADHAAR, marital: "widow", category: "sc" }, "919876543210", "lead-1", NOW);
+    const row = kamalSheetRow({ name: "Sunita Devi", aadhaar: AADHAAR, marital: "married", husband: "Ramesh", address: "Chinhat", category: "sc" }, "919876543210", "lead-1", NOW);
+    expect(row).toHaveLength(KAMAL_SHEET_HEADERS.length);
+    expect(row[10]).toBe("Ramesh");
+    expect(row[11]).toBe("Chinhat");
     expect(row[0]).toBe("2026-12-21 11:30");
     expect(row[4]).toBe(AADHAAR);
-    expect(row[12]).toBe("Widow");
+    expect(row[12]).toBe("Married");
     expect(row[13]).toBe("SC");
     expect(row.at(-1)).toBe("lead-1");
   });
