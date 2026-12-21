@@ -2973,6 +2973,12 @@ input[id*="email"],
   --kamal-wa-hover: #0b6633;
 }
 
+.kamal-page h1,
+.kamal-page h2,
+.kamal-page h3 {
+  font-family: var(--font-kamal-heading), var(--font-devanagari), system-ui, sans-serif;
+}
+
 .kamal-hero-wash {
   background:
     radial-gradient(60% 55% at 90% 10%, rgba(255, 196, 150, 0.35), transparent 70%),
@@ -3050,7 +3056,48 @@ input[id*="email"],
   animation: kamal-ring 2.8s ease-out infinite;
 }
 
+/* Hero phone: a fake-3D tilt that relaxes over the first 500px of scroll
+   (scroll-driven animation where supported, a fixed gentle tilt elsewhere)
+   and a slow float. CSS only, so the hero needs no client JS. */
+.kamal-hero-stage {
+  perspective: 1200px;
+}
+
+.kamal-hero-tilt {
+  transform: rotateX(10deg) rotateY(-16deg);
+  transform-style: preserve-3d;
+}
+
+@supports (animation-timeline: scroll()) {
+  .kamal-hero-tilt {
+    animation: kamal-untilt linear both;
+    animation-timeline: scroll(root);
+    animation-range: 0 500px;
+  }
+}
+
+@keyframes kamal-untilt {
+  to {
+    transform: rotateX(0deg) rotateY(0deg);
+  }
+}
+
+.kamal-hero-float {
+  animation: kamal-float 6s ease-in-out infinite;
+}
+
+@keyframes kamal-float {
+  50% {
+    transform: translateY(-10px);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .kamal-hero-tilt,
+  .kamal-hero-float {
+    animation: none;
+    transform: none;
+  }
   .kamal-shield-ring {
     animation: none;
     opacity: 0;

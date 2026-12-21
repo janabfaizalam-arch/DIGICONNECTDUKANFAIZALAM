@@ -9,8 +9,6 @@ import {
   m,
   useInView,
   useReducedMotion,
-  useScroll,
-  useTransform,
 } from "framer-motion";
 
 /**
@@ -119,36 +117,6 @@ export function TickList({ items }: { items: string[] }) {
           </li>
         ))}
       </ul>
-    </KamalMotion>
-  );
-}
-
-/**
- * The hero phone: a gentle float plus a fake-3D tilt that relaxes as the page
- * scrolls. CSS perspective and rotate only — no WebGL. The children are server
- * rendered markup; this only adds the transform after hydration.
- */
-export function HeroPhone({ children }: { children: React.ReactNode }) {
-  const { scrollY } = useScroll();
-  const rotateX = useTransform(scrollY, [0, 500], [10, 0]);
-  const rotateY = useTransform(scrollY, [0, 500], [-16, 0]);
-  const reduce = useReducedMotion();
-
-  return (
-    <KamalMotion>
-      <div className="[perspective:1200px]">
-        <m.div
-          style={reduce ? undefined : { rotateX, rotateY, transformStyle: "preserve-3d" }}
-          className="will-change-transform"
-        >
-          <m.div
-            animate={reduce ? undefined : { y: [0, -10, 0] }}
-            transition={{ duration: 6, repeat: Infinity, ease: "easeInOut" }}
-          >
-            {children}
-          </m.div>
-        </m.div>
-      </div>
     </KamalMotion>
   );
 }

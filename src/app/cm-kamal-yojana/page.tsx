@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import dynamic from "next/dynamic";
+import { Poppins } from "next/font/google";
 import Link from "next/link";
 import {
   BadgeIndianRupee,
@@ -29,10 +30,24 @@ import {
   KAMAL_WHATSAPP_DISPLAY,
   KAMAL_WHATSAPP_URL,
 } from "@/components/kamal/content";
-import { CountUp, HeroPhone, Reveal, TickList } from "@/components/kamal/motion";
+import { CountUp, Reveal, TickList } from "@/components/kamal/motion";
 import { ChatBubbles, PhoneFrame } from "@/components/kamal/phone-mockup";
 import { business } from "@/lib/compliance/config";
 import { getCachedFooterSocialLinks } from "@/lib/homepage/cached";
+
+/*
+  Headings on this page are Hindi set in Poppins, whose Devanagari cut the
+  site layout does not preload (it only asks for Latin). Left to load on
+  demand, it arrived late on slow 4G and the hero heading repainted with it,
+  which is what Lighthouse measured as the LCP. This route-level instance
+  preloads the Devanagari subset here only; every other page is unchanged.
+*/
+const kamalHeading = Poppins({
+  subsets: ["latin", "devanagari"],
+  weight: ["600", "700"],
+  display: "swap",
+  variable: "--font-kamal-heading",
+});
 
 /* Below-the-fold motion is split into its own chunks. */
 const StepStory = dynamic(() => import("@/components/kamal/step-story").then((mod) => mod.StepStory));
@@ -193,7 +208,11 @@ export default async function CmKamalYojanaPage() {
 
   return (
     <>
-      <main id="main-content" lang="hi" className="lc-hi kamal-page overflow-x-clip bg-white text-[17px] text-[var(--dc-ink)] md:text-lg">
+      <main
+        id="main-content"
+        lang="hi"
+        className={`lc-hi kamal-page ${kamalHeading.variable} overflow-x-clip bg-white text-[17px] text-[var(--dc-ink)] md:text-lg`}
+      >
         {/* 1. Hero */}
         <section id="kamal-hero" aria-labelledby="kamal-hero-title" className="kamal-hero-wash relative">
           <div className="mx-auto grid max-w-6xl items-center gap-12 px-5 pb-16 pt-20 sm:pt-24 lg:grid-cols-[1.1fr_0.9fr] lg:gap-8 lg:pb-24 lg:pt-20">
@@ -248,17 +267,22 @@ export default async function CmKamalYojanaPage() {
             </div>
 
             <div aria-hidden="true" className="flex justify-center">
-              <HeroPhone>
-                <PhoneFrame>
-                  <ChatBubbles
-                    lines={[
-                      { from: "user", text: "CM Kamal Yojna form bharna hai" },
-                      { from: "bot", text: "नमस्ते 🙏 आपका फ़ॉर्म FREE भरा जाएगा।" },
-                      { from: "bot", text: "आवेदक महिला का पूरा नाम लिखें" },
-                    ]}
-                  />
-                </PhoneFrame>
-              </HeroPhone>
+              {/* CSS-only tilt + float (globals.css): the hero ships no client JS. */}
+              <div className="kamal-hero-stage">
+                <div className="kamal-hero-tilt">
+                  <div className="kamal-hero-float">
+                    <PhoneFrame>
+                      <ChatBubbles
+                        lines={[
+                          { from: "user", text: "CM Kamal Yojna form bharna hai" },
+                          { from: "bot", text: "नमस्ते 🙏 आपका फ़ॉर्म FREE भरा जाएगा।" },
+                          { from: "bot", text: "आवेदक महिला का पूरा नाम लिखें" },
+                        ]}
+                      />
+                    </PhoneFrame>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         </section>
