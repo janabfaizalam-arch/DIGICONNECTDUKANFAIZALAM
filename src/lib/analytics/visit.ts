@@ -135,32 +135,10 @@ export function isTrackablePath(path: string): boolean {
   return !/^\/(api|_next|favicon|robots|sitemap|manifest|sw\.js|icons?\/)/.test(path);
 }
 
-/**
- * The panels our own people work in.
- *
- * Before this existed, the admin panel was 40% of every "visit" — the owner
- * and staff refreshing their own dashboard were the site's biggest audience.
- * A tab that opens one of these is ours, and nothing it does is a visitor.
- */
-const STAFF_PATH = /^\/(admin|admin-login|dc-partner|ap|agent|agent-login|digi-partner\/login)(\/|$)/;
-
-export function isStaffPath(path: string): boolean {
-  return STAFF_PATH.test(path);
-}
-
-/**
- * Pages behind a sign-in: a customer's own dashboard, the panels, the auth
- * hand-offs. The person is real, but "which page did they open" is not the
- * question the visitor panel asks about them.
- */
-// The customer sign-in and sign-up pages stay public: they are where a
-// visitor becomes a customer, which is worth seeing.
-const PRIVATE_PATH =
-  /^\/(customer(?!\/(login|signup|forgot-password|reset-password)(\/|$))|dashboard|notifications|auth|unauthorized|invoice)(\/|$)/;
-
-export function isPrivatePath(path: string): boolean {
-  return isStaffPath(path) || PRIVATE_PATH.test(path);
-}
+// Staff and private paths live in ./visit-paths, which imports nothing, so the
+// browser-side visit tracker can use them without pulling this file's
+// `crypto` import (and with it the whole crypto polyfill) into every page.
+export { isPrivatePath, isStaffPath } from "./visit-paths";
 
 /**
  * Where an in-app browser says it is, when there is no referrer.

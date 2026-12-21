@@ -3,11 +3,12 @@
 import Link from "next/link";
 import Image from "@/components/ui/safe-image";
 import { Bell, LayoutDashboard, LogIn, Search, UserRound, WalletCards, X, AlertCircle, FileText, Gift, Info, CheckCircle2, Coins, ArrowRight, Check, Layers, Users, Inbox, BadgeCheck } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, useCallback, type ReactNode } from "react";
+import { useEffect, useRef, useState, useCallback, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 
 import { LogoutButton } from "@/components/auth/logout-button";
-import { createClient } from "@/lib/supabase/browser";
+import { loadBrowserClient } from "@/lib/supabase/browser-lazy";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { useAppSession } from "@/components/providers/session-provider";
 import { HeaderNav } from "@/components/header-nav";
 import { cn } from "@/lib/utils";
@@ -105,7 +106,17 @@ export function SiteHeader({ announcement }: { announcement?: ReactNode } = {}) 
   */
   const { user, role } = useAppSession();
   const pathname = usePathname();
-  const supabase = useMemo(() => createClient(), []);
+  // Loaded after hydration rather than bundled with every page; see browser-lazy.ts.
+  const [supabase, setSupabase] = useState<SupabaseClient | null>(null);
+  useEffect(() => {
+    let active = true;
+    void loadBrowserClient().then((client) => {
+      if (active) setSupabase(client);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
   const panelConfig = getPanelConfig(role);
   const agentShell = isAgentShellPath(pathname);
 

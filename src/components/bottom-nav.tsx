@@ -16,7 +16,6 @@ import {
   Wallet,
   type LucideIcon,
 } from "lucide-react";
-import { AnimatePresence, LazyMotion, domAnimation, m } from "framer-motion";
 
 import { isAuthRoutePath } from "@/lib/auth/auth-routes";
 import { useChromeHiddenOnScroll } from "@/lib/ui/use-chrome-visibility";
@@ -171,34 +170,32 @@ export function BottomNav() {
   }
 
   return (
-    <LazyMotion features={domAnimation} strict>
-      <nav
-        data-hidden={chromeHidden ? "true" : undefined}
-        className="bottom-nav-container dc-chrome-slide-down fixed bottom-0 left-0 right-0 z-[50] px-3 print:hidden md:hidden"
-        style={{ paddingBottom: "max(0.45rem, env(safe-area-inset-bottom))" }}
-        aria-label="Primary mobile navigation"
-      >
-        {/*
-          One floating glass bar rather than an edge-to-edge white strip. The
-          `overflow-visible` matters: the Apply control is lifted above the
-          bar's own box and would otherwise be cut in half by it.
-        */}
-        <div className="dc-tabbar mx-auto flex h-[var(--bottom-nav-height)] max-w-md items-stretch justify-around px-1.5">
-          {tabs.map((item) =>
-            item.id === "apply" ? (
-              <ApplyTab key={item.id} item={item} active={isActive(item)} />
-            ) : (
-              <Tab
-                key={item.id}
-                item={item}
-                active={isActive(item)}
-                inPlace={!!item.section && onDashboard}
-              />
-            ),
-          )}
-        </div>
-      </nav>
-    </LazyMotion>
+    <nav
+      data-hidden={chromeHidden ? "true" : undefined}
+      className="bottom-nav-container dc-chrome-slide-down fixed bottom-0 left-0 right-0 z-[50] px-3 print:hidden md:hidden"
+      style={{ paddingBottom: "max(0.45rem, env(safe-area-inset-bottom))" }}
+      aria-label="Primary mobile navigation"
+    >
+      {/*
+        One floating glass bar rather than an edge-to-edge white strip. The
+        `overflow-visible` matters: the Apply control is lifted above the
+        bar's own box and would otherwise be cut in half by it.
+      */}
+      <div className="dc-tabbar mx-auto flex h-[var(--bottom-nav-height)] max-w-md items-stretch justify-around px-1.5">
+        {tabs.map((item) =>
+          item.id === "apply" ? (
+            <ApplyTab key={item.id} item={item} active={isActive(item)} />
+          ) : (
+            <Tab
+              key={item.id}
+              item={item}
+              active={isActive(item)}
+              inPlace={!!item.section && onDashboard}
+            />
+          ),
+        )}
+      </div>
+    </nav>
   );
 }
 
@@ -210,30 +207,12 @@ function TabInner({ icon: Icon, label, active }: { icon: LucideIcon; label: stri
   return (
     <>
       {/*
-        The active pill is an opacity/scale transition rather than a shared
-        `layoutId`: layout projection is not in the `domAnimation` feature
-        bundle this component loads, and one sliding rectangle is not worth
-        the full motion build.
-
-        That swap saves nothing today — other components still import `motion`
-        directly, so the full build is in the graph regardless, and every route
-        measured byte-identical across the change. It is worth doing anyway
-        because this one is mounted by the root layout: while it imports the
-        full build, converting any of the others can never get the site off it.
+        The active pill fades and scales in with a CSS transition (see
+        .dc-tab-pill in globals.css). It used to be a framer-motion spring,
+        which put framer-motion into the JavaScript of every page because this
+        bar is mounted by the root layout.
       */}
-      <AnimatePresence initial={false}>
-        {active ? (
-          <m.span
-            key="pill"
-            initial={{ opacity: 0, scale: 0.82 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.82 }}
-            transition={{ type: "spring", stiffness: 420, damping: 30 }}
-            className="dc-tab-pill"
-            aria-hidden="true"
-          />
-        ) : null}
-      </AnimatePresence>
+      <span className="dc-tab-pill" data-active={active ? "true" : undefined} aria-hidden="true" />
       <span className="relative z-10 flex flex-col items-center justify-center gap-[3px]">
         <Icon className={`h-[19px] w-[19px] ${active ? "stroke-[2.4]" : "stroke-[1.9]"}`} aria-hidden="true" />
         <span className="max-w-[4.75rem] truncate text-[10px] font-bold tracking-wide">{label}</span>

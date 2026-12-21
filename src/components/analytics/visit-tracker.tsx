@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import { usePathname } from "next/navigation";
 
-import { isPrivatePath, isStaffPath } from "@/lib/analytics/visit";
+import { isPrivatePath, isStaffPath } from "@/lib/analytics/visit-paths";
 
 /**
  * The few lines that tell the panel somebody is here.

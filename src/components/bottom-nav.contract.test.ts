@@ -159,17 +159,15 @@ describe("the app's bottom tab bar", () => {
   });
 
   /**
-   * This component is mounted by the root layout, so it is on every page. As
-   * long as it imports the full `motion` build, no amount of converting the
-   * other components can take the site off it — which is the only reason this
-   * is worth pinning. It is not a size win on its own: thirty other files
-   * still import `motion` directly, and every route measured byte-identical
-   * when this one was converted.
+   * This component is mounted by the root layout, so whatever it imports is in
+   * the JavaScript of every page. Its one animation (the active-tab pill) is a
+   * CSS transition, which is what took framer-motion out of the pages that
+   * do not use it themselves (/about went from ~30 KB gzipped of motion code
+   * to none). Keep it that way.
    */
-  it("uses the lazy motion bundle rather than the full one", () => {
-    expect(nav).toContain("LazyMotion");
-    expect(nav).toContain("domAnimation");
-    expect(nav).not.toMatch(/\bmotion\.[a-z]/);
+  it("does not import framer-motion", () => {
+    expect(nav).not.toMatch(/from ["']framer-motion["']/);
+    expect(nav).toContain('className="dc-tab-pill"');
   });
 });
 

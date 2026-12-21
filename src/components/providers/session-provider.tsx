@@ -3,7 +3,7 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { User } from "@supabase/supabase-js";
 
-import { createClient } from "@/lib/supabase/browser";
+import { loadBrowserClient } from "@/lib/supabase/browser-lazy";
 import { AUTH_LOGOUT_EVENT } from "@/lib/auth/logout-destinations";
 
 /**
@@ -82,7 +82,7 @@ async function resolveRole(user: User): Promise<AppRole> {
     return "admin";
   }
 
-  const supabase = createClient();
+  const supabase = await loadBrowserClient();
   if (!supabase) return "customer";
 
   try {
@@ -121,13 +121,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (typeof window === "undefined") return;
 
-    const supabase = createClient();
-    if (!supabase) {
-      setState({ user: null, role: null, ready: true });
-      return;
-    }
-
     let mounted = true;
+    let unsubscribe: (() => void) | null = null;
 
     const signOut = () => {
       if (mounted) setState({ user: null, role: null, ready: true });
@@ -169,36 +164,47 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       it comes back with no user, the session was stale and `adopt(null)`
       signs the chrome out.
     */
-    void supabase.auth.getSession().then(({ data }) => {
-      if (loggedOut || !data.session?.user) return;
-      void adopt(data.session.user);
-    });
+    // Supabase is loaded on demand (see browser-lazy.ts) so it stays out of
+    // the JavaScript every page hydrates with.
+    void loadBrowserClient().then((supabase) => {
+      if (!mounted) return;
+      if (!supabase) {
+        setState({ user: null, role: null, ready: true });
+        return;
+      }
 
-    void supabase.auth.getUser().then(({ data }) => {
-      if (loggedOut) {
-        signOut();
-        return;
-      }
-      void adopt(data.user ?? null);
-    });
+      void supabase.auth.getSession().then(({ data }) => {
+        if (loggedOut || !data.session?.user) return;
+        void adopt(data.session.user);
+      });
 
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === "SIGNED_OUT" || !session?.user) {
-        signOut();
-        return;
-      }
-      if (new URLSearchParams(window.location.search).get("loggedOut") === "1") {
-        signOut();
-        return;
-      }
-      void adopt(session.user);
+      void supabase.auth.getUser().then(({ data }) => {
+        if (loggedOut) {
+          signOut();
+          return;
+        }
+        void adopt(data.user ?? null);
+      });
+
+      const {
+        data: { subscription },
+      } = supabase.auth.onAuthStateChange((event, session) => {
+        if (event === "SIGNED_OUT" || !session?.user) {
+          signOut();
+          return;
+        }
+        if (new URLSearchParams(window.location.search).get("loggedOut") === "1") {
+          signOut();
+          return;
+        }
+        void adopt(session.user);
+      });
+      unsubscribe = () => subscription.unsubscribe();
     });
 
     return () => {
       mounted = false;
-      subscription.unsubscribe();
+      unsubscribe?.();
       window.removeEventListener(AUTH_LOGOUT_EVENT, signOut);
     };
   }, []);
