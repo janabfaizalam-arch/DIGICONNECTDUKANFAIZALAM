@@ -6,11 +6,12 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { createAdminNotification } from "@/lib/admin-notifications";
 import { getRazorpayClient } from "@/lib/razorpay";
-import { a1, sheets } from "@/lib/sheets/service-sheet";
+import { appendKamalRow } from "@/lib/whatsapp/kamal-sheet";
 import type { MetaInboundMessage } from "@/lib/whatsapp/meta-cloud";
 import {
-  KAMAL_SHEET_HEADERS,
   decideKamalReply,
+  fillTrackId,
+  kamalTrackId,
   kamalSheetRow,
   maskAadhaar,
   paymentLinkFailedMessage,
@@ -26,9 +27,6 @@ import {
   type PinLookup,
 } from "@/lib/whatsapp/kamal-bot-core";
 
-/** The team's CM KAMAL sheet; the bot writes to its own tab there. */
-const DEFAULT_SHEET_ID = "1PtVgDQX-JCS0SHWI4_4bsC1mPdxcWRWLTFAz3U9CZlg";
-const SHEET_TAB = "WhatsApp Bot";
 /** Our WhatsApp number: Razorpay sends the person back here after paying. */
 const BUSINESS_WA = "917571062710";
 
@@ -108,12 +106,14 @@ export async function runKamalBot(input: {
   if (saveNow && !nextState.leadId) {
     const leadId = await saveLead(supabase, { conv, data: nextState.data, destination, referral: message.referral ?? null });
     nextState = { ...nextState, leadId };
+    const trackId = kamalTrackId(leadId);
+    for (let i = 0; i < messages.length; i += 1) messages[i] = fillTrackId(messages[i], trackId);
   }
 
   let sent = 0;
   let failed = 0;
   for (const m of messages) {
-    if (await input.send(m, `kamal_${nextState.step}`)) sent += 1;
+    if (await input.send(fillTrackId(m, null), `kamal_${nextState.step}`)) sent += 1;
     else failed += 1;
   }
 
@@ -276,50 +276,17 @@ async function saveLead(
   if (error) console.error("[kamal-bot] could not save lead", { code: error.code, message: error.message });
   const leadId = (row as { id?: string } | null)?.id ?? `wa-${conv.id.slice(0, 8)}-${Date.now()}`;
 
-  const sheet = await appendToSheet(kamalSheetRow(data, destination, leadId, new Date()));
+  const sheet = await appendKamalRow(kamalSheetRow(data, destination, leadId, new Date()));
   if (!sheet.ok) console.error("[kamal-bot] sheet_append_failed", { error: sheet.error });
 
   await createAdminNotification(supabase, {
     type: "new_lead",
     title: "Naya CM Kamal Yojana form (WhatsApp)",
     message:
-      `${data.name ?? "-"} · ${data.mobile ?? destination} · ${data.district ?? "-"} · ` +
+      `${kamalTrackId(leadId)} · ${data.name ?? "-"} · ${data.mobile ?? destination} · ${data.district ?? "-"} · ` +
       `Aadhaar ${data.aadhaar ? maskAadhaar(data.aadhaar) : "-"}${sheet.ok ? " · Sheet mein add" : " · Sheet FAIL"}`,
     relatedType: "lead",
     relatedId: conv.id,
   });
   return leadId;
-}
-
-async function appendToSheet(row: string[]): Promise<{ ok: true } | { ok: false; error: string }> {
-  const spreadsheetId = process.env.KAMAL_YOJANA_SHEET_ID?.trim() || DEFAULT_SHEET_ID;
-  const append = () =>
-    sheets(
-      `spreadsheets/${spreadsheetId}/values/${encodeURIComponent(a1(SHEET_TAB, "A1"))}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
-      { method: "POST", body: JSON.stringify({ values: [row] }) },
-    );
-  const header = () =>
-    sheets(`spreadsheets/${spreadsheetId}/values/${encodeURIComponent(a1(SHEET_TAB, "A1"))}?valueInputOption=RAW`, {
-      method: "PUT",
-      body: JSON.stringify({ values: [KAMAL_SHEET_HEADERS] }),
-    });
-  const first = await append();
-  if (first.ok) {
-    // Keep the header row in step with the columns (they changed once).
-    const top = await header();
-    if (!top.ok) console.warn("[kamal-bot] sheet_header_failed", { error: top.error });
-    return { ok: true };
-  }
-  if (!/unable to parse range/i.test(first.error)) return { ok: false, error: first.error };
-
-  // First lead: make the tab, with its header row.
-  const added = await sheets(`spreadsheets/${spreadsheetId}:batchUpdate`, {
-    method: "POST",
-    body: JSON.stringify({ requests: [{ addSheet: { properties: { title: SHEET_TAB, gridProperties: { frozenRowCount: 1 } } } }] }),
-  });
-  if (!added.ok) return { ok: false, error: added.error };
-  const made = await header();
-  if (!made.ok) return { ok: false, error: made.error };
-  const second = await append();
-  return second.ok ? { ok: true } : { ok: false, error: second.error };
 }
