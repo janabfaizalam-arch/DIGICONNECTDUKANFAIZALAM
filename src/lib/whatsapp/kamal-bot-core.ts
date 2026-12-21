@@ -144,6 +144,10 @@ export type KamalState = {
   updatedAt: string;
   /** Set once the lead is saved, so it is never saved twice. */
   leadId?: string;
+  /** Reminders sent for this form so far; there are at most KAMAL_MAX_REMINDERS. */
+  reminders?: number;
+  /** When the last reminder went out. */
+  remindedAt?: string;
 };
 
 export type KamalMessage =
@@ -198,6 +202,11 @@ const RE_EXIT = /^\s*(menu|मेनू|cancel|band karo|बंद|stop form)\s*
 const RE_HUMAN = /(team se baat|baat karni|call karo|human|agent|insaan|टीम से बात)/i;
 const RE_YES = /^\s*(haan|han|ha|haa|yes|y|ji|ji haan|hanji|ok|okay|theek|हाँ|हां|जी|जी हाँ)\s*[.!]*\s*$/i;
 const RE_NO = /^\s*(nahi|nahin|na|no|n|नहीं|ना)\s*[.!]*\s*$/i;
+/** "Is this a loan?": many people read the ad as one. */
+const RE_LOAN = /(\bloan\b|\blon\b|लोन|ऋण|\bkarz|\bkarj|कर्ज|क़र्ज़)/i;
+/** "My Aadhaar has no mobile linked": the OTP cannot reach her yet. */
+const RE_NOT_LINKED = /(link|लिंक|जुड़ा|जुडा|जुड़|जुड|लगा|laga|chadh|चढ़|चढ)/i;
+const RE_NOT = /(nahi|nahin|nhi|nai|नहीं|नही|नई|\bna\b|\bno\b|not)/i;
 const RE_PAID = /(paid|pay kar diya|payment ho gaya|payment kar diya|bhej diya|ho gaya|kar diya|पेमेंट|भुगतान)/i;
 
 /** The message opens or names the Kamal Yojana form. */
@@ -249,6 +258,14 @@ export function parseAadhaar(text: string | null): string | null {
   const digits = asciiDigits(String(text ?? "")).replace(/[\s-]/g, "");
   if (!/^[2-9]\d{11}$/.test(digits)) return null;
   return verhoeffValid(digits) ? digits : null;
+}
+
+/** Why a typed Aadhaar number was not accepted, said so she can fix it. */
+export function aadhaarProblem(text: string | null): string {
+  const digits = asciiDigits(String(text ?? "")).replace(/\D/g, "");
+  if (!digits) return "आधार कार्ड पर लिखा *12 अंकों* का नंबर लिखें।";
+  if (digits.length !== 12) return `आधार नंबर *12 अंकों* का होता है, आपने *${digits.length}* अंक लिखे हैं। कार्ड देखकर दोबारा लिखें।`;
+  return "लगता है *कोई एक अंक गलत* है। आधार कार्ड देखकर ध्यान से दोबारा लिखें।";
 }
 
 /** "XXXX XXXX 1234": the only form of an Aadhaar number the bot shows back. */
@@ -561,6 +578,7 @@ function next(input: KamalInput, step: KamalStep, data: KamalData, retries = 0):
     startedAt: input.state?.startedAt ?? iso,
     updatedAt: iso,
     ...(input.state?.leadId && step === "done" ? { leadId: input.state.leadId } : {}),
+    ...(input.state?.reminders ? { reminders: input.state.reminders } : {}),
   };
 }
 
@@ -585,7 +603,7 @@ function start(input: KamalInput): KamalDecision {
 }
 
 /** A wrong answer: ask again twice, then hand the chat to the team. */
-function retry(input: KamalInput, state: KamalState): KamalDecision {
+function retry(input: KamalInput, state: KamalState, messages?: KamalMessage[]): KamalDecision {
   if (state.retries >= 2) {
     return {
       action: "send",
@@ -596,7 +614,7 @@ function retry(input: KamalInput, state: KamalState): KamalDecision {
   }
   return {
     action: "send",
-    messages: retryMessage(state.step, state.data, input.waNumber),
+    messages: messages ?? retryMessage(state.step, state.data, input.waNumber),
     nextState: next(input, state.step, state.data, state.retries + 1),
     handoff: false,
   };
@@ -731,7 +749,9 @@ function stepAnswer(input: KamalInput, state: KamalState): KamalDecision {
     }
     case "aadhaar": {
       const aadhaar = parseAadhaar(t);
-      return aadhaar ? send(input, [askEpic()], "epic", { ...data, aadhaar }) : retry(input, state);
+      return aadhaar
+        ? send(input, [askEpic()], "epic", { ...data, aadhaar })
+        : retry(input, state, [text(`⚠️ ${aadhaarProblem(t)}`)]);
     }
     case "epic": {
       const epic = parseEpic(t);
@@ -829,7 +849,106 @@ export function decideKamalReply(input: KamalInput): KamalDecision {
       handoff: false,
     };
   }
+  const side = sideQuestion(input, state);
+  if (side) return side;
   return stepAnswer(input, state);
+}
+
+/**
+ * Not an answer but a worry: "is this a loan?", "my Aadhaar has no mobile
+ * linked". Answered plainly; the wrong-answer count is not touched.
+ */
+function sideQuestion(input: KamalInput, state: KamalState): KamalDecision | null {
+  const t = String(input.text ?? "");
+  if (!t || input.replyId || t.length > 120) return null;
+  if (state.step === "mobile" || state.step === "aadhaar") {
+    if (RE_NOT_LINKED.test(t) && RE_NOT.test(t) && asciiDigits(t).replace(/\D/g, "").length < 10) {
+      return send(input, [notLinkedMessage()], "stopped", state.data);
+    }
+  }
+  if (RE_LOAN.test(t)) {
+    return {
+      action: "send",
+      messages: [loanMessage(), ...currentQuestion(state.step, state.data, input.waNumber)],
+      nextState: next(input, state.step, state.data, state.retries),
+      handoff: false,
+    };
+  }
+  return null;
+}
+
+const loanMessage = () =>
+  text(
+    "ℹ️ यह *लोन नहीं* है। यह *CM KAMAL योजना* का फ़ॉर्म है, जो हम *FREE* भरते हैं। " +
+      "कोई पैसा उधार नहीं मिलता और कुछ लौटाना नहीं है।",
+  );
+
+const notLinkedMessage = () =>
+  text(
+    "फ़ॉर्म के लिए *आधार से मोबाइल लिंक* होना ज़रूरी है, क्योंकि OTP उसी पर आता है।\n\n" +
+      "पहले नज़दीकी *आधार केंद्र या पोस्ट ऑफ़िस* जाकर मोबाइल लिंक कराएँ। " +
+      "लिंक होने के बाद यहाँ *kamal* लिखें, फ़ॉर्म फिर से शुरू हो जाएगा।",
+  );
+
+/** The question the form is waiting on, asked again as it was first asked. */
+function currentQuestion(step: KamalStep, data: KamalData, waNumber: string): KamalMessage[] {
+  switch (step) {
+    case "name":
+      return [text("आवेदक महिला का *पूरा नाम* लिखें (आधार जैसा)।")];
+    case "mobile":
+      return [askMobile(waNumber)];
+    case "aadhaar":
+      return [askAadhaar()];
+    case "epic":
+      return [askEpic()];
+    case "pincode":
+      return [askPincode()];
+    case "district":
+      return [askDistrict()];
+    case "block_text":
+      return [askBlockText(data)];
+    case "village":
+      return [askVillage()];
+    case "husband":
+      return [askHusband()];
+    default:
+      return retryMessage(step, data, waNumber);
+  }
+}
+
+/* ── Reminder ──────────────────────────────────────────────────────────── */
+
+/** Quiet this long after the bot's last question, she gets one nudge. */
+export const KAMAL_REMIND_AFTER_MS = 15 * 60 * 1000;
+/** After this, WhatsApp's 24-hour window is too close: no nudge. */
+export const KAMAL_REMIND_UNTIL_MS = 20 * 60 * 60 * 1000;
+export const KAMAL_MAX_REMINDERS = 2;
+
+const NO_REMINDER_STEPS: KamalStep[] = ["done", "stopped", "epic_pay", "dbt_pay"];
+
+/**
+ * The nudge for a form left half-way, or null when none is due: one per
+ * pause, at most KAMAL_MAX_REMINDERS per form, never while a fee link waits.
+ */
+export function kamalReminder(
+  state: KamalState | null,
+  waNumber: string,
+  now: Date,
+): { messages: KamalMessage[]; nextState: KamalState } | null {
+  if (!state || NO_REMINDER_STEPS.includes(state.step)) return null;
+  const reminders = state.reminders ?? 0;
+  if (reminders >= KAMAL_MAX_REMINDERS) return null;
+  const quiet = now.getTime() - new Date(state.updatedAt).getTime();
+  if (!Number.isFinite(quiet) || quiet < KAMAL_REMIND_AFTER_MS || quiet > KAMAL_REMIND_UNTIL_MS) return null;
+  // Asked before for this pause: the bot only updates updatedAt on her reply.
+  if (state.remindedAt && state.remindedAt >= state.updatedAt) return null;
+  return {
+    messages: [
+      text("⏰ आपका *CM KAMAL* फ़ॉर्म अधूरा है। बस 2 मिनट और लगेंगे 🙏"),
+      ...currentQuestion(state.step, state.data, waNumber),
+    ],
+    nextState: { ...state, reminders: reminders + 1, remindedAt: now.toISOString() },
+  };
 }
 
 /** The step whose answer needs a PIN code lookup first, and the PIN to look up. */
@@ -862,6 +981,8 @@ export function readKamalState(metadata: unknown): KamalState | null {
     startedAt: typeof r.startedAt === "string" ? r.startedAt : new Date(0).toISOString(),
     updatedAt: typeof r.updatedAt === "string" ? r.updatedAt : new Date(0).toISOString(),
     ...(typeof r.leadId === "string" ? { leadId: r.leadId } : {}),
+    ...(Number(r.reminders) > 0 ? { reminders: Math.floor(Number(r.reminders)) } : {}),
+    ...(typeof r.remindedAt === "string" ? { remindedAt: r.remindedAt } : {}),
   };
 }
 
