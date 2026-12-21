@@ -9,7 +9,7 @@ import { usePathname } from "next/navigation";
 import { useToast } from "@/components/providers/toast-provider";
 import { Button } from "@/components/ui/button";
 import { AUTH_LOGOUT_EVENT, inferLogoutPortal } from "@/lib/auth/logout-destinations";
-import { createClient } from "@/lib/supabase/browser";
+import { loadBrowserClient } from "@/lib/supabase/browser-lazy";
 
 type LogoutButtonProps = {
   className?: string;
@@ -62,7 +62,7 @@ export function LogoutButton({
 
       // Best-effort: clear any browser-visible Supabase remnants.
       try {
-        const supabase = createClient();
+        const supabase = await loadBrowserClient();
         await supabase?.auth.signOut({ scope: "local" });
       } catch {
         // Server already cleared httpOnly cookies.

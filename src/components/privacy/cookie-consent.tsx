@@ -64,7 +64,16 @@ export function CookieConsent() {
     closeSettings();
   }
 
-  const showBanner = consent === null;
+  /*
+    The banner is in the server HTML so a first-time visitor sees it on the
+    first paint rather than after hydration (it was the page's largest paint,
+    seconds late on a slow phone). Until the client can read the cookie
+    (`consent === undefined`) it is rendered but hidden by CSS, and
+    /consent-banner-gate.js reveals it when no dc_consent cookie exists.
+    Once hydrated, `data-open` shows it for an undecided visitor and a saved
+    choice removes it.
+  */
+  const showBanner = consent === null || consent === undefined;
   // Accept and Reject share one style on purpose: neither is the "default".
   const choiceButton = "border border-slate-900 bg-slate-900 text-white hover:bg-slate-800";
   const buttonBase =
@@ -75,7 +84,8 @@ export function CookieConsent() {
       {showBanner ? (
         <section
           aria-labelledby={bannerHeadingId}
-          className="fixed inset-x-3 bottom-[calc(var(--bottom-nav-height)+env(safe-area-inset-bottom)+0.75rem)] z-[70] mx-auto max-w-3xl rounded-2xl border border-slate-200 bg-white p-4 text-slate-800 shadow-[0_18px_42px_rgba(15,23,42,0.22)] print:hidden md:bottom-4 md:p-5"
+          data-open={consent === null ? "true" : undefined}
+          className="dc-consent-banner fixed inset-x-3 bottom-[calc(var(--bottom-nav-height)+env(safe-area-inset-bottom)+0.75rem)] z-[70] mx-auto max-w-3xl rounded-2xl border border-slate-200 bg-white p-4 text-slate-800 shadow-[0_18px_42px_rgba(15,23,42,0.22)] print:hidden md:bottom-4 md:p-5"
         >
           <h2 id={bannerHeadingId} className="text-base font-extrabold text-slate-950">
             Your privacy choices

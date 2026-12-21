@@ -878,6 +878,39 @@ body:has([data-announcement="true"]) .homepage-mobile-shell.home-option3 {
   border-radius: 0.95rem;
   background: var(--dc-blue-soft);
   pointer-events: none;
+  opacity: 0;
+  transform: scale(0.82);
+  /* A slight overshoot, standing in for the spring this used to run on. */
+  transition:
+    opacity 0.2s ease-out,
+    transform 0.32s cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+
+/*
+  Cookie banner: in the server HTML, hidden until either the gate script
+  (public/consent-banner-gate.js) finds no dc_consent cookie or the hydrated
+  component marks it open. See src/components/privacy/cookie-consent.tsx.
+*/
+@media screen {
+  .dc-consent-banner {
+    display: none;
+  }
+
+  html.dc-consent-pending .dc-consent-banner,
+  .dc-consent-banner[data-open="true"] {
+    display: block;
+  }
+}
+
+.dc-tab-pill[data-active="true"] {
+  opacity: 1;
+  transform: scale(1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-tab-pill {
+    transition: none;
+  }
 }
 
 /* Apply — the one raised control. */

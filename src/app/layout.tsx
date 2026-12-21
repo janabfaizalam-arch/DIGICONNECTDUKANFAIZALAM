@@ -53,6 +53,11 @@ const ibmPlexSans = IBM_Plex_Sans({
   display: "swap",
   weight: ["400", "500", "600", "700"],
   variable: "--font-dcp",
+  // Not preloaded: only the DC Partners panel uses it, and four preloaded
+  // weights on every public page competed with that page's own CSS and JS.
+  // The @font-face rules stay, so the panel still loads it the moment it
+  // renders text in this face.
+  preload: false,
 });
 
 /**
@@ -71,6 +76,9 @@ const notoDevanagari = Noto_Sans_Devanagari({
   subsets: ["devanagari", "latin"],
   display: "swap",
   variable: "--font-devanagari",
+  // Not preloaded: the Devanagari file is ~120 KB and most pages are English.
+  // Pages written in Hindi still get it as soon as their `.lc-hi` text renders.
+  preload: false,
 });
 
 /**
@@ -84,6 +92,9 @@ const playfair = Playfair_Display({
   style: ["italic"],
   display: "swap",
   variable: "--font-display",
+  // Not preloaded: only a few headlines use it; with display: swap they paint
+  // in the fallback serif first and pick this up when it arrives.
+  preload: false,
 });
 
 export const metadata: Metadata = {
@@ -173,7 +184,17 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    // suppressHydrationWarning: /consent-banner-gate.js may add a class to
+    // <html> before React hydrates.
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        {/*
+          Reveals the server-rendered cookie banner for a visitor with no saved
+          choice, so it paints with the page instead of after hydration. A
+          same-origin file, not an inline script: the CSP is unchanged.
+        */}
+        <script src="/consent-banner-gate.js" async />
+      </head>
       <body className={`${poppins.variable} ${inter.variable} ${ibmPlexSans.variable} ${playfair.variable} ${notoDevanagari.variable} font-sans antialiased`}>
         <SessionProvider>
         <ToastProvider>
