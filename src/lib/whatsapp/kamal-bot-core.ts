@@ -117,6 +117,8 @@ export type KamalData = {
   mobile?: string;
   aadhaar?: string;
   epic?: string;
+  /** She has no voter ID yet: the team helps her get one before the form. */
+  noEpic?: boolean;
   pincode?: string;
   state?: string;
   district?: string;
@@ -148,6 +150,8 @@ export type KamalState = {
   reminders?: number;
   /** When the last reminder went out. */
   remindedAt?: string;
+  /** Stopped after wrong answers at this step: a right answer next picks it up again. */
+  resumeStep?: KamalStep;
 };
 
 export type KamalMessage =
@@ -207,6 +211,21 @@ const RE_LOAN = /(\bloan\b|\blon\b|लोन|ऋण|\bkarz|\bkarj|कर्ज|�
 /** "My Aadhaar has no mobile linked": the OTP cannot reach her yet. */
 const RE_NOT_LINKED = /(link|लिंक|जुड़ा|जुडा|जुड़|जुड|लगा|laga|chadh|चढ़|चढ)/i;
 const RE_NOT = /(nahi|nahin|nhi|nai|नहीं|नही|नई|\bna\b|\bno\b|not)/i;
+/** "No (voter card)": short, no number in it. */
+const RE_NO_CARD = /^\s*(\S+\s+){0,4}?(nahi|nahin|nhi|nai|nah|nahi?n?|na|no|not|नहीं|नही|ना)\b[\s\S]{0,25}$/i;
+/** Her form is already filled: she wants its status, or the money. */
+const RE_STATUS =
+  /(status|stutas|statas|स्थिति|स्टेटस|bhar (chuka|chuki|gaya|gya|diya|di)|bhara (ja )?chuka|fill ho|ho (gaya|gya|chuka)|हो गया|भर (चुका|दिया|गया)|reject|रिजेक्ट|paise?\s*(kab|milenge|aaye|aayega)|पैसे? (कब|मिलेंगे)|dbt[\s\S]{0,20}check|check[\s\S]{0,20}dbt|adhura (nhi|nahi)|kist|installment|किस्त)/i;
+/** Another scheme or job form, not this one. */
+const RE_OTHER_SERVICE =
+  /(\b(railway|rrb|grade\s*d|shadi|anudan|silai|selai|selae|silae|machine|masen|pension|ration|ayushman|kisan|scholarship|chhatravriti|awas|naukri)\b|शादी अनुदान|सिलाई|मशीन|पेंशन|राशन कार्ड|आयुष्मान|छात्रवृत्ति|आवास योजना|नौकरी)/i;
+/** "Tomorrow", "not with me now": she will answer later. */
+const RE_LATER =
+  /(\bkal\b|\bkl\b|\bkaal\b|कल|baad (me|mein|m)|बाद में|abhi (nahi|nhi|nai|na)\b|अभी नहीं|(pass|paas|pas) (nahi|nhi|nai)|पास नहीं|ghar (pe|pr|par) (nahi|nhi|nai)|घर पर नहीं)/i;
+/** The Click-to-WhatsApp ad's ready-made first message, sent again. */
+const RE_AD_GREETING = /^\s*(hello! can i get more info on this\?|नमस्ते! क्या मुझे इस बारे में और पता चल सकता है\?)\s*$/i;
+/** "Yes, this number" typed instead of tapped. */
+const RE_SAME_NUMBER = /^\s*(yahi|yhi|yehi|yahi\s*hai|same|isi|is\s*(par|pr|pe)|ispe|yeh?\s*(hi|wala)|haa?n?|han\s*ji|ji|ji\s*haan|yes|ok|okay)\b[\s\S]{0,20}$/i;
 const RE_PAID = /(paid|pay kar diya|payment ho gaya|payment kar diya|bhej diya|ho gaya|kar diya|पेमेंट|भुगतान)/i;
 
 /** The message opens or names the Kamal Yojana form. */
@@ -268,6 +287,17 @@ export function aadhaarProblem(text: string | null): string {
   return "लगता है *कोई एक अंक गलत* है। आधार कार्ड देखकर ध्यान से दोबारा लिखें।";
 }
 
+/** Why a typed EPIC number was not accepted, said so she can fix it. */
+export function epicProblem(text: string | null): string {
+  const t = asciiDigits(String(text ?? "")).replace(/\s+/g, "");
+  const example = "3 अंग्रेज़ी अक्षर + 7 अंक, जैसे *ABC1234567*";
+  if (/[\u0900-\u097F]/.test(t)) return `EPIC नंबर *अंग्रेज़ी* अक्षरों में लिखें: ${example}।`;
+  const letters = t.match(/[A-Za-z]/g)?.length ?? 0;
+  const digits = t.match(/\d/g)?.length ?? 0;
+  if (!letters && !digits) return `वोटर कार्ड पर लिखा EPIC नंबर लिखें: ${example}।`;
+  return `EPIC नंबर में ${example} होते हैं। आपने *${letters}* अक्षर और *${digits}* अंक लिखे हैं। कार्ड देखकर दोबारा लिखें।`;
+}
+
 /** "XXXX XXXX 1234": the only form of an Aadhaar number the bot shows back. */
 export function maskAadhaar(aadhaar: string): string {
   return `XXXX XXXX ${aadhaar.slice(-4)}`;
@@ -299,6 +329,9 @@ export function parsePincode(text: string | null): string | null {
 
 /** Words people send that are not names ("ok", "test", "kkkk"). */
 const NOT_A_NAME = /^(ok|okay|oky|but|test|testing|hello|hii+|hey|thik|theek|done|yes|no|haan|nahi|abc|xyz|asdf|name|naam|mahila|madam|sir)$/i;
+/** Words of a sentence, not of a name: "Free machine ka Yojana", "Form ho Gaya H". */
+const SENTENCE_WORD =
+  /^(ka|ki|ke|ko|se|me|mein|par|pr|hai|h|he|hain|ho|hua|gaya|gya|kaise|kya|kab|kyu|mera|meri|mujhe|hum|form|from|faram|yojana|yojna|scheme|check|status|dbt|bharna|bhar|karna|krna|kare|kre|fill|free|machine|grade|railway|loan|apply|aadhar|aadhaar|adhar|number|card|chahiye|batao|bataye|jankari|info|wala|wali|liye|bhaiya|bhai|kamalyojna|cmkamalyojna)$/i;
 
 /** A person's name for the form: a real-looking name, not "Okay But" or "Kkkk". */
 export function parsePersonName(text: string | null): string | null {
@@ -306,6 +339,7 @@ export function parsePersonName(text: string | null): string | null {
   if (!name) return null;
   const words = name.split(" ");
   if (words.some((w) => NOT_A_NAME.test(w.replace(/[.'-]/g, "")))) return null;
+  if (words.length > 5 || words.some((w) => SENTENCE_WORD.test(w.replace(/[.'-]/g, "")))) return null;
   // The same letter over and over ("Kkkk", "aaaa") is not a name.
   if (words.some((w) => /^(\p{L})\1{2,}$/iu.test(w))) return null;
   if ((name.match(/\p{L}/gu)?.length ?? 0) < 3) return null;
@@ -493,7 +527,7 @@ export function summaryText(data: KamalData): string {
   const category = CATEGORY_OPTIONS.find((o) => o.id === data.category)?.title ?? "-";
   return [
     `${data.name ?? "-"} · ${data.mobile ?? "-"}`,
-    `आधार ${data.aadhaar ? maskAadhaar(data.aadhaar) : "-"} · EPIC ${data.epic ?? "-"}`,
+    `आधार ${data.aadhaar ? maskAadhaar(data.aadhaar) : "-"} · EPIC ${data.epic ?? (data.noEpic ? "नहीं है" : "-")}`,
     `${data.address ?? "-"}, ${data.block ?? "-"}, ${data.district ?? "-"} ${data.pincode ?? ""}`.trim(),
     `${marital}${data.husband ? ` (पति: ${data.husband})` : ""} · ${category}`,
     `EPIC चेक: ${feeLine(data.epicVerify)} · DBT चेक: ${feeLine(data.dbtCheck)}`,
@@ -608,7 +642,7 @@ function retry(input: KamalInput, state: KamalState, messages?: KamalMessage[]):
     return {
       action: "send",
       messages: [text("कुछ दिक्कत आ रही है, टीम जल्दी यहीं जवाब देगी।")],
-      nextState: { ...next(input, state.step, state.data, state.retries + 1), step: "stopped" },
+      nextState: { ...next(input, state.step, state.data, state.retries + 1), step: "stopped", resumeStep: state.step },
       handoff: true,
     };
   }
@@ -744,8 +778,19 @@ function stepAnswer(input: KamalInput, state: KamalState): KamalDecision {
       return name ? send(input, [askMobile(input.waNumber)], "mobile", { ...data, name }) : retry(input, state);
     }
     case "mobile": {
-      const mobile = input.replyId === KAMAL_IDS.sameMobile ? parseMobile(input.waNumber) : parseMobile(t);
-      return mobile ? send(input, [askAadhaar()], "aadhaar", { ...data, mobile }) : retry(input, state);
+      const typedSame = !input.replyId && RE_SAME_NUMBER.test(String(t ?? "")) && !parseMobile(t);
+      const mobile =
+        input.replyId === KAMAL_IDS.sameMobile || typedSame ? parseMobile(input.waNumber) : parseMobile(t);
+      if (mobile) return send(input, [askAadhaar()], "aadhaar", { ...data, mobile });
+      if (RE_NO.test(String(t ?? ""))) {
+        return {
+          action: "send",
+          messages: [text("ठीक है, आधार से जुड़ा *दूसरा मोबाइल नंबर* (10 अंक) लिखें।")],
+          nextState: next(input, state.step, data, state.retries),
+          handoff: false,
+        };
+      }
+      return retry(input, state);
     }
     case "aadhaar": {
       const aadhaar = parseAadhaar(t);
@@ -755,7 +800,11 @@ function stepAnswer(input: KamalInput, state: KamalState): KamalDecision {
     }
     case "epic": {
       const epic = parseEpic(t);
-      return epic ? send(input, [epicOffer()], "epic_offer", { ...data, epic }) : retry(input, state);
+      if (epic) return send(input, [epicOffer()], "epic_offer", { ...data, epic });
+      if (!/\d/.test(String(t ?? "")) && RE_NO_CARD.test(String(t ?? ""))) {
+        return send(input, [noEpicMessage(), askPincode()], "pincode", { ...data, epic: undefined, noEpic: true });
+      }
+      return retry(input, state, [text(`⚠️ ${epicProblem(t)}`)]);
     }
     case "epic_offer":
       return feeAnswer(input, state, "epic");
@@ -832,6 +881,8 @@ export function decideKamalReply(input: KamalInput): KamalDecision {
   if (trigger && (!isKamalActive(state) || state?.step === "done" || input.replyId === KAMAL_IDS.start)) {
     return start(input);
   }
+  const resumed = resumeAfterStop(input);
+  if (resumed) return resumed;
   if (!isKamalActive(state) || !state) return { action: "none", reason: "not_in_form" };
 
   // Leaving the form: menu goes back to the regular bot, team hands over.
@@ -842,9 +893,15 @@ export function decideKamalReply(input: KamalInput): KamalDecision {
     return send(input, [handoffMessage()], "stopped", state.data, { handoff: true });
   }
   if (input.type !== "text" && input.type !== "interactive" && input.type !== "button") {
+    const ask =
+      input.type === "audio" || input.type === "voice"
+        ? "🎤 आवाज़ वाला मैसेज हम सुन नहीं पाते। कृपया *लिखकर* जवाब दें।"
+        : input.type === "image" || input.type === "document"
+          ? "📷 फ़ोटो से फ़ॉर्म नहीं भर पाते। कार्ड देखकर नंबर *लिखकर* भेजें।"
+          : "कृपया *लिखकर* जवाब दें।";
     return {
       action: "send",
-      messages: [text("कृपया *लिखकर* जवाब दें।"), ...retryMessage(state.step, state.data, input.waNumber)],
+      messages: [text(ask), ...currentQuestion(state.step, state.data, input.waNumber)],
       nextState: next(input, state.step, state.data, state.retries),
       handoff: false,
     };
@@ -866,16 +923,70 @@ function sideQuestion(input: KamalInput, state: KamalState): KamalDecision | nul
       return send(input, [notLinkedMessage()], "stopped", state.data);
     }
   }
-  if (RE_LOAN.test(t)) {
+  const askAgain = (lead: KamalMessage[], extra: Partial<KamalState> = {}): KamalDecision => ({
+    action: "send",
+    messages: [...lead, ...currentQuestion(state.step, state.data, input.waNumber)],
+    nextState: { ...next(input, state.step, state.data, state.retries), ...extra },
+    handoff: false,
+  });
+  if (RE_AD_GREETING.test(t)) return askAgain([]);
+  if (RE_LOAN.test(t)) return askAgain([loanMessage()]);
+  // Answers to the fee questions are buttons; leave their words alone.
+  const midFees = state.step === "epic_offer" || state.step === "dbt_offer";
+  // Names and places are free text: "Kisan Nagar" is a mohalla, not a scheme.
+  const freeText = midFees || ["district", "block_text", "village", "husband"].includes(state.step);
+  if (!freeText && RE_OTHER_SERVICE.test(t) && !RE_TRIGGER.test(t)) {
+    return send(input, [otherServiceMessage()], "stopped", state.data, { handoff: true });
+  }
+  if (!freeText && RE_STATUS.test(t)) {
+    return send(input, [statusMessage()], "stopped", state.data, { handoff: true });
+  }
+  const needsDocument = ["mobile", "aadhaar", "epic", "pincode"].includes(state.step);
+  if (needsDocument && RE_LATER.test(t) && !/\d{6,}/.test(asciiDigits(t))) {
     return {
       action: "send",
-      messages: [loanMessage(), ...currentQuestion(state.step, state.data, input.waNumber)],
-      nextState: next(input, state.step, state.data, state.retries),
+      messages: [laterMessage()],
+      // No reminders: she said when she will answer.
+      nextState: { ...next(input, state.step, state.data, state.retries), reminders: KAMAL_MAX_REMINDERS },
       handoff: false,
     };
   }
   return null;
 }
+
+/**
+ * The form stopped after wrong answers, and her next message is the right
+ * answer to that question after all ("AAC1234567" just after the third try):
+ * carry on from there, unless the team has taken over the chat.
+ */
+function resumeAfterStop(input: KamalInput): KamalDecision | null {
+  const state = input.state;
+  if (!state || state.step !== "stopped" || !state.resumeStep || input.staffRepliedRecently) return null;
+  const decision = stepAnswer(input, { ...state, step: state.resumeStep, retries: 0 });
+  if (decision.action !== "send" || decision.nextState.step === state.resumeStep) return null;
+  return decision;
+}
+
+const noEpicMessage = () =>
+  text(
+    "कोई बात नहीं। योजना के लिए *वोटर ID* ज़रूरी है, टीम नया वोटर ID बनवाने में मदद करेगी। " +
+      "अभी बाकी जानकारी भर लेते हैं।",
+  );
+
+const statusMessage = () =>
+  text(
+    "अगर फ़ॉर्म पहले भर चुका है, तो अपनी *आवेदन संख्या या Track ID* यहीं भेजें। टीम स्थिति देखकर बताएगी।\n\n" +
+      "नया फ़ॉर्म भरना हो तो *kamal* लिखें।",
+  );
+
+const otherServiceMessage = () =>
+  text(
+    "यह फ़ॉर्म सिर्फ़ *CM KAMAL योजना* का है। आपकी सेवा के बारे में टीम यहीं जवाब देगी।\n\n" +
+      "सारी सेवाएँ देखने के लिए *menu* लिखें।",
+  );
+
+const laterMessage = () =>
+  text("ठीक है 🙏 जब जानकारी पास हो, तब यहीं भेज दें। फ़ॉर्म वहीं से आगे बढ़ेगा।");
 
 const loanMessage = () =>
   text(
@@ -983,6 +1094,7 @@ export function readKamalState(metadata: unknown): KamalState | null {
     ...(typeof r.leadId === "string" ? { leadId: r.leadId } : {}),
     ...(Number(r.reminders) > 0 ? { reminders: Math.floor(Number(r.reminders)) } : {}),
     ...(typeof r.remindedAt === "string" ? { remindedAt: r.remindedAt } : {}),
+    ...(STEPS.includes(r.resumeStep as KamalStep) ? { resumeStep: r.resumeStep as KamalStep } : {}),
   };
 }
 
@@ -1050,7 +1162,7 @@ export function kamalSheetRow(data: KamalData, waNumber: string, leadId: string,
     "Pati ka naam": data.husband ?? "",
     Mobile: data.mobile ?? "",
     Aadhaar: data.aadhaar ?? "",
-    EPIC: data.epic ?? "",
+    EPIC: data.epic ?? (data.noEpic ? "Nahi hai (naya banwana)" : ""),
     District: data.district ?? "",
     Tehsil: data.block ?? "",
     "Gaon / Mohalla": data.address ?? "",

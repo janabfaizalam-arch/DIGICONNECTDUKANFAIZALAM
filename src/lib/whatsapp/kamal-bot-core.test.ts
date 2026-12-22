@@ -4,6 +4,7 @@ import {
   KAMAL_IDS,
   KAMAL_SHEET_HEADERS,
   aadhaarProblem,
+  epicProblem,
   kamalReminder,
   fillTrackId,
   kamalTrackId,
@@ -388,5 +389,93 @@ describe("helping her through", () => {
   it("keeps the reminder count in the stored state", () => {
     const stored = { kamal_yojana: { step: "aadhaar", retries: 0, data: {}, startedAt: "x", updatedAt: "y", reminders: 1, remindedAt: "z" } };
     expect(readKamalState(stored)).toMatchObject({ reminders: 1, remindedAt: "z" });
+  });
+});
+
+describe("what real chats from the ad needed", () => {
+  const bodies = (d: ReturnType<typeof sent>) =>
+    d.messages.map((m) => (m.kind === "text" ? m.body : m.preview)).join("\n");
+  const at = (answers: Array<Partial<KamalInput>>) => walk([{ text: "kamal" }, ...answers]).state;
+  const atMobile = () => at([{ text: "Sunita Devi" }]);
+  const atEpic = () => at([{ text: "Sunita Devi" }, { replyId: KAMAL_IDS.sameMobile }, { text: AADHAAR }]);
+
+  it("does not take a sentence for her name", () => {
+    for (const s of ["Free machine ka Yojana", "Form ho Gaya H", "RB grade D ka form  bharna hai", "Cmkamalyojna ka DBT  kaise check kre"]) {
+      expect(parsePersonName(s), s).toBeNull();
+    }
+    for (const s of ["Ichha Devi", "Soni devi", "Shubhangini tiwari", "Saniya fatima", "Bharti Devi", "Kalavati"]) {
+      expect(parsePersonName(s), s).not.toBeNull();
+    }
+  });
+
+  it("reads a typed 'yes, this number' and a 'no'", () => {
+    expect(sent(decideKamalReply(input({ text: "Yhi nb h", state: atMobile() }))).nextState.step).toBe("aadhaar");
+    const no = sent(decideKamalReply(input({ text: "Nahi", state: atMobile() })));
+    expect(bodies(no)).toMatch(/दूसरा मोबाइल नंबर/);
+    expect(no.nextState).toMatchObject({ step: "mobile", retries: 0 });
+  });
+
+  it("goes on without a voter ID, marked for the team", () => {
+    for (const s of ["Nah h", "Nahi hai", "Wobji nahi hai", "Vo to nhi hai"]) {
+      const d = sent(decideKamalReply(input({ text: s, state: atEpic() })));
+      expect(d.nextState.step, s).toBe("pincode");
+      expect(d.nextState.data.noEpic, s).toBe(true);
+      expect(bodies(d)).toMatch(/वोटर ID/);
+    }
+  });
+
+  it("says what is wrong with an EPIC number", () => {
+    expect(epicProblem("AAC 123456")).toMatch(/\*3\* अक्षर और \*6\* अंक/);
+    expect(epicProblem("आशय123456")).toMatch(/अंग्रेज़ी/);
+  });
+
+  it("picks the form up again when the right answer comes just after it stopped", () => {
+    let state = atEpic();
+    for (const s of ["AAC 123456", "xyz", "abc"]) state = sent(decideKamalReply(input({ text: s, state }))).nextState;
+    expect(state).toMatchObject({ step: "stopped", resumeStep: "epic" });
+    expect(sent(decideKamalReply(input({ text: "ABC1234567", state }))).nextState.step).toBe("epic_offer");
+    // Not once the team is in the chat.
+    expect(decideKamalReply(input({ text: "ABC1234567", state, staffRepliedRecently: true })).action).toBe("none");
+  });
+
+  it("hands status questions and other schemes to the team", () => {
+    for (const s of ["Mera from bhar chuka hai mujhe stutas check Krna hai", "Form ho Gaya H", "Reject bta diya h", "Ab paise milenge", "Cmkamalyojna ka DBT  kaise check kre"]) {
+      const d = sent(decideKamalReply(input({ text: s, state: at([]) })));
+      expect(d.nextState.step, s).toBe("stopped");
+      expect(d.handoff, s).toBe(true);
+      expect(bodies(d)).toMatch(/आवेदन संख्या/);
+    }
+    for (const s of ["RB grade D ka form  bharna hai", "Shadi anudan yojana ke bare me jankari", "Selae masen ka faram bharna hai", "Railway ka form fill karna hai"]) {
+      const d = sent(decideKamalReply(input({ text: s, state: atEpic() })));
+      expect(bodies(d), s).toMatch(/सिर्फ़ \*CM KAMAL/);
+      expect(d.handoff).toBe(true);
+    }
+    // A mohalla called "Kisan Nagar" is an answer, not a scheme.
+    const village = at([{ text: "Sunita Devi" }, { replyId: KAMAL_IDS.sameMobile }, { text: AADHAAR }, { text: "ABC1234567" }]);
+    expect(village.step).toBe("epic_offer");
+  });
+
+  it("waits quietly when she will send it later", () => {
+    const state = at([{ text: "Sunita Devi" }, { replyId: KAMAL_IDS.sameMobile }]);
+    const d = sent(decideKamalReply(input({ text: "Kl dengy bhaiya", state })));
+    expect(bodies(d)).toMatch(/जब जानकारी पास हो/);
+    expect(d.nextState).toMatchObject({ step: "aadhaar", reminders: 2 });
+    expect(kamalReminder(d.nextState, "919876543210", new Date(NOW.getTime() + 30 * 60_000))).toBeNull();
+  });
+
+  it("re-asks on the ad's greeting, a voice note or a photo, without counting a wrong answer", () => {
+    const greeting = sent(decideKamalReply(input({ text: "Hello! Can I get more info on this?", state: atMobile() })));
+    expect(greeting.nextState).toMatchObject({ step: "mobile", retries: 0 });
+    const voice = sent(decideKamalReply(input({ type: "audio", text: "[Voice message]", state: atEpic() })));
+    expect(bodies(voice)).toMatch(/आवाज़[\s\S]*वोटर ID/);
+    const photo = sent(decideKamalReply(input({ type: "image", text: "[Image]", state: atEpic() })));
+    expect(bodies(photo)).toMatch(/फ़ोटो/);
+    expect(photo.nextState.retries).toBe(0);
+  });
+
+  it("writes a missing voter ID into the sheet and the summary", () => {
+    expect(summaryText({ noEpic: true })).toMatch(/EPIC नहीं है/);
+    const row = kamalSheetRow({ noEpic: true }, "919876543210", "lead-1", NOW);
+    expect(row[KAMAL_SHEET_HEADERS.indexOf("EPIC")]).toBe("Nahi hai (naya banwana)");
   });
 });
