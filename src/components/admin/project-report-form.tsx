@@ -77,6 +77,19 @@ const PROMOTER_CATEGORIES = [
   "Divyang",
 ];
 
+/**
+ * The loan term a scheme's DPR is drawn for: the scheme's own term, at most
+ * the five years the bank format projects (CM-YUVA: 4). Kept as typed when
+ * the admin changed it from the previous scheme's term.
+ */
+function schemeTenure(current: DprInput, next: DprInput["scheme"]) {
+  const termOf = (id: DprInput["scheme"]) =>
+    Math.min(5, schemeFor({ ...current, scheme: id })?.defaultTenureYears ?? 5);
+  return current.tenureYears === termOf(current.scheme) || current.tenureYears === 5
+    ? termOf(next)
+    : current.tenureYears;
+}
+
 function firstEligible(
   schemeId: DprInput["scheme"],
   sector: "all" | DprInput["sector"],
@@ -302,6 +315,7 @@ export function ProjectReportForm({
     initial.templateId ?? firstEligible(initial.scheme, "all"),
   );
   const [sector, setSector] = useState<"all" | DprInput["sector"]>("all");
+  const [search, setSearch] = useState("");
   const initialCost = id ? toLakh(buildDpr(initial).cost.total) : null;
   const [costLakh, setCostLakh] = useState<number | null>(initialCost ?? 10);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -333,9 +347,19 @@ export function ProjectReportForm({
   const rule = SCHEME_RULES[input.scheme];
   const allowedSectors = sectorsFor(input.scheme);
   const groups = useMemo(
-    () => templatesFor(input.scheme, sector),
-    [input.scheme, sector],
+    () => templatesFor(input.scheme, sector, search),
+    [input.scheme, sector, search],
   );
+  const found = groups.reduce((n, g) => n + g.templates.length, 0);
+  /** Typing a name picks the first business it matches, if the current one doesn't. */
+  function changeSearch(next: string) {
+    setSearch(next);
+    const matches = templatesFor(input.scheme, sector, next);
+    const current = templateById(template);
+    if (current && matches.some((g) => g.templates.some((t) => t.id === current.id))) return;
+    const first = matches[0]?.templates[0];
+    if (first) setTemplate(first.id);
+  }
   const limit =
     input.scheme !== "none"
       ? schemeFor({
@@ -360,6 +384,7 @@ export function ProjectReportForm({
       ...current,
       scheme: next,
       ownContributionPct: null,
+      tenureYears: schemeTenure(current, next),
     }));
     const nextSector =
       sector !== "all" && !sectorsFor(next).includes(sector) ? "all" : sector;
@@ -445,6 +470,9 @@ export function ProjectReportForm({
       // The bank DPR format: yearly equal instalments, no moratorium,
       // interest on the opening balance, subsidy kept in the TDR.
       bankFormat: true,
+      // One column a year of the loan, as the CA's file: CM-YUVA's 4-year
+      // loan gives a 4-year DPR (the schema floor is 3).
+      years: Math.min(10, Math.max(3, Math.ceil(input.tenureYears || 5))),
       moratoriumMonths: 0,
       repaymentFrequency: "yearly",
       repaymentMethod: "equal_principal",
@@ -575,6 +603,24 @@ export function ProjectReportForm({
             </Field>
             <Field
               guide="templateId"
+              label="Kaam dhoondhiye"
+              className="md:col-span-2"
+              help={
+                search.trim()
+                  ? found
+                    ? `${found} kaam mile — neeche list mein chuniye`
+                    : "Is naam se koi kaam nahi mila; dusra naam likhiye (jaise chakki, tent, salon)"
+                  : "Naam likhiye — jaise tent house, aata chakki, salon, e-rickshaw, ro plant"
+              }
+            >
+              <AdminInput
+                value={search}
+                onChange={(e) => changeSearch(e.target.value)}
+                placeholder="Jaise tent house"
+              />
+            </Field>
+            <Field
+              guide="templateId"
               label="Kaam / business (product) *"
               className="md:col-span-2"
             >
@@ -582,6 +628,9 @@ export function ProjectReportForm({
                 value={template}
                 onChange={(e) => setTemplate(e.target.value)}
               >
+                {found === 0 && templateById(template) ? (
+                  <option value={template}>{templateById(template)!.label}</option>
+                ) : null}
                 {groups.map((group) => (
                   <optgroup key={group.group} label={group.label}>
                     {group.templates.map((t) => (
@@ -930,6 +979,17 @@ export function ProjectReportForm({
                     value={input.tenureYears}
                     onChange={(v) => set("tenureYears", v ?? 5)}
                     suffix="saal"
+                  />
+                </Field>
+                <Field
+                  guide="drawingsPerYear"
+                  label="Ghar kharch / drawings (Rs. saalana)"
+                  className="col-span-2"
+                >
+                  <NumberBox
+                    label="Ghar kharch / drawings (Rs. saalana)"
+                    value={input.drawingsPerYear}
+                    onChange={(v) => set("drawingsPerYear", v ?? 0)}
                   />
                 </Field>
               </div>

@@ -70,3 +70,29 @@ describe("eligibility warnings", () => {
     expect(eligibilityIssues({ ...young, scheme: "cmyuva" }).join(" ")).toContain("kam se kam 21");
   });
 });
+
+describe("finding a business by any of its names", () => {
+  const found = (q: string, scheme: Parameters<typeof templatesFor>[0] = "cmyuva") =>
+    templatesFor(scheme, "all", q).flatMap((g) => g.templates.map((t) => t.id));
+
+  it("finds the CA file's wording and the Hindi names", () => {
+    expect(found("tent house renting serviceing")).toContain("tent-house");
+    expect(found("aata chakki")).toContain("flour-mill");
+    expect(found("chakki")).toContain("flour-mill");
+    expect(found("RO plant")).toContain("packaged-water");
+    expect(found("barber")).toContain("mens-salon");
+    expect(found("dhan kutai")).toContain("rice-mill");
+  });
+
+  it("still applies the scheme: PMEGP offers no shop", () => {
+    expect(found("mobile shop", "pmegp")).not.toContain("mobile-shop");
+    expect(found("mobile shop", "cmyuva")).toContain("mobile-shop");
+  });
+
+  it("lists everything for an empty search, every business once", () => {
+    const all = TEMPLATES.map((t) => t.id);
+    expect(new Set(all).size).toBe(all.length);
+    expect(all.length).toBeGreaterThanOrEqual(110);
+    expect(found("", "none").sort()).toEqual([...all].sort());
+  });
+});

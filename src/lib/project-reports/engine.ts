@@ -1103,9 +1103,12 @@ export function buildDpr(input: DprInput): DprReport {
     const currentAssets = stock + b.debtors + Math.max(0, cash);
     const currentLiabilities = b.creditors + means.ccLimit + (bank ? 0 : nextYearPrincipal) + Math.max(0, -cash);
     const tnw = contributed + reserves + subsidy - prelimLeft;
-    // Bank format: "bank interest" is the term loan and CC interest together.
-    const ccInterestNet = ccInterest * (index < subventionYears ? 1 - subventionPct / 100 : 1);
-    const interestServiced = bank ? tlInterestNet + ccInterestNet : tlInterestNet;
+    // Bank format: "bank interest" is the term loan and CC interest together,
+    // in full. The unit pays the bank all of it; any subvention comes back as
+    // other income and is already inside the cash accrual — exactly as a CA's
+    // CM-YUVA file works it (bank interest 0.47 = 0.42 TL + 0.05 CC, though
+    // the state refunds all of it).
+    const interestServiced = bank ? loan.interest + ccInterest : tlInterestNet;
     const debtService = interestServiced + loan.principal;
     const dscr = loan.principal > 0 || (!bank && debtService > 0) ? (cashAccrual + interestServiced) / debtService : null;
     if (dscr !== null) {

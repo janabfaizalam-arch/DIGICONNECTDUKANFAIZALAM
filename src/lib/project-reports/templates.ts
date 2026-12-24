@@ -36,6 +36,8 @@ export type ProjectTemplate = {
   group: ActivityGroup;
   /** Schemes that do not fund this activity even though its sector qualifies. */
   notFor: SchemeId[];
+  /** Other names for the business, matched by the form's search. */
+  aliases: string[];
   capitalItems: CapitalItem[];
   products: Product[];
   rawMaterials: RawMaterial[];
@@ -56,7 +58,7 @@ const cost = (name: string, monthly: number, variable: boolean, isDirect: boolea
 
 const COMMON_LICENCES = ["Udyam Registration (MSME)", "GST registration", "Trade licence / shop registration from the local body", "Current account with the financing bank"];
 
-const HAND_BUILT: Omit<ProjectTemplate, "group" | "notFor">[] = [
+const HAND_BUILT: Omit<ProjectTemplate, "group" | "notFor" | "aliases">[] = [
   {
     id: "flour-mill",
     label: "Aata chakki (flour mill)",
@@ -844,6 +846,24 @@ const HAND_BUILT: Omit<ProjectTemplate, "group" | "notFor">[] = [
   },
 ];
 
+const HAND_BUILT_ALIASES: Record<string, string[]> = {
+  "flour-mill": ["aata chakki", "atta chakki", "chakki", "flour mill", "gehun pisai", "aata mill"],
+  "oil-mill": ["tel ghani", "oil mill", "kolhu", "sarson tel", "mustard oil", "expeller"],
+  "oil-flour-mill": ["tel aur aata", "oil and flour mill", "solar chakki"],
+  masala: ["masala", "spices", "haldi", "mirch", "dhaniya", "masala chakki"],
+  bakery: ["bakery", "bread", "biscuit", "rusk", "toast", "cake"],
+  dairy: ["dairy", "paneer", "ghee", "dahi", "milk processing"],
+  garments: ["silai", "tailoring", "boutique", "readymade", "darzi", "stitching", "garments"],
+  "beauty-parlour": ["beauty parlour", "parlor", "salon", "makeup", "unisex salon"],
+  "mobile-repair": ["mobile repair", "mobile repairing", "phone repair"],
+  "computer-centre": ["computer training", "computer centre", "csc", "jan seva kendra", "online form"],
+  kirana: ["kirana", "general store", "grocery", "parchun", "provision store"],
+  furniture: ["furniture", "carpenter", "carpentry", "badhai", "wooden"],
+  fabrication: ["fabrication", "grill", "gate", "shed", "welding", "steel work"],
+  namkeen: ["namkeen", "snacks", "bhujia", "mixture"],
+  "flex-printing": ["flex", "digital printing", "banner", "hoarding", "printing"],
+};
+
 const HAND_BUILT_GROUP: Record<string, ActivityGroup> = {
   "flour-mill": "food",
   "oil-mill": "food",
@@ -864,7 +884,7 @@ const HAND_BUILT_GROUP: Record<string, ActivityGroup> = {
 
 /** Every business the form offers: the hand-built units first, then the wider list. */
 export const TEMPLATES: ProjectTemplate[] = [
-  ...HAND_BUILT.map((t) => ({ ...t, group: HAND_BUILT_GROUP[t.id] ?? (t.sector === "trading" ? "trading" : "repair"), notFor: [] })),
+  ...HAND_BUILT.map((t) => ({ ...t, group: HAND_BUILT_GROUP[t.id] ?? (t.sector === "trading" ? "trading" : "repair"), notFor: [], aliases: HAND_BUILT_ALIASES[t.id] ?? [] })),
   ...BUILT_ACTIVITIES,
 ];
 
