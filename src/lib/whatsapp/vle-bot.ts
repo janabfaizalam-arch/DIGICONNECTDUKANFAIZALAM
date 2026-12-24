@@ -10,6 +10,7 @@ import type { MetaInboundMessage } from "@/lib/whatsapp/meta-cloud";
 import { getSiteUrl } from "@/lib/site-url";
 import { createJourneyLink, loadApplyCatalog, lookupApplicationsForMobile } from "@/lib/whatsapp/journey";
 import { journeyLinkMessage, linkFailedMessage, statusMessage } from "@/lib/whatsapp/journey-core";
+import { runItrBot } from "@/lib/whatsapp/itr-bot";
 import { runKamalBot } from "@/lib/whatsapp/kamal-bot";
 import { decideBotReply, readBotState, type BotDecision, type BotMessage } from "@/lib/whatsapp/vle-bot-core";
 
@@ -78,6 +79,25 @@ export async function runVleBot(
     if (kamal.exitToMenu) {
       // The form was left with "menu": read the metadata again so the menu's
       // state is saved next to the stopped form, not over it.
+      const { data: fresh } = await supabase.from("whatsapp_conversations").select("metadata").eq("id", conv.id).maybeSingle();
+      if (fresh?.metadata && typeof fresh.metadata === "object") metadata = fresh.metadata as Record<string, unknown>;
+    }
+
+    // ITR ₹75 ad: a short warm chat, then the apply-and-pay link.
+    const itr = await runItrBot({
+      supabase,
+      message: input.message,
+      conv,
+      metadata,
+      destination,
+      staffRepliedRecently: Boolean(staffMsg),
+      optedOut,
+      send: (botMessage, intent) => sendAndRecord(supabase, { conv, destination, botMessage, intent }),
+    });
+    if (itr.handled) {
+      return { ran: true, intent: `itr:${itr.step}`, sent: itr.sent, failed: itr.failed, handoff: itr.notified };
+    }
+    if (itr.exitToMenu) {
       const { data: fresh } = await supabase.from("whatsapp_conversations").select("metadata").eq("id", conv.id).maybeSingle();
       if (fresh?.metadata && typeof fresh.metadata === "object") metadata = fresh.metadata as Record<string, unknown>;
     }
