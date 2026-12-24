@@ -57,11 +57,27 @@ export function isEligible(template: ProjectTemplate, scheme: SchemeId) {
 }
 
 /** The businesses a scheme funds, grouped the way the form lists them. */
-export function templatesFor(scheme: SchemeId, sector: SchemeSector | "all" = "all") {
+/** Lower-case words with punctuation dropped, so "Tent-House" matches "tent house". */
+const words = (text: string) => text.toLowerCase().replace(/[^a-z0-9\u0900-\u097f]+/g, " ").trim();
+
+/**
+ * Does the business match what the admin typed? Every typed word must appear
+ * in its name, its activity line or one of its other names — so "tent house
+ * renting" finds the tent house, and "chakki" the flour mill.
+ */
+export function matchesSearch(template: ProjectTemplate, query: string) {
+  const typed = words(query).split(" ").filter(Boolean);
+  if (!typed.length) return true;
+  const haystack = ` ${words([template.label, template.activity, ...template.aliases].join(" "))} `;
+  return typed.every((w) => haystack.includes(w.length <= 2 ? ` ${w} ` : w));
+}
+
+export function templatesFor(scheme: SchemeId, sector: SchemeSector | "all" = "all", query = "") {
   const groups = new Map<ActivityGroup, ProjectTemplate[]>();
   for (const template of TEMPLATES) {
     if (!isEligible(template, scheme)) continue;
     if (sector !== "all" && template.sector !== sector) continue;
+    if (!matchesSearch(template, query)) continue;
     groups.set(template.group, [...(groups.get(template.group) ?? []), template]);
   }
   return (Object.keys(GROUP_LABELS) as ActivityGroup[])

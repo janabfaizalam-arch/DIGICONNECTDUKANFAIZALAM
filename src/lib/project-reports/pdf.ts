@@ -185,7 +185,6 @@ function glance(doc: Doc, input: DprInput, report: DprReport) {
     ["Registered Office/Postal Address\nwith Phone Nos.", [upper(lead?.address.trim() || place || "-"), phone ? `PH. ${phone}` : ""].filter(Boolean).join("\n")],
     ["Promoter's Name", lead ? upper(`${lead.name}${lead.fatherName.trim() ? ` S/O ${lead.fatherName}` : ""}`) : "-"],
     ["Product(s)", upper(products || "-")],
-    ["Unit Name", upper(input.businessName)],
     ["Total Project Cost", `${L(report.cost.total)} LACS`],
     ["Capital Composition", capital.join("\n")],
     ["Technical Know-how", "AS PER NEW TECHNOLOGY"],
@@ -193,8 +192,8 @@ function glance(doc: Doc, input: DprInput, report: DprReport) {
     ["Promoter's Contribution to\nTotal Project cost", `${Math.round(m.ownContributionPct * 100) / 100}%`],
     ["Project", schemeShort],
     ["D.S.C.R.", ratio(report.averageDscr)],
-    [`Govt. Subsidy On Project${input.scheme === "none" ? "" : `    ${schemeShort}`}`, m.subsidy > 0 ? `${L(m.subsidy)} LACS (${Math.round(subsidyPct * 100) / 100}% on total Project Cost)` : "NOT APPLICABLE"],
-    ["Government Subsidy", m.subsidy > 0 ? `As per term loan annexure${m.subsidyLockInYears && !input.bankFormat ? ` (adjusted against term loan after lock-in of ${m.subsidyLockInYears} years)` : ""}` : "NOT APPLICABLE"],
+    ["Government Subsidy on Contribution", m.subsidy > 0 ? `${L(m.subsidy)} LACS (${Math.round(subsidyPct * 100) / 100}% on total Project Cost)${m.subsidyLockInYears && !input.bankFormat ? `, adjusted against term loan after lock-in of ${m.subsidyLockInYears} years` : ""}` : "NOT APPLICABLE"],
+    ["Government Subsidy on Interest", report.years.some((y) => y.interestSubvention > 0) ? "As per term loan annexure" : "NOT APPLICABLE"],
   ];
   items.forEach(([label, value], i) => {
     const y = doc.y;
@@ -361,20 +360,33 @@ function profitability(doc: Doc, report: DprReport, f: ReturnType<typeof figures
   const pick = (fn: (r: YearRow, i: number) => number) => y.map(fn);
   const subvention = y.some((r) => r.interestSubvention > 0);
   const prelim = y.some((r) => r.preliminaryWrittenOff > 0);
-  const expenses = y.map((r, i) => f.salary[i] + f.split[i].electricity + f.split[i].admin + r.termLoanInterest + r.ccInterest - r.interestSubvention + f.writeOff[i]);
+  // The interest refunded by the state, split between the two loans in the
+  // proportion it was earned — shown as other income, the way the CA's file
+  // does, while the expenditure keeps the full interest paid to the bank.
+  const share = (r: YearRow) => (r.termLoanInterest + r.ccInterest > 0 ? r.interestSubvention / (r.termLoanInterest + r.ccInterest) : 0);
+  const tlSubsidy = pick((r) => r.termLoanInterest * share(r));
+  const ccSubsidy = pick((r, i) => r.interestSubvention - tlSubsidy[i]);
+  const income = f.trading.map((t, i) => t.grossProfit + y[i].interestSubvention);
+  const expenses = y.map((r, i) => f.salary[i] + f.split[i].electricity + f.split[i].admin + r.termLoanInterest + r.ccInterest + f.writeOff[i]);
   grid(
     doc,
     yearCols(report, 34),
     [
-      yearLine("[A] Gross Profit", f.trading.map((t) => t.grossProfit)),
-      yearLine("Total", f.trading.map((t) => t.grossProfit), { bold: true, rule: true }),
+      yearLine("[A] Gross Profit", f.trading.map((t) => t.grossProfit), { bold: true }),
+      ...(subvention
+        ? [
+            { cells: ["other income (Subsidy On interest)", ...y.map(() => "")] },
+            yearLine("Interest on Term Loan", tlSubsidy),
+            yearLine("Interest on W. C. Loan", ccSubsidy),
+          ]
+        : []),
+      yearLine("Total", income, { bold: true, rule: true }),
       { cells: ["[B] EXPENDITURE", ...y.map(() => "")], bold: true, gap: 6 },
       yearLine("Salary & Wages", f.salary),
       yearLine("Electricity & Fuel Exp.", f.split.map((s) => s.electricity)),
       yearLine("Admin. & Selling Exp.", f.split.map((s) => s.admin)),
       yearLine("Interest on Term Loan", pick((r) => r.termLoanInterest)),
       yearLine("Interest on W. C. Loan", pick((r) => r.ccInterest)),
-      ...(subvention ? [yearLine("Less: Interest Subvention", pick((r) => -r.interestSubvention))] : []),
       yearLine(prelim ? "Depreciation & Prel. Exp. W/off" : "Depreciation", f.writeOff),
       yearLine("Total", expenses, { bold: true, rule: true }),
       yearLine("Profit Before Tax", pick((r) => r.profitBeforeTax), { gap: 8 }),
@@ -506,12 +518,14 @@ function dscr(doc: Doc, report: DprReport, bank: boolean) {
   heading(doc, "CALCULATION OF DEBT SERVICE COVERAGE RATIO");
   unit(doc);
   const y = report.years;
-  // Interest counted is net of any subvention share, exactly as the
-  // engine's DSCR: term loan interest, plus the CC interest in the bank format.
+  // Interest counted exactly as the engine's DSCR: in the bank format the
+  // full term loan and CC interest (a subvention is income, already in the
+  // cash accrual); otherwise the term loan interest net of any subvention.
   const interest = y.map((r) => {
+    if (bank) return r.termLoanInterest + r.ccInterest;
     const all = r.termLoanInterest + r.ccInterest;
     const share = all > 0 ? r.interestSubvention / all : 0;
-    return (r.termLoanInterest + (bank ? r.ccInterest : 0)) * (1 - share);
+    return r.termLoanInterest * (1 - share);
   });
   const available = y.map((r, i) => r.cashAccrual + interest[i]);
   const service = y.map((r, i) => interest[i] + r.principalRepaid);

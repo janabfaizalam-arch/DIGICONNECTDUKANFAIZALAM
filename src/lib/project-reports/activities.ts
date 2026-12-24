@@ -1,5 +1,6 @@
 import type { SchemeId, SchemeSector } from "@/lib/balance-sheets/engine";
 
+import { MORE_ACTIVITY_SKETCHES } from "./activities-more";
 import type { CapitalItem, Overhead, Product, RawMaterial, StaffRow } from "./engine";
 
 /**
@@ -64,6 +65,8 @@ export type ActivitySketch = {
   activity: string;
   sector: SchemeSector;
   group: ActivityGroup;
+  /** Other names customers and CA files use for the same business, for the form's search. */
+  aliases?: string[];
   /** Schemes that do not fund this activity even though its sector qualifies. */
   notFor?: SchemeId[];
   /** [description, rate, quantity?] at the reference size. */
@@ -88,6 +91,62 @@ export type ActivitySketch = {
   /** Raw material, finished goods, debtors and creditors, in days. */
   days: [number, number, number, number];
   text: TemplateTextParts;
+};
+
+/**
+ * The other names the first list's businesses go by — in CA files, on
+ * customers' lips and in Hindi — so the form's search finds "tent house
+ * renting" under "Tent house, light aur decoration".
+ */
+export const ALIASES: Record<string, string[]> = {
+  "packaged-water": ["ro plant", "mineral water", "pani plant", "water plant", "bisleri", "jar"],
+  papad: ["papad"],
+  pickle: ["achar", "achaar", "pickle", "murabba"],
+  "sauce-jam": ["sauce", "ketchup", "jam", "jelly"],
+  besan: ["besan", "dal mill", "pulse mill", "chana"],
+  murmura: ["murmura", "lai", "poha", "chiwda", "kurmura"],
+  "pasta-noodles": ["noodles", "macaroni", "pasta", "seviyan", "sewai", "vermicelli"],
+  "cattle-feed": ["pashu aahar", "cattle feed", "poultry feed", "chara", "khal chuni"],
+  jaggery: ["gur", "jaggery", "khandsari", "kolhu"],
+  sweets: ["mithai", "sweets", "halwai", "namkeen shop"],
+  "ice-cream": ["ice cream", "kulfi", "ice candy"],
+  honey: ["honey", "shahad", "madhumakkhi", "bee keeping"],
+  candle: ["candle", "mombatti"],
+  agarbatti: ["agarbatti", "dhoopbatti", "incense"],
+  detergent: ["detergent", "washing powder", "surf", "kapde dhone ka sabun"],
+  phenyl: ["phenyl", "toilet cleaner", "handwash", "floor cleaner"],
+  "paper-plate": ["paper plate", "dona", "pattal", "thali"],
+  "paper-bag": ["paper bag", "envelope", "lifafa"],
+  "corrugated-box": ["corrugated", "carton", "gatta", "box"],
+  notebook: ["copy", "register", "notebook", "exercise book"],
+  embroidery: ["zari", "zardozi", "embroidery", "chikan", "chikankari"],
+  "bag-making": ["school bag", "bag", "purse", "jute bag"],
+  footwear: ["chappal", "joota", "shoes", "footwear", "hawai chappal"],
+  "fly-ash-bricks": ["fly ash", "bricks", "eent", "int"],
+  "paver-block": ["paver", "interlocking", "tiles", "kerb stone"],
+  "led-assembly": ["led", "bulb", "tube light", "electrical assembly"],
+  "wire-nail": ["wire nail", "keel", "kanta", "nails"],
+  "bike-repair": ["bike repair", "motorcycle", "scooter", "two wheeler", "garage"],
+  "motor-rewinding": ["motor rewinding", "rewinding", "pump repair", "electrical repair"],
+  "cyber-cafe": ["cyber cafe", "xerox", "photocopy", "online seva", "jan seva", "csc"],
+  coaching: ["coaching", "tuition", "classes", "institute"],
+  gym: ["gym", "fitness", "health club"],
+  pathology: ["pathology", "lab", "diagnostic", "blood test"],
+  laundry: ["laundry", "dry clean", "dhobi", "press"],
+  restaurant: ["restaurant", "dhaba", "fast food", "hotel", "bhojnalaya"],
+  "tent-house": ["tent house", "tent house renting", "tent house renting serviceing", "tent house renting servicing", "shamiyana", "pandal", "decoration", "light decoration", "event"],
+  catering: ["catering", "tiffin", "halwai", "bhoj"],
+  "e-rickshaw": ["e-rickshaw", "e rickshaw", "battery rickshaw", "toto", "e-loader"],
+  "photo-studio": ["photo studio", "photography", "videography", "studio"],
+  "car-wash": ["car wash", "bike wash", "washing centre", "detailing"],
+  "medical-store": ["medical", "chemist", "pharmacy", "dawai"],
+  stationery: ["stationery", "kitab", "books", "copy shop"],
+  "hardware-store": ["hardware", "paint", "sanitary", "plumbing shop"],
+  "cloth-store": ["kapde", "cloth shop", "readymade", "garment shop", "boutique shop"],
+  "electronics-store": ["electronics", "electrical shop", "tv", "fan"],
+  "footwear-store": ["shoe shop", "chappal dukaan", "footwear shop"],
+  "agri-inputs": ["khad", "beej", "fertiliser", "fertilizer", "seeds", "keetnashak", "pesticide"],
+  "building-material": ["cement", "sariya", "ret", "moram", "building material", "gitti"],
 };
 
 const COMMON_LICENCES = ["Udyam Registration (MSME)", "GST registration", "Trade licence / shop registration from the local body", "Current account with the financing bank"];
@@ -1973,6 +2032,7 @@ export type BuiltActivity = {
   activity: string;
   sector: SchemeSector;
   group: ActivityGroup;
+  aliases: string[];
   notFor: SchemeId[];
   capitalItems: CapitalItem[];
   products: Product[];
@@ -2057,6 +2117,7 @@ export function buildActivity(sketch: ActivitySketch): BuiltActivity {
     activity: sketch.activity,
     sector: sketch.sector,
     group: sketch.group,
+    aliases: [...(sketch.aliases ?? []), ...(ALIASES[sketch.id] ?? [])],
     notFor: sketch.notFor ?? [],
     capitalItems,
     products,
@@ -2087,4 +2148,4 @@ export function buildActivity(sketch: ActivitySketch): BuiltActivity {
   };
 }
 
-export const BUILT_ACTIVITIES: BuiltActivity[] = ACTIVITY_SKETCHES.map(buildActivity);
+export const BUILT_ACTIVITIES: BuiltActivity[] = [...ACTIVITY_SKETCHES, ...MORE_ACTIVITY_SKETCHES].map(buildActivity);
