@@ -30,6 +30,15 @@ export type WhatsAppTemplateDefinition = {
   otpButton: boolean;
   /** Suggested body when creating it in WhatsApp Manager (UTILITY only). */
   suggestedBody?: string;
+  /**
+   * Which screen stops working when Meta has no template by this name.
+   *
+   * Written for the person deciding whether to press "Create it", not for
+   * the code. `login_otp` went missing for a month and the panel showed a
+   * name and a red dot — true, and no use to anybody wondering whether it
+   * mattered.
+   */
+  usedFor: string;
 };
 
 export const WHATSAPP_TEMPLATES: Record<WhatsAppTemplateKey, WhatsAppTemplateDefinition> = {
@@ -43,6 +52,7 @@ export const WHATSAPP_TEMPLATES: Record<WhatsAppTemplateKey, WhatsAppTemplateDef
     otpButton: false,
     suggestedBody:
       "Hello {{1}}, DigiConnect Dukan mein aapki {{2}} application ke sambandh mein important update hai. Aapki application reference number {{3}} ka current status: {{4}}. …",
+    usedFor: "Telling a customer their application moved on.",
   },
   login_otp: {
     key: "login_otp",
@@ -50,6 +60,7 @@ export const WHATSAPP_TEMPLATES: Record<WhatsAppTemplateKey, WhatsAppTemplateDef
     category: "AUTHENTICATION",
     bodyParams: ["otp"],
     otpButton: true,
+    usedFor: "The code a DC Partner needs to sign in.",
   },
   signup_otp: {
     key: "signup_otp",
@@ -57,6 +68,7 @@ export const WHATSAPP_TEMPLATES: Record<WhatsAppTemplateKey, WhatsAppTemplateDef
     category: "AUTHENTICATION",
     bodyParams: ["otp"],
     otpButton: true,
+    usedFor: "The code a new customer needs to finish signing up.",
   },
   password_reset: {
     key: "password_reset",
@@ -64,6 +76,7 @@ export const WHATSAPP_TEMPLATES: Record<WhatsAppTemplateKey, WhatsAppTemplateDef
     category: "AUTHENTICATION",
     bodyParams: ["otp"],
     otpButton: true,
+    usedFor: "The code for resetting a forgotten PIN or password.",
   },
 };
 
