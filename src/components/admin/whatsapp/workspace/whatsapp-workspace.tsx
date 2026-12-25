@@ -170,7 +170,7 @@ export function WhatsAppWorkspace({
 
         {section === "templates" ? (
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
-            <TemplatePresets existingNames={allTemplates.map((row) => row.name)} />
+            <TemplatePresets existingNames={allTemplates.map((row) => row.name)} registry={registry} />
             <WhatsAppTemplateManager
               initialTemplates={allTemplates}
               initialError={templatesError}

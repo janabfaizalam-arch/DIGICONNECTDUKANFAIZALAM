@@ -6,6 +6,7 @@ import { useState } from "react";
 
 import { useToast } from "@/components/providers/toast-provider";
 import { PARTNER_GREETING_TEMPLATE } from "@/lib/whatsapp/partner-greeting-template";
+import { WHATSAPP_TEMPLATES, type WhatsAppTemplateKey } from "@/lib/whatsapp/template-registry";
 import { cn } from "@/lib/utils";
 
 /**
@@ -20,29 +21,106 @@ import { cn } from "@/lib/utils";
  * So the text lives in the repository, where it was read in a diff, and this
  * sends exactly that. The confirm shows the body in full, because pressing
  * one button should not mean not having seen what it says.
+ *
+ * The sign-in codes are here for a different reason. `login_otp` did not
+ * exist on the account for a month: every DC Partner who asked for a code got
+ * nothing, 41 attempts and not one sign-in, and the panel's only answer was a
+ * name and a red dot. These are now listed from the registry itself — the
+ * same list the sender reads when it asks Meta for a template by name — so
+ * what the button creates cannot drift from what the code will ask for, which
+ * is the exact gap that bug lived in.
  */
 
-const PRESETS = [
-  {
-    ...PARTNER_GREETING_TEMPLATE,
-    title: "DC Partner greeting",
-    why: "The daily 9am message, and the one to send by hand. Opens with each partner's own name.",
-  },
-] as const;
+/**
+ * How long a code stays valid, in minutes.
+ *
+ * Meta writes the whole message for an authentication template and puts this
+ * in the footer. Five is Meta's own default and matches what the app expires
+ * its codes at, so the message cannot promise longer than the code lasts.
+ */
+const CODE_EXPIRY_MINUTES = 5;
 
-export function TemplatePresets({ existingNames }: { existingNames: string[] }) {
+type Preset = {
+  name: string;
+  language: string;
+  category: "AUTHENTICATION" | "UTILITY" | "MARKETING";
+  title: string;
+  why: string;
+  /** Empty for an authentication template: Meta writes that text itself. */
+  body?: string;
+  bodyExamples?: readonly string[];
+  codeExpirationMinutes?: number;
+};
+
+const GREETING_PRESET: Preset = {
+  ...PARTNER_GREETING_TEMPLATE,
+  title: "DC Partner greeting",
+  why: "The daily 9am message, and the one to send by hand. Opens with each partner's own name.",
+};
+
+const TITLES: Record<WhatsAppTemplateKey, string> = {
+  application_update: "Application update",
+  login_otp: "Partner sign-in code",
+  signup_otp: "Customer sign-up code",
+  password_reset: "PIN reset code",
+};
+
+/**
+ * One preset per authentication template the app sends.
+ *
+ * Names come from the resolved registry where the screen passes it, not from
+ * the defaults, because an environment variable can point a key at a template
+ * approved under another name — and creating the default name then would make
+ * a template nothing sends.
+ */
+function authPresets(registry: { key: string; name: string; language: string }[]): Preset[] {
+  return (Object.keys(WHATSAPP_TEMPLATES) as WhatsAppTemplateKey[])
+    .filter((key) => WHATSAPP_TEMPLATES[key].category === "AUTHENTICATION")
+    .map((key) => {
+      const definition = WHATSAPP_TEMPLATES[key];
+      const resolved = registry.find((row) => row.key === key);
+      return {
+        name: resolved?.name || definition.defaultName,
+        language: resolved?.language || definition.defaultLanguage || "en",
+        category: "AUTHENTICATION" as const,
+        title: TITLES[key],
+        why: definition.usedFor,
+        codeExpirationMinutes: CODE_EXPIRY_MINUTES,
+      };
+    });
+}
+
+export function TemplatePresets({
+  existingNames,
+  registry = [],
+}: {
+  existingNames: string[];
+  registry?: { key: string; name: string; language: string }[];
+}) {
+  const presets: Preset[] = [GREETING_PRESET, ...authPresets(registry)];
   const router = useRouter();
   const { success, error: toastError } = useToast();
   const [busy, setBusy] = useState<string | null>(null);
 
   const already = new Set(existingNames.map((name) => name.toLowerCase()));
 
-  async function create(preset: (typeof PRESETS)[number]) {
+  async function create(preset: Preset) {
     if (busy) return;
+
+    /*
+      An authentication template has no text to show, because Meta composes
+      it. Showing an empty line where the message goes would read as a bug,
+      so the confirm says what Meta will write instead of pretending there is
+      a body to check.
+    */
+    const whatItSays =
+      preset.category === "AUTHENTICATION"
+        ? `Meta writes the message itself: the code, a "do not share" line, and a copy button. It expires after ${preset.codeExpirationMinutes ?? CODE_EXPIRY_MINUTES} minutes.`
+        : preset.body ?? "";
 
     const confirmed = window.confirm(
       `Submit "${preset.name}" to Meta as a ${preset.category} template?\n\n` +
-        `${preset.body}\n\n` +
+        `${whatItSays}\n\n` +
         "Meta reviews it before it can be sent. A template cannot be edited once approved, and deleting one blocks its name for 30 days.",
     );
     if (!confirmed) return;
@@ -56,8 +134,11 @@ export function TemplatePresets({ existingNames }: { existingNames: string[] }) 
           name: preset.name,
           language: preset.language,
           category: preset.category,
-          body: preset.body,
-          bodyExamples: preset.bodyExamples,
+          // Meta rejects an authentication template that carries a body, so
+          // these two go only with the ones that have one.
+          body: preset.category === "AUTHENTICATION" ? undefined : preset.body,
+          bodyExamples: preset.category === "AUTHENTICATION" ? undefined : preset.bodyExamples,
+          codeExpirationMinutes: preset.codeExpirationMinutes,
         }),
       });
       const data = (await response.json()) as { ok?: boolean; error?: string; status?: string };
@@ -86,7 +167,7 @@ export function TemplatePresets({ existingNames }: { existingNames: string[] }) 
       </p>
 
       <ul className="mt-3 space-y-2">
-        {PRESETS.map((preset) => {
+        {presets.map((preset) => {
           const exists = already.has(preset.name.toLowerCase());
           return (
             <li

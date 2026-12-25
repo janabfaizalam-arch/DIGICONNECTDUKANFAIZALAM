@@ -19,6 +19,8 @@ const panel = readCode("src/components/admin/whatsapp/workspace/broadcast-panel.
 const audiences = readCode("src/app/api/admin/whatsapp/audiences/route.ts");
 const presets = readCode("src/components/admin/whatsapp/workspace/template-presets.tsx");
 const core = readCode("src/lib/whatsapp/broadcast-core.ts");
+const registryCode = readCode("src/lib/whatsapp/template-registry.ts");
+const draft = readCode("src/lib/whatsapp/template-draft.ts");
 
 describe("which named lists exist", () => {
   it("accepts the partner list and nothing invented by the caller", () => {
@@ -97,15 +99,64 @@ describe("a template that is written rather than typed", () => {
     // A template cannot be edited once Meta approves it, and deleting one
     // blocks its name for 30 days — so a retype is not cheap to undo.
     expect(presets).toContain("PARTNER_GREETING_TEMPLATE");
-    expect(presets).toContain("body: preset.body");
-    expect(presets).toContain("bodyExamples: preset.bodyExamples");
+    expect(presets).toContain('body: preset.category === "AUTHENTICATION" ? undefined : preset.body');
+    expect(presets).toContain(
+      'bodyExamples: preset.category === "AUTHENTICATION" ? undefined : preset.bodyExamples',
+    );
   });
 
-  it("shows the whole body before sending it", () => {
-    expect(presets).toMatch(/window\.confirm\([\s\S]{0,200}preset\.body/);
+  it("shows what will be sent before sending it", () => {
+    // `whatItSays` is the body for a written template and Meta's description
+    // for an authentication one, which has no body to show.
+    expect(presets).toMatch(/window\.confirm\([\s\S]{0,200}whatItSays/);
+    expect(presets).toContain("preset.body ?? \"\"");
   });
 
   it("will not submit one that is already on the account", () => {
     expect(presets).toContain("already.has(preset.name.toLowerCase())");
+  });
+});
+
+/**
+ * The sign-in codes.
+ *
+ * `login_otp` was absent from the account for a month: 41 partners asked for
+ * a code between 19 November and 17 December and not one of them signed in.
+ * The panel could say the template was missing and could do nothing about it.
+ *
+ * What stops that recurring is not the button but where the button gets its
+ * names: the same registry the sender reads. A preset that invented its own
+ * name could create a template nothing sends, which is the same outage with
+ * a green tick on it.
+ */
+describe("the authentication templates come from the registry", () => {
+  it("lists every authentication template the app sends", () => {
+    expect(presets).toContain("WHATSAPP_TEMPLATES");
+    expect(presets).toContain('WHATSAPP_TEMPLATES[key].category === "AUTHENTICATION"');
+  });
+
+  it("prefers the resolved name over the default, so an override is honoured", () => {
+    // WHATSAPP_TEMPLATE_LOGIN_OTP can point the key at another approved name.
+    expect(presets).toContain("const resolved = registry.find((row) => row.key === key);");
+    expect(presets).toContain("name: resolved?.name || definition.defaultName");
+  });
+
+  it("sends no body, because Meta writes one", () => {
+    // Meta rejects an authentication template that carries body text, and
+    // `validateTemplateDraft` refuses it before the request is made.
+    expect(registryCode).toContain('category: "AUTHENTICATION"');
+    expect(draft).toContain("Meta writes the text of an authentication template");
+  });
+
+  it("asks for an expiry the app can keep", () => {
+    // Meta puts this in the footer; promising longer than the code lasts is
+    // a message that lies to the person reading it.
+    expect(presets).toContain("const CODE_EXPIRY_MINUTES = 5;");
+    expect(presets).toContain("codeExpirationMinutes: preset.codeExpirationMinutes");
+  });
+
+  it("says what each one is for, in words meant for a person", () => {
+    expect(registryCode).toContain("usedFor:");
+    expect(presets).toContain("why: definition.usedFor");
   });
 });
