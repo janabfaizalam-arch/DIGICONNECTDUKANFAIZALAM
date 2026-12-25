@@ -39,6 +39,7 @@ export async function runItrBot(input: {
     state,
     now: new Date(),
     adText: message.referral ? `${message.referral.headline ?? ""} ${message.referral.body ?? ""}` : null,
+    adId: message.referral?.sourceId ?? null,
   });
 
   if (decision.action === "none") {

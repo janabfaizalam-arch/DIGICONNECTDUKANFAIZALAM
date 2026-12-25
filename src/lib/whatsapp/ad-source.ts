@@ -19,6 +19,7 @@ export const KNOWN_META_ADS: Record<string, string> = {
   "120253545919010116": "FREE QR Software (Video Ad)",
   "120253545919040116": "FREE QR Software (Video Ad - Copy)",
   "120253617477070116": "Mahoba Local (Image Ad)",
+  "120253870547880116": "ITR ₹75 (Poster, 3 sizes)",
 };
 
 export type AdSource = {

@@ -59,6 +59,17 @@ describe("starting", () => {
     expect(sent(d).nextState.step).toBe("name");
   });
 
+  it("starts from a WhatsApp Status ad, which sends no ad text, by the ad ID", () => {
+    const d = decideItrReply(input({ text: "Hello! Can I get more info on this?", adText: "Status ad DigiConnect Dukan", adId: "120253870547880116" }));
+    expect(bodies(d)).toMatch(/₹75/);
+    expect(sent(d).nextState.step).toBe("name");
+  });
+
+  it("leaves a chat from another ad to the menu", () => {
+    const d = decideItrReply(input({ text: "Hello! Can I get more info on this?", adText: "Status ad", adId: "999" }));
+    expect(d.action).toBe("none");
+  });
+
   it("does not start on other chats", () => {
     expect(decideItrReply(input({ text: "Driving licence banwana hai" })).action).toBe("none");
   });
@@ -195,5 +206,28 @@ describe("state", () => {
     expect(readItrState({ itr_bot: s })).toEqual(s);
     expect(readItrState({ itr_bot: { step: "weird" } })).toBeNull();
     expect(readItrState({})).toBeNull();
+  });
+});
+
+describe("name step", () => {
+  const atName = () => sent(decideItrReply(input({ text: "ITR" }))).nextState;
+
+  it("does not take 'Pan card nahin hai' as a name, and remembers there is no PAN", () => {
+    const d = sent(decideItrReply(input({ text: "Pan card nahin hai", state: atName() })));
+    expect(bodies(d)).toMatch(/PAN card bhi hum bana denge/);
+    expect(d.nextState.step).toBe("name");
+    expect(d.nextState.data.name).toBeUndefined();
+    expect(d.nextState.data.hasPan).toBe(false);
+  });
+
+  it("does not take a sentence as a name", () => {
+    const d = sent(decideItrReply(input({ text: "kya kya chahiye", state: atName() })));
+    expect(d.nextState.data.name).toBeUndefined();
+  });
+
+  it("still takes a real name", () => {
+    const d = sent(decideItrReply(input({ text: "Ramesh Kumar", state: atName() })));
+    expect(d.nextState.data.name).toBe("Ramesh Kumar");
+    expect(d.nextState.step).toBe("income");
   });
 });
