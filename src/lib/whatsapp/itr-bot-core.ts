@@ -396,9 +396,10 @@ function next(input: ItrInput, state: ItrState, patch: Partial<ItrState>): ItrSt
 function send(
   messages: ItrMessage[],
   nextState: ItrState,
-  extra: { notify?: string | null; sendApplyLink?: boolean } = {},
+  extra: { notify?: string | null; sendApplyLink?: boolean; force?: boolean } = {},
 ): ItrDecision {
-  const notify = extra.notify && !nextState.notified ? extra.notify : null;
+  // Once is enough for the team, except when someone asks for a call.
+  const notify = extra.notify && (extra.force || !nextState.notified) ? extra.notify : null;
   return {
     action: "send",
     messages,
@@ -532,15 +533,27 @@ export function decideItrReply(input: ItrInput): ItrDecision {
 
   if (!active) {
     // A finished chat still gets its questions answered, in the same voice.
-    if (state && (state.step === "done" || state.step === "stopped") && input.type === "text") {
+    const finished = Boolean(state && (state.step === "done" || state.step === "stopped"));
+    // The "Call karwa do" button under the link arrives as a button reply, not text,
+    // and the team must hear of every such request.
+    if (state && finished && input.replyId === ITR_IDS.call) {
+      return send([text(faqAnswer("human", state.lang, input.now))], next(input, state, {}), { notify: "ITR: call chahiye", force: true });
+    }
+    if (state && finished && input.type === "text") {
       const faq = itrFaq(t);
       const recent = input.now.getTime() - Date.parse(state.updatedAt || "") < 7 * 24 * 60 * 60 * 1000;
       if (faq && recent) {
         const lang = langOf(t, state.lang);
-        return send([text(faqAnswer(faq, lang, input.now))], next(input, state, { lang }), NEEDS_TEAM.includes(faq) ? { notify: `ITR: ${faq}` } : {});
+        const team = NEEDS_TEAM.includes(faq);
+        return send([text(faqAnswer(faq, lang, input.now))], next(input, state, { lang }), team ? { notify: `ITR: ${faq}`, force: faq === "human" } : {});
       }
-      if (input.replyId === ITR_IDS.call) {
-        return send([text(faqAnswer("human", state.lang, input.now))], next(input, state, {}), { notify: "ITR: call chahiye" });
+      if ((RE_GREETING.test(t) || RE_AD_GREETING.test(t)) && recent) {
+        const name = state.data.name ? ` ${state.data.name.split(" ")[0]} ji` : "";
+        const pay = offerLive(input.now) ? ` *₹${ITR_OFFER.price}*` : "";
+        const body = state.step === "done"
+          ? L(state.lang, `Ji${name} 😊 Aapka ITR link upar bheja hai, usme details bharkar${pay} pay kar dijiye.\n\nKoi sawaal ho to yahin likh dijiye, ya *call* likhiye, team call kar legi 📞`, `जी${name} 😊 आपका ITR लिंक ऊपर भेजा है, उसमें जानकारी भरकर${pay} पे कर दीजिए।\n\nकोई सवाल हो तो यहीं लिखिए, या *कॉल* लिखिए, टीम कॉल कर लेगी 📞`)
+          : L(state.lang, `Ji${name} 😊 Hamari team aapko jaldi yahin reply karegi. Tab tak koi sawaal ho to likh dijiye.`, `जी${name} 😊 हमारी टीम आपको जल्दी यहीं जवाब देगी। तब तक कोई सवाल हो तो लिख दीजिए।`);
+        return send([text(body)], next(input, state, {}));
       }
       if (RE_THANKS.test(t) && recent) {
         return send(
@@ -579,7 +592,7 @@ export function decideItrReply(input: ItrInput): ItrDecision {
   }
 
   if (input.replyId === ITR_IDS.call) {
-    return send([text(faqAnswer("human", lang, input.now))], next(input, st, { step: "stopped" }), { notify: "ITR: call chahiye" });
+    return send([text(faqAnswer("human", lang, input.now))], next(input, st, { step: "stopped" }), { notify: "ITR: call chahiye", force: true });
   }
 
   // A question on the way: answer it, then the open question again.

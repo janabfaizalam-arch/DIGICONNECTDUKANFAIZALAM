@@ -231,3 +231,28 @@ describe("name step", () => {
     expect(d.nextState.step).toBe("income");
   });
 });
+
+describe("after the link", () => {
+  const done = (): ItrState => ({
+    step: "done", retries: 0, lang: "hinglish", data: { name: "Vijay Kumar", income: "other", hasPan: true },
+    startedAt: NOW.toISOString(), updatedAt: NOW.toISOString(), notified: true,
+  });
+
+  it("tells the team about a Call button tap, which comes as a button reply", () => {
+    const d = sent(decideItrReply(input({ type: "interactive", text: "📞 Call karwa do", replyId: ITR_IDS.call, state: done() })));
+    expect(d.notify).toBe("ITR: call chahiye");
+    expect(bodies(d)).toMatch(/team/i);
+  });
+
+  it("tells the team about every call request, even after an earlier note", () => {
+    const d = sent(decideItrReply(input({ text: "call karo", state: done() })));
+    expect(d.notify).toBe("ITR: human");
+  });
+
+  it("answers a hello in the ITR voice instead of sending the menu", () => {
+    const d = sent(decideItrReply(input({ text: "Hi", state: done() })));
+    expect(bodies(d)).toMatch(/Ji Vijay ji/);
+    expect(bodies(d)).toMatch(/link upar/);
+  });
+});
+
