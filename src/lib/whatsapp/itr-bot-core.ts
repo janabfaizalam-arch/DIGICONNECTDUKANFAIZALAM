@@ -14,6 +14,13 @@ export const ITR_OFFER = { price: 75, until: new Date("2026-12-31T23:59:59+05:30
 
 export const offerLive = (now: Date) => now.getTime() <= ITR_OFFER.until.getTime();
 
+/**
+ * Our ITR ads, by Meta ad ID. A WhatsApp Status ad sends no ad text with the
+ * chat (the headline arrives as "Status ad"), so the ad ID is how we know the
+ * chat came from an ITR ad. Add the ID of every new ITR ad here.
+ */
+export const ITR_AD_IDS: ReadonlySet<string> = new Set(["120253870547880116"]);
+
 /* ── Types ─────────────────────────────────────────────────────────────── */
 
 export type ItrLang = "hi" | "hinglish";
@@ -48,6 +55,8 @@ export type ItrInput = {
   now: Date;
   /** Headline and body of the ad the chat came from, if any. */
   adText?: string | null;
+  /** Meta ad ID the chat came from, if any. */
+  adId?: string | null;
 };
 
 export type ItrDecision =
@@ -98,6 +107,9 @@ const RE_YES = /^\s*(haan|han|ha|haa|haanji|hanji|yes|y|ji|ji haan|ji ha|hai|h|h
 const RE_NO = /^\s*(nahi|nahin|nhi|nai|na|no|n|नहीं|नही|ना)\b[\s\S]{0,20}$/i;
 const RE_GREETING = /^\s*(hi+|hello+|helo|hey|hlo|namaste|namaskar|नमस्ते|नमस्कार|good\s*(morning|evening|afternoon)|ram\s*ram|राम राम|salam|assalam\S*|sat\s*sri\s*akal)\s*[.!🙏]*\s*$/i;
 const RE_AD_GREETING = /^\s*(hello! can i get more info on this\?|नमस्ते! क्या मुझे इस बारे में और पता चल सकता है\?)\s*$/i;
+/** Words that make a reply a sentence, not a name ("Pan card nahin hai"). */
+const RE_NOT_A_NAME = /(\b(pan|card|aadhaar|aadhar|adhar|itr|tax|income|form|file|nahi|nahin|nhi|kya|kaise|kitna|kitne|chahiye|chaiye|karna|karwana|bharna|refund|payment|fraud|froud)\b|पैन|कार्ड|आधार|नहीं|क्या|कैसे|कितना|चाहिए)/i;
+const RE_NO_PAN = /(pan|पैन).{0,20}(nahi|nahin|nhi|nai|no|नहीं|नही)|(nahi|nahin|nhi|no|नहीं).{0,10}(pan|पैन)/i;
 const RE_THANKS = /^\s*(thanks?|thank\s*you|thx|ty|shukriya|dhanyavaad|dhanyawad|dhanywad|धन्यवाद|शुक्रिया|🙏+|👍+|ok\s*thanks?)\s*[.!🙏👍]*\s*$/i;
 
 /** The things people ask, in the words they use. Order matters: the first match answers. */
@@ -453,7 +465,15 @@ function stepAnswer(input: ItrInput, state: ItrState): ItrDecision {
       if (input.replyId === "itr_name_no" || (state.data.name && RE_NO.test(String(t ?? "")))) {
         return send([askName(state.lang)], next(input, state, { data: { ...state.data, name: undefined } }));
       }
-      const name = parseCustomerName(t);
+      if (RE_NO_PAN.test(String(t ?? ""))) {
+        // Said early, before we asked: remember it and still ask the name.
+        const data = { ...state.data, hasPan: false };
+        return send(
+          [text(L(state.lang, "Koi baat nahi ji 🙂 PAN card bhi hum bana denge.\n\nPehle apna *poora naam* likh dijiye.", "कोई बात नहीं जी 🙂 पैन कार्ड भी हम बना देंगे।\n\nपहले अपना *पूरा नाम* लिख दीजिए।"))],
+          next(input, state, { data, step: "name" }),
+        );
+      }
+      const name = RE_NOT_A_NAME.test(String(t ?? "")) ? null : parseCustomerName(t);
       if (name && name.split(" ").length <= 5) {
         const data = { ...state.data, name };
         return send([askIncome(state.lang, data, seed)], next(input, state, { step: "income", retries: 0, data }));
@@ -507,8 +527,8 @@ export function decideItrReply(input: ItrInput): ItrDecision {
   const state = input.state;
   const active = Boolean(state && ACTIVE.includes(state.step));
   const t = String(input.text ?? "");
-  const fromItrAd = RE_TRIGGER.test(String(input.adText ?? ""));
-  const trigger = isItrTrigger(input.text, input.replyId) || (!active && fromItrAd && !!input.adText);
+  const fromItrAd = (!!input.adId && ITR_AD_IDS.has(input.adId)) || (!!input.adText && RE_TRIGGER.test(input.adText));
+  const trigger = isItrTrigger(input.text, input.replyId) || (!active && fromItrAd);
 
   if (!active) {
     // A finished chat still gets its questions answered, in the same voice.
