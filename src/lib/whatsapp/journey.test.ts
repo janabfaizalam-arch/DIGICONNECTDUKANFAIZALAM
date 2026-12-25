@@ -12,6 +12,7 @@ type AuthUser = { id: string; email: string | null };
 let db: FakeSupabase & { auth?: unknown };
 let authUsers: AuthUser[];
 let createdPasswords: string[] = [];
+let createdAppMetadata: Record<string, unknown>[] = [];
 
 vi.mock("@/lib/supabase/admin", () => ({ getSupabaseAdmin: () => db }));
 vi.mock("@/lib/services", () => ({ getPublicServices: async () => [] }));
@@ -57,8 +58,9 @@ function fakeAuth() {
         const user = authUsers.find((u) => u.id === id);
         return { data: { user: user ?? null }, error: user ? null : { status: 404 } };
       },
-      createUser: async (attrs: { email: string; password?: string }) => {
+      createUser: async (attrs: { email: string; password?: string; app_metadata?: Record<string, unknown> }) => {
         createdPasswords.push(attrs.password ?? "");
+        createdAppMetadata.push(attrs.app_metadata ?? {});
         const user = { id: db.nextId(), email: attrs.email };
         authUsers.push(user);
         return { data: { user }, error: null };
@@ -76,6 +78,7 @@ function fakeAuth() {
 beforeEach(() => {
   sendWhatsAppText.mockClear();
   createdPasswords = [];
+  createdAppMetadata = [];
   authUsers = [];
   db = new FakeSupabase({
     whatsapp_journey_links: [],
@@ -146,23 +149,16 @@ describe("openJourneyLink", () => {
     expect(signIn).toHaveBeenCalledWith(`wa-${MOBILE}@customers.rnos.invalid`);
     expect(db.tables.customers[0].mobile).toBe(MOBILE);
 
-    // Customer ID and login go to the customer's WhatsApp; the inbox keeps
-    // only a note that they were sent, never the password.
-    const password = createdPasswords.at(-1) ?? "";
-    expect(password).toMatch(/^Dc@[2-9]{6}$/);
-    expect(sendWhatsAppText).toHaveBeenCalledTimes(1);
-    const sent = sendWhatsAppText.mock.calls[0][0];
-    expect(sent.destination).toBe(`91${MOBILE}`);
-    expect(sent.body).toContain("C-9876543210");
-    expect(sent.body).toContain(`Login ID: ${MOBILE}`);
-    expect(sent.body).toContain(`Password: ${password}`);
-    expect(JSON.stringify(db.tables.whatsapp_messages)).not.toContain(password);
+    // Opening the link sends no login: the account is marked pending and
+    // its login goes out with the payment confirmation (invoice WhatsApp).
+    expect(createdAppMetadata.at(-1)).toMatchObject({ role: "customer", credentials_pending: true });
+    expect(sendWhatsAppText).not.toHaveBeenCalled();
 
     const again = await openJourneyLink({ token, currentUserId: null, signIn });
     expect(again).toMatchObject({ ok: true, kind: "signed_in" });
     expect(signIn).toHaveBeenCalledTimes(2);
     // The account is made once; the second open only signs in.
-    expect(sendWhatsAppText).toHaveBeenCalledTimes(1);
+    expect(createdAppMetadata).toHaveLength(1);
 
     // The signed-in customer gets the prefill; nobody else does.
     const journeyId = db.tables.whatsapp_journey_links[0].id as string;

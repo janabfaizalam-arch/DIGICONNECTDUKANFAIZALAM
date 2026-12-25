@@ -78,7 +78,7 @@ export async function sendInvoiceWhatsApp(
 
   const now = options.now ?? Date.now();
   const login = application?.agency_partner_id ? null : await issuePendingLogin(application?.user_id ?? null, mobile);
-  return sendApplicationWhatsApp({
+  const result = await sendApplicationWhatsApp({
     applicationId: invoice.application_id,
     eventType: "invoice_generated",
     recipientMobile: mobile,
@@ -92,10 +92,27 @@ export async function sendInvoiceWhatsApp(
     loginPassword: login?.password,
     version: options.manual ? Math.floor(now / 60_000) : 1,
   });
+  // The login never reached the customer: keep it pending, so the next
+  // invoice send (admin resend) issues one again.
+  if (login && (!result.ok || result.deduped)) await restorePendingLogin(application?.user_id ?? null);
+  return result;
+}
+
+async function restorePendingLogin(userId: string | null): Promise<void> {
+  const supabase = getSupabaseAdmin();
+  if (!supabase || !userId) return;
+  try {
+    const { data } = await supabase.auth.admin.getUserById(userId);
+    const appMetadata = (data?.user?.app_metadata ?? {}) as Record<string, unknown>;
+    await supabase.auth.admin.updateUserById(userId, { app_metadata: { ...appMetadata, credentials_pending: true } });
+  } catch {
+    console.error("[invoice-whatsapp] login_restore_failed");
+  }
 }
 
 /**
- * An account made on the apply page (guest-apply.ts) gets its password now,
+ * An account made on the apply page (guest-apply.ts) or by the WhatsApp bot
+ * (whatsapp/journey.ts) gets its password now,
  * with the payment confirmation, so the customer receives everything in one
  * WhatsApp message. Once: the flag is cleared before the message goes.
  */
