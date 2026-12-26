@@ -2,7 +2,9 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
+import { buildMetaMediaPayload, type WhatsAppMediaKind } from "@/lib/whatsapp/media-upload";
 import {
+  sendWhatsAppMedia,
   sendWhatsAppText,
   sendWhatsAppTemplate,
   normalizeWhatsAppDestination,
@@ -74,11 +76,26 @@ export async function checkServiceWindow(
 
 export type SendInboxReplyInput = {
   conversationId: string;
-  type: "text" | "template";
+  type: "text" | "template" | "media";
   textBody?: string;
   templateKey?: WhatsAppTemplateKey;
   templateName?: string;
   templateParams?: string[];
+  /**
+   * An id already uploaded to Meta, for `type: "media"`.
+   *
+   * The upload happens in the route, before this is called, because the
+   * bytes should not travel any further into the send path than they have
+   * to — and because an upload that fails should not leave a half-written
+   * message row behind.
+   */
+  media?: {
+    mediaId: string;
+    kind: WhatsAppMediaKind;
+    filename?: string;
+    caption?: string;
+    mimeType?: string;
+  };
   actorId: string;
   requestId?: string;
   fetchImpl?: typeof fetch;
@@ -89,7 +106,7 @@ export type SendInboxReplyResult =
       ok: true;
       messageId: string;
       providerMessageId: string | null;
-      type: "text" | "template";
+      type: "text" | "template" | "media";
       alreadySent?: boolean;
     }
   | {
@@ -146,11 +163,40 @@ export async function sendInboxReply(
   const windowStatus = await checkServiceWindow(input.conversationId, supabase);
 
   let renderedBody = "";
-  const messageType: "text" | "template" = input.type;
   let templateName: string | undefined;
   let templateParams: string[] | undefined;
 
-  if (input.type === "text") {
+  /*
+    A photo is stored as its own message type, not as "text" with a note in
+    the body, so the thread can draw it and the outbox can count it.
+  */
+  const messageType: "text" | "template" | WhatsAppMediaKind =
+    input.type === "media" ? (input.media?.kind ?? "document") : input.type;
+
+  if (input.type === "media") {
+    const media = input.media;
+    if (!media?.mediaId) {
+      return { ok: false, error: "The file was not uploaded to WhatsApp.", code: "missing_media_id" };
+    }
+
+    /*
+      Media is free-form, so Meta allows it only inside the 24-hour window —
+      the same rule as text, and worth failing on here rather than after the
+      operator has waited for a 10MB upload.
+    */
+    if (!windowStatus.isOpen) {
+      return {
+        ok: false,
+        error:
+          "The 24-hour customer service window has expired, so a file cannot be sent. Send an approved template instead.",
+        code: "outside_service_window",
+      };
+    }
+
+    const caption = String(media.caption ?? "").trim();
+    // What the list and the outbox show for a message with no words of its own.
+    renderedBody = caption || `[${media.kind === "document" ? media.filename || "Document" : media.kind}]`;
+  } else if (input.type === "text") {
     const body = String(input.textBody ?? "").trim();
     if (!body) {
       return { ok: false, error: "Message text cannot be empty", code: "empty_text" };
@@ -209,10 +255,13 @@ export async function sendInboxReply(
     sender_id: input.actorId,
     recipient: destination,
     timestamp: now,
+    media_id: input.media?.mediaId ?? null,
+    media_mime_type: input.media?.mimeType ?? null,
     raw_metadata: {
       template_name: templateName ?? null,
       template_params: templateParams ?? null,
       request_id: requestId || null,
+      filename: input.media?.filename ?? null,
     },
     safe_metadata: {
       source: "shared_inbox",
@@ -250,7 +299,7 @@ export async function sendInboxReply(
           ok: true,
           messageId: String(existingMsg.id),
           providerMessageId: existingMsg.meta_message_id || existingMsg.provider_message_id || null,
-          type: messageType,
+          type: input.type,
           alreadySent: true,
         };
       }
@@ -284,7 +333,20 @@ export async function sendInboxReply(
   // 5. Dispatch to Meta Cloud API
   let sendOutcome: Awaited<ReturnType<typeof sendWhatsAppText>>;
   try {
-    if (input.type === "text") {
+    if (input.type === "media") {
+      sendOutcome = await sendWhatsAppMedia({
+        destination,
+        payload: buildMetaMediaPayload({
+          to: destination,
+          kind: input.media!.kind,
+          mediaId: input.media!.mediaId,
+          caption: input.media!.caption,
+          filename: input.media!.filename,
+        }),
+        source: "shared_inbox_media",
+        fetchImpl: input.fetchImpl,
+      });
+    } else if (input.type === "text") {
       sendOutcome = await sendWhatsAppText({
         destination,
         body: renderedBody,
@@ -358,7 +420,7 @@ export async function sendInboxReply(
       ok: true,
       messageId,
       providerMessageId: sendOutcome.providerMessageId,
-      type: messageType,
+      type: input.type,
     };
   }
 

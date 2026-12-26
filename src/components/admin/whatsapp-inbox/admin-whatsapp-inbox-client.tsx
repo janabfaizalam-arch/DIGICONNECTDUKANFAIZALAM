@@ -341,6 +341,35 @@ export function AdminWhatsAppInboxClient({
     }
   };
 
+  /**
+   * A photo, a PDF or a voice note on its way to the customer.
+   *
+   * Multipart, not JSON: a 10MB file is 13MB once base64'd, and it would be
+   * held in memory as a string the whole way. The route uploads to Meta and
+   * sends in one request, so there is no half-state to clean up here.
+   */
+  const handleSendFile = useCallback(async (file: File) => {
+    const conversationId = activeIdRef.current;
+    if (!conversationId) return;
+
+    const form = new FormData();
+    form.append("file", file);
+    form.append("requestId", crypto.randomUUID());
+
+    const res = await fetch(`/api/admin/whatsapp-inbox/conversations/${conversationId}/media`, {
+      method: "POST",
+      body: form,
+    });
+    const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+
+    if (!res.ok || !data.ok) {
+      throw new Error(data.error || "WhatsApp refused the file.");
+    }
+
+    void loadMessages(conversationId, false);
+    void loadConversations(true);
+  }, [loadConversations, loadMessages]);
+
   const handleSendText = async (body: string) => {
     if (!activeConversation) return;
     const requestId = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `req_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
@@ -659,6 +688,7 @@ export function AdminWhatsAppInboxClient({
               drawerOpen={drawerOpen}
               onSendText={handleSendText}
               onSendTemplate={handleSendTemplate}
+              onSendFile={handleSendFile}
               sending={sendingMessage}
             />
           ) : (

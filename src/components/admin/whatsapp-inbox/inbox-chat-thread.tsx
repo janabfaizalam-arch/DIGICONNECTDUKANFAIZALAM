@@ -25,6 +25,7 @@ import { parseWhatsAppText, type RichToken } from "@/lib/whatsapp/rich-text";
 import { CONVERSATION_STATUS_TONE } from "@/lib/admin/whatsapp-workspace";
 import { STATUS_TONE_CLASS, toneFrom } from "@/lib/admin/status-tone";
 import { cn } from "@/lib/utils";
+import { InboxComposerAttach } from "./inbox-composer-attach";
 import { InboxTemplatePicker } from "./inbox-template-picker";
 
 /**
@@ -156,6 +157,7 @@ export function InboxChatThread({
   drawerOpen,
   onSendText,
   onSendTemplate,
+  onSendFile,
   sending,
 }: {
   conversation: InboxConversationDetail;
@@ -166,6 +168,7 @@ export function InboxChatThread({
   drawerOpen: boolean;
   onSendText: (body: string) => Promise<void>;
   onSendTemplate: (templateName: string, templateKey: string, params: string[]) => Promise<void>;
+  onSendFile?: (file: File) => Promise<void>;
   sending: boolean;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -173,6 +176,7 @@ export function InboxChatThread({
   const [templatePickerOpen, setTemplatePickerOpen] = useState(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [pendingBelow, setPendingBelow] = useState(0);
+  const [uploading, setUploading] = useState(false);
 
   /*
     The thread followed the bottom on every change to `messages`, and the
@@ -253,6 +257,20 @@ export function InboxChatThread({
       scrollToBottom("smooth");
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : "Failed to send message.");
+    }
+  };
+
+  const handleSendFile = async (file: File) => {
+    if (!onSendFile || uploading) return;
+    setErrorBanner(null);
+    setUploading(true);
+    try {
+      await onSendFile(file);
+      scrollToBottom("smooth");
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : "The file could not be sent.");
+    } finally {
+      setUploading(false);
     }
   };
 
@@ -488,6 +506,22 @@ export function InboxChatThread({
                       </div>
                     )}
 
+                    {/*
+                      Video, which had no case at all — an inbound clip showed
+                      as an empty bubble. `preload="metadata"` so a thread of
+                      them does not pull every file down on open.
+                    */}
+                    {Boolean(msg.mediaId && msg.messageType === "video") && (
+                      <div className="overflow-hidden rounded-lg bg-black/5 ring-1 ring-black/5">
+                        <video
+                          controls
+                          preload="metadata"
+                          src={`/api/admin/whatsapp-inbox/media/${msg.mediaId}`}
+                          className="max-h-64 w-full"
+                        />
+                      </div>
+                    )}
+
                     {/* Click-to-WhatsApp ad this chat came from */}
                     {(() => {
                       const ad = readAdSource(msg.rawMetadata?.ad_referral);
@@ -609,6 +643,15 @@ export function InboxChatThread({
         )}
 
         <div className="flex items-center gap-2">
+          {onSendFile && (
+            <InboxComposerAttach
+              disabled={!isWindowOpen || sending}
+              busy={uploading}
+              onSendFile={handleSendFile}
+              onError={setErrorBanner}
+            />
+          )}
+
           <button
             type="button"
             onClick={() => setTemplatePickerOpen(true)}

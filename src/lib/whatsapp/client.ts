@@ -140,7 +140,7 @@ function failed(
 
 async function deliver(input: {
   requestId: string;
-  kind: "template" | "text" | "interactive";
+  kind: "template" | "text" | "interactive" | "media";
   templateName: string | null;
   destination: string;
   dedupeKey: string | null;
@@ -339,6 +339,37 @@ export async function sendWhatsAppInteractive(options: {
     source: options.source ?? "digiconnect",
     logDetail: { interactiveType: String(options.interactive.type ?? "") },
     build: (to) => buildMetaInteractivePayload({ to, interactive: options.interactive }),
+    fetchImpl: options.fetchImpl,
+  });
+}
+
+/**
+ * A file the panel has already uploaded to Meta.
+ *
+ * The payload is built by the caller because only it knows the kind, the
+ * caption and the filename; this is the part that knows how to deliver one
+ * and how to log it. Free-form like text, so the 24-hour window applies —
+ * checked before the upload, not here, so nobody waits for 10MB to travel
+ * before being told it could not be sent.
+ */
+export async function sendWhatsAppMedia(options: {
+  destination: string;
+  payload: Record<string, unknown>;
+  source?: string;
+  fetchImpl?: typeof fetch;
+}): Promise<SendWhatsAppResult> {
+  const requestId = randomUUID();
+  return deliver({
+    requestId,
+    kind: "media",
+    templateName: null,
+    destination: options.destination,
+    // No dedupe key: two photos sent in a row are two messages, and the
+    // bytes are already distinct uploads by the time this is called.
+    dedupeKey: null,
+    source: options.source ?? "digiconnect",
+    logDetail: { mediaKind: String(options.payload.type ?? "") },
+    build: (to) => ({ ...options.payload, to }) as never,
     fetchImpl: options.fetchImpl,
   });
 }
