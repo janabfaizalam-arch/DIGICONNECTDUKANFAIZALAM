@@ -16,6 +16,14 @@ const sendReplySchema = z.object({
   templateKey: z.string().optional(),
   templateName: z.string().optional(),
   templateParams: z.array(z.string()).optional(),
+  /**
+   * Meta's own id for the message being answered.
+   *
+   * `wamid.…`, not our row id: Meta quotes by its own identifier, and a
+   * message that never reached Meta has none — in which case the reply goes
+   * without a quote rather than failing.
+   */
+  replyToMetaId: z.string().max(256).optional(),
   requestId: z.string().optional(),
 });
 
@@ -82,6 +90,7 @@ export async function POST(
     templateKey: parsed.data.templateKey as WhatsAppTemplateKey | undefined,
     templateName: parsed.data.templateName,
     templateParams: parsed.data.templateParams,
+    replyToMetaId: parsed.data.replyToMetaId,
     actorId: user.id,
     requestId: parsed.data.requestId,
   });

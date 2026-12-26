@@ -123,13 +123,54 @@ export function buildMetaTemplatePayload(input: MetaTemplatePayloadInput) {
  * window (the customer messaged us in the last 24h); outside it Meta answers
  * error 131047 and a template must be used instead.
  */
-export function buildMetaTextPayload(input: { to: string; body: string; previewUrl?: boolean }) {
-  return {
+export function buildMetaTextPayload(input: {
+  to: string;
+  body: string;
+  previewUrl?: boolean;
+  /**
+   * The message this one answers, by Meta's id for it.
+   *
+   * WhatsApp draws the quoted message above the reply on the customer's
+   * phone, which is the whole point: in a thread with forty messages about
+   * three different applications, "haan ho gaya" answers nothing on its own.
+   */
+  replyToMetaId?: string | null;
+}) {
+  const payload: Record<string, unknown> = {
     messaging_product: "whatsapp" as const,
     recipient_type: "individual" as const,
     to: input.to,
     type: "text" as const,
     text: { body: String(input.body ?? "").slice(0, 4096), preview_url: Boolean(input.previewUrl) },
+  };
+
+  const replyTo = String(input.replyToMetaId ?? "").trim();
+  if (replyTo) payload.context = { message_id: replyTo };
+
+  return payload as {
+    messaging_product: "whatsapp";
+    recipient_type: "individual";
+    to: string;
+    type: "text";
+    text: { body: string; preview_url: boolean };
+    context?: { message_id: string };
+  };
+}
+
+/**
+ * A reaction — the emoji under a message.
+ *
+ * Its own message type at Meta, not a property of the message it reacts to.
+ * An empty emoji removes the reaction, which is how WhatsApp itself undoes
+ * one, so the same call covers both.
+ */
+export function buildMetaReactionPayload(input: { to: string; metaMessageId: string; emoji: string }) {
+  return {
+    messaging_product: "whatsapp" as const,
+    recipient_type: "individual" as const,
+    to: input.to,
+    type: "reaction" as const,
+    reaction: { message_id: input.metaMessageId, emoji: String(input.emoji ?? "") },
   };
 }
 

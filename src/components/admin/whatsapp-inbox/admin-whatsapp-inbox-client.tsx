@@ -10,6 +10,8 @@ import {
 } from "lucide-react";
 
 import { createClient } from "@/lib/supabase/browser";
+import { useToast } from "@/components/providers/toast-provider";
+import { plainWhatsAppText } from "@/lib/whatsapp/rich-text";
 import type {
   InboxConversationDetail,
   InboxConversationSummary,
@@ -99,6 +101,9 @@ export function AdminWhatsAppInboxClient({
   const [totalConversations, setTotalConversations] = useState(0);
   const [loadedPages, setLoadedPages] = useState(1);
   const [loadingMore, setLoadingMore] = useState(false);
+  // Words waiting to be forwarded into whichever chat is opened next.
+  const [forwardDraft, setForwardDraft] = useState<string | null>(null);
+  const { success: toastSuccess, error: toastError } = useToast();
   const [online, setOnline] = useState(true);
 
   const [loadingConversations, setLoadingConversations] = useState(true);
@@ -370,7 +375,7 @@ export function AdminWhatsAppInboxClient({
     void loadConversations(true);
   }, [loadConversations, loadMessages]);
 
-  const handleSendText = async (body: string) => {
+  const handleSendText = async (body: string, replyToMetaId?: string | null) => {
     if (!activeConversation) return;
     const requestId = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `req_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
     setSendingMessage(true);
@@ -378,7 +383,7 @@ export function AdminWhatsAppInboxClient({
       const res = await fetch(`/api/admin/whatsapp-inbox/conversations/${activeConversation.id}/messages`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type: "text", textBody: body, requestId }),
+        body: JSON.stringify({ type: "text", textBody: body, requestId, replyToMetaId: replyToMetaId || undefined }),
       });
       const data = (await res.json()) as { ok?: boolean; error?: string };
       if (!res.ok) {
@@ -390,6 +395,48 @@ export function AdminWhatsAppInboxClient({
       setSendingMessage(false);
     }
   };
+
+  /**
+   * React to a message, or forward its words to another chat.
+   *
+   * Reply is not here: it only sets what the next send quotes, which the
+   * thread holds on its own until the operator actually sends something.
+   */
+  const handleMessageAction = useCallback(
+    async (action: { kind: string; message: InboxMessageItem; emoji?: string }) => {
+      const conversationId = activeIdRef.current;
+      if (!conversationId) return;
+
+      if (action.kind === "react") {
+        const res = await fetch(`/api/admin/whatsapp-inbox/conversations/${conversationId}/reactions`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ metaMessageId: action.message.metaMessageId, emoji: action.emoji ?? "" }),
+        });
+        if (!res.ok) {
+          const data = (await res.json().catch(() => ({}))) as { error?: string };
+          toastError(data.error || "WhatsApp refused the reaction.");
+          return;
+        }
+        void loadMessages(conversationId, false);
+        return;
+      }
+
+      if (action.kind === "forward") {
+        /*
+          The Cloud API has no forward, so this is a new message carrying the
+          same words. `forwardDraft` puts them in the composer of whichever
+          chat is opened next rather than sending anything by itself — an
+          operator picking the wrong chat should be able to see that before
+          the customer does.
+        */
+        setForwardDraft(plainWhatsAppText(action.message.messageBody ?? ""));
+        setActiveConversation(null);
+        toastSuccess("Pick a chat, then press send — the text is ready in the box.");
+      }
+    },
+    [loadMessages, toastError, toastSuccess],
+  );
 
   const handleSendTemplate = async (templateName: string, templateKey: string, params: string[]) => {
     if (!activeConversation) return;
@@ -689,6 +736,9 @@ export function AdminWhatsAppInboxClient({
               onSendText={handleSendText}
               onSendTemplate={handleSendTemplate}
               onSendFile={handleSendFile}
+              onMessageAction={handleMessageAction}
+              initialText={forwardDraft}
+              onInitialTextUsed={() => setForwardDraft(null)}
               sending={sendingMessage}
             />
           ) : (

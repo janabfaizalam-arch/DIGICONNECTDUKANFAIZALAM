@@ -17,6 +17,7 @@ import { randomUUID } from "crypto";
 import {
   buildMetaTemplatePayload,
   buildMetaInteractivePayload,
+  buildMetaReactionPayload,
   buildMetaTextPayload,
   loadMetaConfig,
   postMetaMessage,
@@ -140,7 +141,7 @@ function failed(
 
 async function deliver(input: {
   requestId: string;
-  kind: "template" | "text" | "interactive" | "media";
+  kind: "template" | "text" | "interactive" | "media" | "reaction";
   templateName: string | null;
   destination: string;
   dedupeKey: string | null;
@@ -300,6 +301,8 @@ export async function sendWhatsAppText(options: {
   body: string;
   source?: string;
   dedupe?: boolean;
+  /** Meta's id for the message this answers, so WhatsApp quotes it. */
+  replyToMetaId?: string | null;
   fetchImpl?: typeof fetch;
 }): Promise<SendWhatsAppResult> {
   const requestId = randomUUID();
@@ -314,7 +317,43 @@ export async function sendWhatsAppText(options: {
     dedupeKey: options.dedupe === false ? null : `text:${body.slice(0, 64)}`,
     source: options.source ?? "digiconnect",
     logDetail: { textLength: body.length },
-    build: (to) => buildMetaTextPayload({ to, body }),
+    build: (to) => buildMetaTextPayload({ to, body, replyToMetaId: options.replyToMetaId }),
+    fetchImpl: options.fetchImpl,
+  });
+}
+
+/**
+ * React to a message, or take the reaction off again.
+ *
+ * An empty emoji removes it, which is how WhatsApp undoes one — so this is
+ * one call for both, as Meta intends. No dedupe key: reacting, un-reacting
+ * and reacting again are three deliberate acts a few seconds apart.
+ */
+export async function sendWhatsAppReaction(options: {
+  destination: string;
+  metaMessageId: string;
+  emoji: string;
+  source?: string;
+  fetchImpl?: typeof fetch;
+}): Promise<SendWhatsAppResult> {
+  const requestId = randomUUID();
+  const metaMessageId = String(options.metaMessageId ?? "").trim();
+  if (!metaMessageId) {
+    return failed(requestId, {
+      errorCode: "missing_message_id",
+      errorMessage: "A reaction needs the message it reacts to.",
+    });
+  }
+
+  return deliver({
+    requestId,
+    kind: "reaction",
+    templateName: null,
+    destination: options.destination,
+    dedupeKey: null,
+    source: options.source ?? "digiconnect",
+    logDetail: { emoji: options.emoji ? "set" : "cleared" },
+    build: (to) => buildMetaReactionPayload({ to, metaMessageId, emoji: options.emoji }) as never,
     fetchImpl: options.fetchImpl,
   });
 }
