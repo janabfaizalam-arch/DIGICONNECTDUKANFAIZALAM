@@ -103,9 +103,11 @@ export async function listInboxConversations(options: {
 
     // Search query
     if (q) {
-      const escaped = q.replace(/[%_]/g, "");
+      // Strip PostgREST filter syntax (, ( ) . : *) as well as LIKE wildcards, so a
+      // search term cannot add or break `or()` clauses.
+      const escaped = q.replace(/[%_,().:*\\"]/g, " ").trim().slice(0, 80);
       query = query.or(
-        `customer_name.ilike.%${escaped}%,phone_number.ilike.%${escaped}%,wa_id.ilike.%${escaped}%,last_message.ilike.%${escaped}%`,
+        `customer_name.ilike.%${escaped}%,phone_number.ilike.%${escaped}%,wa_id.ilike.%${escaped}%,last_message_preview.ilike.%${escaped}%`,
       );
     }
 
@@ -354,7 +356,7 @@ export async function updateInboxConversation(
       waId: String(updated.wa_id),
       customerName: String(updated.customer_name ?? "WhatsApp Customer"),
       phoneNumber: String(updated.phone_number),
-      lastMessage: String(updated.last_message ?? ""),
+      lastMessage: String(updated.last_message_preview ?? updated.last_message ?? ""),
       lastMessageAt: String(updated.last_message_at ?? updated.created_at),
       unreadCount: Number(updated.unread_count ?? 0),
       status: updated.status as InboxConversationSummary["status"],
