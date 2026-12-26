@@ -12,7 +12,7 @@ import { createJourneyLink, loadApplyCatalog, lookupApplicationsForMobile } from
 import { journeyLinkMessage, linkFailedMessage, statusMessage } from "@/lib/whatsapp/journey-core";
 import { runItrBot } from "@/lib/whatsapp/itr-bot";
 import { runKamalBot } from "@/lib/whatsapp/kamal-bot";
-import { decideBotReply, readBotState, type BotDecision, type BotMessage } from "@/lib/whatsapp/vle-bot-core";
+import { decideBotReply, isBareLink, readBotState, type BotDecision, type BotMessage } from "@/lib/whatsapp/vle-bot-core";
 
 const STAFF_QUIET_MS = 2 * 60 * 60 * 1000;
 
@@ -20,6 +20,31 @@ const STAFF_QUIET_MS = 2 * 60 * 60 * 1000;
 export function isVleBotEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   const value = env.WHATSAPP_VLE_BOT?.trim().toLowerCase();
   return !(value === "off" || value === "false" || value === "0");
+}
+
+/** A copy sent to this many chats is a broadcast, not a conversation. */
+const BLAST_MIN_CHATS = 3;
+const BLAST_WINDOW_MS = 6 * 60 * 60 * 1000;
+
+/**
+ * Has the team really been talking in this chat? A bare link, or the same
+ * text pasted into many chats, is a broadcast: the bot keeps answering.
+ */
+async function staffIsTalking(supabase: SupabaseClient, bodies: string[]): Promise<boolean> {
+  const candidates = [...new Set(bodies.filter((b) => !isBareLink(b)))];
+  if (!candidates.length) return false;
+  const since = new Date(Date.now() - BLAST_WINDOW_MS).toISOString();
+  for (const body of candidates) {
+    if (!body.trim()) return true;
+    const { count, error } = await supabase
+      .from("whatsapp_messages")
+      .select("id", { count: "exact", head: true })
+      .eq("sender_type", "staff")
+      .eq("message_body", body)
+      .gte("created_at", since);
+    if (error || (count ?? 0) < BLAST_MIN_CHATS) return true;
+  }
+  return false;
 }
 
 export type VleBotOutcome =
@@ -48,15 +73,16 @@ export async function runVleBot(
     if (!conv) return { ran: false, reason: "conversation_not_found" };
 
     const since = new Date(Date.now() - STAFF_QUIET_MS).toISOString();
-    const { data: staffMsg } = await supabase
+    const { data: staffRows } = await supabase
       .from("whatsapp_messages")
-      .select("id")
+      .select("message_body")
       .eq("conversation_id", conv.id)
       .eq("direction", "outbound")
       .eq("sender_type", "staff")
       .gte("created_at", since)
-      .limit(1)
-      .maybeSingle();
+      .order("created_at", { ascending: false })
+      .limit(5);
+    const staffMsg = await staffIsTalking(supabase, (staffRows ?? []).map((r) => String(r.message_body ?? "")));
 
     let metadata = (conv.metadata && typeof conv.metadata === "object" ? conv.metadata : {}) as Record<string, unknown>;
     const destination = String(input.message.from || conv.wa_id || conv.phone_number);

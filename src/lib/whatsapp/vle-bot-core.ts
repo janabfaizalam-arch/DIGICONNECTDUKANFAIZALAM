@@ -575,3 +575,10 @@ export function readBotState(metadata: unknown): BotState | null {
     updatedAt: typeof r.updatedAt === "string" ? r.updatedAt : new Date(0).toISOString(),
   };
 }
+
+/** A message that is only a link (or links), with no words to talk to. */
+export function isBareLink(body: string): boolean {
+  const t = body.trim();
+  if (!t) return false;
+  return /^(\S*https?:\/\/\S+\s*)+$/i.test(t);
+}

@@ -186,3 +186,13 @@ describe("readBotState", () => {
     expect(readBotState({})).toBeNull();
   });
 });
+
+describe("isBareLink", () => {
+  it("is true for a pasted link and false for words", async () => {
+    const { isBareLink } = await import("./vle-bot-core");
+    expect(isBareLink("https://digiconnectdukanfaizalam.vercel.app/services/itr-filing")).toBe(true);
+    expect(isBareLink("  https://a.example/x https://b.example/y ")).toBe(true);
+    expect(isBareLink("Ye link dekhiye https://a.example")).toBe(false);
+    expect(isBareLink("")).toBe(false);
+  });
+});
