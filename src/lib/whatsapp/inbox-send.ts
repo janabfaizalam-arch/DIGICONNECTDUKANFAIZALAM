@@ -82,6 +82,15 @@ export type SendInboxReplyInput = {
   templateName?: string;
   templateParams?: string[];
   /**
+   * The message being answered, as Meta knows it.
+   *
+   * Our own row id is no use to Meta: it quotes by its own message id, the
+   * `wamid.…` string, which is only present once a message has actually been
+   * through WhatsApp. A reply to a message that never reached Meta simply
+   * goes without the quote rather than failing.
+   */
+  replyToMetaId?: string | null;
+  /**
    * An id already uploaded to Meta, for `type: "media"`.
    *
    * The upload happens in the route, before this is called, because the
@@ -262,6 +271,8 @@ export async function sendInboxReply(
       template_params: templateParams ?? null,
       request_id: requestId || null,
       filename: input.media?.filename ?? null,
+      // What this answers, so the thread can draw the quote on our side too.
+      reply_to_meta_id: input.replyToMetaId ?? null,
     },
     safe_metadata: {
       source: "shared_inbox",
@@ -351,6 +362,7 @@ export async function sendInboxReply(
         destination,
         body: renderedBody,
         source: "shared_inbox_reply",
+        replyToMetaId: input.replyToMetaId ?? null,
         fetchImpl: input.fetchImpl,
       });
     } else {

@@ -14,18 +14,21 @@ import {
   FileText,
   Info,
   Megaphone,
+  Phone,
   Send,
   Sparkles,
   User,
+  X as XIcon,
 } from "lucide-react";
 
 import type { InboxConversationDetail, InboxMessageItem } from "@/lib/whatsapp/inbox-ops";
 import { readAdSource } from "@/lib/whatsapp/ad-source";
-import { parseWhatsAppText, type RichToken } from "@/lib/whatsapp/rich-text";
+import { parseWhatsAppText, plainWhatsAppText, type RichToken } from "@/lib/whatsapp/rich-text";
 import { CONVERSATION_STATUS_TONE } from "@/lib/admin/whatsapp-workspace";
 import { STATUS_TONE_CLASS, toneFrom } from "@/lib/admin/status-tone";
 import { cn } from "@/lib/utils";
 import { InboxComposerAttach } from "./inbox-composer-attach";
+import { InboxMessageActions, type MessageAction } from "./inbox-message-actions";
 import { InboxTemplatePicker } from "./inbox-template-picker";
 
 /**
@@ -158,6 +161,9 @@ export function InboxChatThread({
   onSendText,
   onSendTemplate,
   onSendFile,
+  onMessageAction,
+  initialText,
+  onInitialTextUsed,
   sending,
 }: {
   conversation: InboxConversationDetail;
@@ -166,9 +172,13 @@ export function InboxChatThread({
   onBackToList: () => void;
   onToggleDrawer: () => void;
   drawerOpen: boolean;
-  onSendText: (body: string) => Promise<void>;
+  onSendText: (body: string, replyToMetaId?: string | null) => Promise<void>;
   onSendTemplate: (templateName: string, templateKey: string, params: string[]) => Promise<void>;
   onSendFile?: (file: File) => Promise<void>;
+  onMessageAction?: (action: MessageAction) => Promise<void>;
+  /** Text dropped into the composer, e.g. a message being forwarded here. */
+  initialText?: string | null;
+  onInitialTextUsed?: () => void;
   sending: boolean;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -177,6 +187,30 @@ export function InboxChatThread({
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [pendingBelow, setPendingBelow] = useState(0);
   const [uploading, setUploading] = useState(false);
+  const [actionsFor, setActionsFor] = useState<InboxMessageItem | null>(null);
+  // A scroll or a lift cancels the press, or scrolling the thread would open
+  // the sheet every time a finger rested on a bubble on the way past.
+  const longPressRef = useRef<number | null>(null);
+  const cancelLongPress = useCallback(() => {
+    if (longPressRef.current !== null) {
+      window.clearTimeout(longPressRef.current);
+      longPressRef.current = null;
+    }
+  }, []);
+  useEffect(() => cancelLongPress, [cancelLongPress]);
+
+  /*
+    A forwarded message arrives as text in the box, not as a send.
+
+    An operator who picked the wrong chat should see that before the
+    customer does, so this fills the composer and waits.
+  */
+  useEffect(() => {
+    if (!initialText) return;
+    setTextBody(initialText);
+    onInitialTextUsed?.();
+  }, [initialText, onInitialTextUsed]);
+  const [replyTo, setReplyTo] = useState<InboxMessageItem | null>(null);
 
   /*
     The thread followed the bottom on every change to `messages`, and the
@@ -252,8 +286,9 @@ export function InboxChatThread({
     }
 
     try {
-      await onSendText(textBody.trim());
+      await onSendText(textBody.trim(), replyTo?.metaMessageId ?? null);
       setTextBody("");
+      setReplyTo(null);
       scrollToBottom("smooth");
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : "Failed to send message.");
@@ -349,10 +384,28 @@ export function InboxChatThread({
         </div>
 
         <div className="flex flex-shrink-0 items-center gap-1.5">
+          {/*
+            Calling the customer.
+
+            A `tel:` link, not Meta's calling API — that is limited, needs
+            its own permissions, and would put a call through the business
+            number rather than the phone in the operator's hand. Tapping this
+            dials from the device they are already holding, which is what
+            "customer ko call karna" means in the shop.
+          */}
+          <a
+            href={`tel:+${conversation.phoneNumber.replace(/\D/g, "")}`}
+            title={`Call +${conversation.phoneNumber.replace(/\D/g, "")}`}
+            aria-label="Call this customer"
+            className="ds-pressable ds-focusable inline-flex h-9 w-9 items-center justify-center rounded-full border border-ds-border bg-ds-surface text-ds-success hover:bg-ds-success-soft"
+          >
+            <Phone className="h-4 w-4" />
+          </a>
+
           <button
             type="button"
             onClick={() => setTemplatePickerOpen(true)}
-            className="ds-pressable ds-focusable flex items-center gap-1 rounded-full border border-ds-border bg-ds-surface px-2.5 py-1.5 text-xs font-semibold text-ds-text-secondary hover:bg-ds-surface-sunken hover:text-ds-text-primary"
+            className="ds-pressable ds-focusable hidden items-center gap-1 rounded-full border border-ds-border bg-ds-surface px-2.5 py-1.5 text-xs font-semibold text-ds-text-secondary hover:bg-ds-surface-sunken hover:text-ds-text-primary sm:flex"
             title="Send WhatsApp Template"
           >
             <Sparkles className="h-3.5 w-3.5 text-ds-primary" />
@@ -453,6 +506,29 @@ export function InboxChatThread({
 
                 <div className={cn("flex w-full", isOutbound ? "justify-end" : "justify-start")}>
                   <div
+                    role="button"
+                    tabIndex={0}
+                    /*
+                      A long press opens the sheet, as it does in the app; a
+                      right-click does on a desktop. A plain tap is left
+                      alone, because a tap in a chat is how you follow a link
+                      or play a voice note.
+                    */
+                    onContextMenu={(event) => {
+                      event.preventDefault();
+                      setActionsFor(msg);
+                    }}
+                    onTouchStart={() => {
+                      longPressRef.current = window.setTimeout(() => setActionsFor(msg), 450);
+                    }}
+                    onTouchEnd={cancelLongPress}
+                    onTouchMove={cancelLongPress}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        setActionsFor(msg);
+                      }
+                    }}
                     className={cn(
                       "relative max-w-[85%] space-y-1.5 rounded-2xl px-3.5 py-2 text-xs shadow-ds-sm sm:max-w-[70%]",
                       isTail && "ds-bubble-in",
@@ -642,6 +718,27 @@ export function InboxChatThread({
           </div>
         )}
 
+        {replyTo && (
+          <div className="flex items-start gap-2 rounded-xl border-l-4 border-ds-primary bg-ds-surface-sunken px-3 py-2">
+            <div className="min-w-0 flex-1">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-ds-primary">
+                Replying to {replyTo.direction === "outbound" ? "your message" : "the customer"}
+              </p>
+              <p className="line-clamp-2 text-[11px] text-ds-text-secondary">
+                {plainWhatsAppText(replyTo.messageBody ?? "") || "(no text)"}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setReplyTo(null)}
+              aria-label="Cancel reply"
+              className="ds-pressable ds-focusable inline-flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full text-ds-text-muted hover:bg-ds-surface hover:text-ds-text-primary"
+            >
+              <XIcon className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+
         <div className="flex items-center gap-2">
           {onSendFile && (
             <InboxComposerAttach
@@ -699,6 +796,19 @@ export function InboxChatThread({
           </button>
         </div>
       </div>
+
+      <InboxMessageActions
+        message={actionsFor}
+        onClose={() => setActionsFor(null)}
+        onAction={(action) => {
+          setActionsFor(null);
+          if (action.kind === "reply") {
+            setReplyTo(action.message);
+            return;
+          }
+          void onMessageAction?.(action);
+        }}
+      />
 
       {/* Template Picker Dialog */}
       <InboxTemplatePicker
