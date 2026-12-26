@@ -358,3 +358,55 @@ export async function readDocumentsAsJson(input: {
   }
   throw new GeminiError("model_unavailable", "No model accepted the request.");
 }
+
+/* ─────────────────────────────────────────────────────────────────────────
+   Chat replies (WhatsApp bots)
+   ───────────────────────────────────────────────────────────────────────── */
+
+export type ChatTurn = { role: "user" | "model"; text: string };
+
+/**
+ * One chat reply as JSON in the given shape, fast: no thinking, a short
+ * timeout, so a WhatsApp webhook is never held up for long. The caller
+ * validates the JSON and keeps a rule-based answer for when this throws.
+ */
+export async function chatAsJson(input: {
+  system: string;
+  turns: ChatTurn[];
+  responseSchema: unknown;
+  timeoutMs?: number;
+}): Promise<unknown> {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) throw new GeminiError("not_configured", "Gemini is not configured on this deployment.");
+
+  const ai = new GoogleGenAI({ apiKey });
+  const model = process.env.GEMINI_CHAT_MODEL?.trim() || process.env.GEMINI_TEXT_MODEL?.trim() || READ_MODEL_DEFAULT;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), input.timeoutMs ?? 9_000);
+  try {
+    const response = await ai.models.generateContent({
+      model,
+      contents: input.turns.map((t) => ({ role: t.role, parts: [{ text: t.text }] })),
+      config: {
+        abortSignal: controller.signal,
+        systemInstruction: input.system,
+        temperature: 0.7,
+        maxOutputTokens: 700,
+        thinkingConfig: { thinkingBudget: 0 },
+        responseMimeType: "application/json",
+        responseSchema: input.responseSchema as never,
+      },
+    });
+    const blocked = response.promptFeedback?.blockReason;
+    if (blocked) throw new GeminiError("blocked", `Prompt blocked: ${blocked}`);
+    const text = response.text ?? "";
+    if (!text.trim()) throw new GeminiError("upstream", "Gemini returned no text.");
+    try {
+      return JSON.parse(text);
+    } catch {
+      throw new GeminiError("upstream", "Gemini returned text that is not JSON.");
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+}

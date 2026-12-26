@@ -5,7 +5,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminNotification } from "@/lib/admin-notifications";
 import { createJourneyLink } from "@/lib/whatsapp/journey";
 import type { MetaInboundMessage } from "@/lib/whatsapp/meta-cloud";
-import { decideItrReply, readItrState, type ItrMessage, type ItrState } from "@/lib/whatsapp/itr-bot-core";
+import { askItrAi } from "@/lib/whatsapp/itr-ai";
+import { decideItrReply, readItrState, shouldAskItrAi, type ItrInput, type ItrMessage, type ItrState } from "@/lib/whatsapp/itr-bot-core";
 
 export type ItrOutcome =
   | { handled: false; exitToMenu: boolean }
@@ -29,7 +30,7 @@ export async function runItrBot(input: {
 }): Promise<ItrOutcome> {
   const { supabase, message, conv, metadata, destination } = input;
   const state = readItrState(metadata);
-  const decision = decideItrReply({
+  const itrInput: ItrInput = {
     type: message.type,
     text: message.text,
     replyId: message.replyId ?? null,
@@ -40,7 +41,13 @@ export async function runItrBot(input: {
     now: new Date(),
     adText: message.referral ? `${message.referral.headline ?? ""} ${message.referral.body ?? ""}` : null,
     adId: message.referral?.sourceId ?? null,
-  });
+  };
+  let decision = decideItrReply(itrInput);
+  // Free text gets a real, human answer from the AI; the rules stay as the fallback.
+  if (shouldAskItrAi(itrInput, decision)) {
+    const ai = await askItrAi(supabase, conv.id, itrInput);
+    if (ai) decision = ai;
+  }
 
   if (decision.action === "none") {
     const exitToMenu = decision.reason === "exit_to_menu";
