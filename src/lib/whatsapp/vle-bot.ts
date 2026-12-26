@@ -14,7 +14,7 @@ import { runItrBot } from "@/lib/whatsapp/itr-bot";
 import { runKamalBot } from "@/lib/whatsapp/kamal-bot";
 import { decideBotReply, readBotState, type BotDecision, type BotMessage } from "@/lib/whatsapp/vle-bot-core";
 
-const STAFF_QUIET_MS = 24 * 60 * 60 * 1000;
+const STAFF_QUIET_MS = 2 * 60 * 60 * 1000;
 
 /** Off with WHATSAPP_VLE_BOT=off (or false / 0); on otherwise. */
 export function isVleBotEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
