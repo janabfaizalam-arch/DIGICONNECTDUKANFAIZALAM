@@ -107,3 +107,10 @@ describe("the prompt", () => {
     expect(itrAiSystemPrompt(state(), new Date("2027-01-02T10:00:00+05:30"))).not.toMatch(/for \*₹75\*/);
   });
 });
+
+describe("after the team has the chat", () => {
+  it("lets the AI answer a question about another service", () => {
+    const stopped = state({ step: "stopped", data: { name: "Faiz" } });
+    expect(ask({ text: "pan card kitne din mein banjayega", state: stopped })).toBe(true);
+  });
+});

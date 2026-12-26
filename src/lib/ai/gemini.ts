@@ -365,6 +365,8 @@ export async function readDocumentsAsJson(input: {
 
 export type ChatTurn = { role: "user" | "model"; text: string };
 
+const CHAT_MODELS = ["gemini-flash-lite-latest", "gemini-flash-latest"];
+
 /**
  * One chat reply as JSON in the given shape, fast: no thinking, a short
  * timeout, so a WhatsApp webhook is never held up for long. The caller
@@ -380,33 +382,48 @@ export async function chatAsJson(input: {
   if (!apiKey) throw new GeminiError("not_configured", "Gemini is not configured on this deployment.");
 
   const ai = new GoogleGenAI({ apiKey });
-  const model = process.env.GEMINI_CHAT_MODEL?.trim() || process.env.GEMINI_TEXT_MODEL?.trim() || READ_MODEL_DEFAULT;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), input.timeoutMs ?? 9_000);
-  try {
-    const response = await ai.models.generateContent({
-      model,
-      contents: input.turns.map((t) => ({ role: t.role, parts: [{ text: t.text }] })),
-      config: {
-        abortSignal: controller.signal,
-        systemInstruction: input.system,
-        temperature: 0.7,
-        maxOutputTokens: 700,
-        thinkingConfig: { thinkingBudget: 0 },
-        responseMimeType: "application/json",
-        responseSchema: input.responseSchema as never,
-      },
-    });
-    const blocked = response.promptFeedback?.blockReason;
-    if (blocked) throw new GeminiError("blocked", `Prompt blocked: ${blocked}`);
-    const text = response.text ?? "";
-    if (!text.trim()) throw new GeminiError("upstream", "Gemini returned no text.");
+  // Google retires models often: try the pinned one, then the replacement its
+  // error names, then the moving "latest" aliases.
+  const queue = [process.env.GEMINI_CHAT_MODEL?.trim(), ...CHAT_MODELS].filter((m): m is string => Boolean(m));
+  const tried = new Set<string>();
+  let lastError: unknown = null;
+  while (queue.length) {
+    const model = queue.shift() as string;
+    if (tried.has(model)) continue;
+    tried.add(model);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), input.timeoutMs ?? 12_000);
     try {
-      return JSON.parse(text);
-    } catch {
-      throw new GeminiError("upstream", "Gemini returned text that is not JSON.");
+      const response = await ai.models.generateContent({
+        model,
+        contents: input.turns.map((t) => ({ role: t.role, parts: [{ text: t.text }] })),
+        config: {
+          abortSignal: controller.signal,
+          systemInstruction: input.system,
+          temperature: 0.7,
+          maxOutputTokens: 1200,
+          responseMimeType: "application/json",
+          responseSchema: input.responseSchema as never,
+        },
+      });
+      const blocked = response.promptFeedback?.blockReason;
+      if (blocked) throw new GeminiError("blocked", `Prompt blocked: ${blocked}`);
+      const text = response.text ?? "";
+      if (!text.trim()) throw new GeminiError("upstream", "Gemini returned no text.");
+      try {
+        return JSON.parse(text);
+      } catch {
+        throw new GeminiError("upstream", "Gemini returned text that is not JSON.");
+      }
+    } catch (caught) {
+      lastError = caught;
+      const message = caught instanceof Error ? caught.message : String(caught);
+      if (!/NOT_FOUND|no longer available|not found|not supported|404/i.test(message)) throw caught;
+      const next = replacementModel(message);
+      if (next) queue.unshift(next);
+    } finally {
+      clearTimeout(timer);
     }
-  } finally {
-    clearTimeout(timer);
   }
+  throw lastError ?? new GeminiError("model_unavailable", "No model accepted the request.");
 }

@@ -753,7 +753,9 @@ export function shouldAskItrAi(input: ItrInput, decision: ItrDecision): boolean 
   const active = ACTIVE.includes(state.step);
   if (!active) {
     const recent = input.now.getTime() - Date.parse(state.updatedAt || "") < 7 * 24 * 60 * 60 * 1000;
-    return recent && state.step !== "stopped" ? true : recent && decision.action === "none";
+    // After the link, or once the team has the chat, the rules only know ITR
+    // answers; the AI also sees a PAN or voter ID question for what it is.
+    return recent;
   }
   if (decision.action === "send") {
     const moved = decision.nextState.step !== state.step || Boolean(decision.sendApplyLink);
