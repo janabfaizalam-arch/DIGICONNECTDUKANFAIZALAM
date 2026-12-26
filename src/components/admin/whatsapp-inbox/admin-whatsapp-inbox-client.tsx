@@ -99,6 +99,7 @@ export function AdminWhatsAppInboxClient({
   const [totalConversations, setTotalConversations] = useState(0);
   const [loadedPages, setLoadedPages] = useState(1);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [online, setOnline] = useState(true);
 
   const [loadingConversations, setLoadingConversations] = useState(true);
   const [loadingMessages, setLoadingMessages] = useState(false);
@@ -117,6 +118,24 @@ export function AdminWhatsAppInboxClient({
   loadedPagesRef.current = loadedPages;
   const conversationCountRef = useRef(0);
   conversationCountRef.current = conversations.length;
+
+  /*
+    Offline is worth saying out loud.
+
+    A reply typed with no connection fails with a network error that reads
+    like a server fault. The dot in the toolbar turns amber instead, so the
+    cause is on screen before the send is attempted.
+  */
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine);
+    update();
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    return () => {
+      window.removeEventListener("online", update);
+      window.removeEventListener("offline", update);
+    };
+  }, []);
 
   // Sound & notification preferences
   useEffect(() => {
@@ -459,11 +478,50 @@ export function AdminWhatsAppInboxClient({
       }
     }, 10_000);
 
+    /*
+      Coming back to the screen.
+
+      "Ek time ke baad na mera message ja raha, na uska aa raha." A phone
+      that locks, or an operator who switches to WhatsApp itself to check
+      something, suspends this tab: the realtime socket is dropped and the
+      ten-second timer is frozen. Nothing here noticed, because the effect's
+      dependencies had not changed — so the screen came back looking live
+      and was not, until somebody reloaded it.
+
+      So: on waking, pull the thread and the list straight away, and ask the
+      channel to reconnect. `subscribe()` on a socket that is already fine is
+      a no-op, which is why this can be unconditional rather than guessing at
+      the socket's state.
+    */
+    const resync = () => {
+      if (document.hidden) return;
+      void loadConversations(true);
+      if (activeIdRef.current) void loadMessages(activeIdRef.current, false);
+    };
+
+    const onVisibility = () => {
+      if (!document.hidden) {
+        try {
+          channel?.subscribe();
+        } catch {
+          /* already joined */
+        }
+        resync();
+      }
+    };
+
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("online", resync);
+    window.addEventListener("focus", resync);
+
     return () => {
       if (supabase && channel) {
         void supabase.removeChannel(channel);
       }
       clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("online", resync);
+      window.removeEventListener("focus", resync);
     };
   }, [loadConversations, loadMessages, isMuted]);
 
@@ -483,8 +541,15 @@ export function AdminWhatsAppInboxClient({
         )}
       >
         <div className="flex items-center gap-2">
-          <span className="flex h-2 w-2 animate-pulse rounded-full bg-ds-success" />
-          <span className="font-semibold text-ds-text-secondary">Live Inbox Feed</span>
+          <span
+            className={cn(
+              "flex h-2 w-2 rounded-full",
+              online ? "animate-pulse bg-ds-success" : "bg-ds-warning",
+            )}
+          />
+          <span className="font-semibold text-ds-text-secondary">
+            {online ? "Live Inbox Feed" : "Offline — reconnecting"}
+          </span>
           <span aria-hidden="true" className="text-ds-border-strong">|</span>
           <span className="text-ds-text-muted">
             {conversations.length} conversation{conversations.length === 1 ? "" : "s"}

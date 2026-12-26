@@ -84,7 +84,7 @@ export function WhatsAppWorkspace({
       browser's own toolbars, so the last row of the list and the message box
       sit underneath them until the page is scrolled.
     */
-    <div className="flex h-dvh w-full flex-col overflow-hidden bg-ds-surface-sunken lg:flex-row">
+    <div className="ds-app-surface flex h-dvh w-full flex-col overflow-hidden bg-ds-surface-sunken lg:flex-row">
       <nav
         aria-label="WhatsApp sections"
         className={cn(

@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Bot,
   AlertCircle,
+  ArrowDown,
   ArrowLeft,
   Check,
   CheckCheck,
@@ -20,6 +21,7 @@ import {
 
 import type { InboxConversationDetail, InboxMessageItem } from "@/lib/whatsapp/inbox-ops";
 import { readAdSource } from "@/lib/whatsapp/ad-source";
+import { parseWhatsAppText, type RichToken } from "@/lib/whatsapp/rich-text";
 import { CONVERSATION_STATUS_TONE } from "@/lib/admin/whatsapp-workspace";
 import { STATUS_TONE_CLASS, toneFrom } from "@/lib/admin/status-tone";
 import { cn } from "@/lib/utils";
@@ -35,6 +37,73 @@ import { InboxTemplatePicker } from "./inbox-template-picker";
  * motion is for.
  */
 const ANIMATED_TAIL = 6;
+
+/**
+ * How close to the bottom still counts as "at the bottom", in pixels.
+ *
+ * Not zero: a thread is never scrolled to the exact pixel, and a reply box
+ * growing by a line would otherwise count as the operator having scrolled
+ * away.
+ */
+const AT_BOTTOM_SLACK = 120;
+
+/**
+ * WhatsApp's own formatting, drawn.
+ *
+ * The bot writes `*CM KAMAL योजना*` because that is bold to the customer.
+ * This panel was printing the asterisks, so the operator read a different
+ * message from the one that was sent.
+ */
+function RichText({ tokens }: { tokens: RichToken[] }) {
+  return (
+    <>
+      {tokens.map((token, index) => {
+        switch (token.type) {
+          case "text":
+            return <span key={index}>{token.value}</span>;
+          case "bold":
+            return (
+              <strong key={index} className="font-bold">
+                <RichText tokens={token.children} />
+              </strong>
+            );
+          case "italic":
+            return (
+              <em key={index} className="italic">
+                <RichText tokens={token.children} />
+              </em>
+            );
+          case "strike":
+            return (
+              <s key={index} className="line-through opacity-80">
+                <RichText tokens={token.children} />
+              </s>
+            );
+          case "mono":
+            return (
+              <code key={index} className="rounded bg-black/5 px-1 font-mono text-[0.95em]">
+                {token.value}
+              </code>
+            );
+          case "link":
+            return (
+              <a
+                key={index}
+                href={token.href}
+                target="_blank"
+                rel="noreferrer noopener"
+                // `break-all` so a long tracking URL cannot widen the bubble.
+                className="break-all font-medium underline underline-offset-2 hover:opacity-80"
+                onClick={(event) => event.stopPropagation()}
+              >
+                {token.value}
+              </a>
+            );
+        }
+      })}
+    </>
+  );
+}
 
 function formatMessageTime(isoString: string): string {
   if (!isoString) return "";
@@ -103,12 +172,67 @@ export function InboxChatThread({
   const [textBody, setTextBody] = useState("");
   const [templatePickerOpen, setTemplatePickerOpen] = useState(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [pendingBelow, setPendingBelow] = useState(0);
+
+  /*
+    The thread followed the bottom on every change to `messages`, and the
+    screen polls every ten seconds — so reading anything above the fold meant
+    being thrown back down, over and over. "Jaise ham uper kuchh padh rahe,
+    apne aap baar baar neeche aa jata hai."
+
+    WhatsApp's rule, and now this one: follow the bottom only when already at
+    it. Scrolled up, the thread stays where it is and a counter appears for
+    what arrived underneath.
+  */
+  const atBottomRef = useRef(true);
+  const lastCountRef = useRef(0);
+  const conversationRef = useRef(conversation.id);
+
+  const scrollToBottom = useCallback((behavior: ScrollBehavior = "auto") => {
+    const el = scrollRef.current;
+    if (!el) return;
+    el.scrollTo({ top: el.scrollHeight, behavior });
+    atBottomRef.current = true;
+    setPendingBelow(0);
+  }, []);
+
+  const handleScroll = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight <= AT_BOTTOM_SLACK;
+    atBottomRef.current = atBottom;
+    if (atBottom) setPendingBelow(0);
+  }, []);
 
   useEffect(() => {
-    if (scrollRef.current) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    const el = scrollRef.current;
+    if (!el) return;
+    el.addEventListener("scroll", handleScroll, { passive: true });
+    return () => el.removeEventListener("scroll", handleScroll);
+  }, [handleScroll]);
+
+  // Opening a conversation always lands at the newest message.
+  useEffect(() => {
+    conversationRef.current = conversation.id;
+    lastCountRef.current = 0;
+    atBottomRef.current = true;
+    setPendingBelow(0);
+    scrollToBottom();
+  }, [conversation.id, scrollToBottom]);
+
+  useEffect(() => {
+    const previous = lastCountRef.current;
+    lastCountRef.current = messages.length;
+    if (messages.length === previous) return;
+
+    if (atBottomRef.current) {
+      scrollToBottom();
+      return;
     }
-  }, [messages]);
+    // Something arrived while the operator was reading further up.
+    const added = messages.length - previous;
+    if (added > 0) setPendingBelow((count) => count + added);
+  }, [messages, scrollToBottom]);
 
   const serviceWindow = conversation.serviceWindow;
   const isWindowOpen = serviceWindow?.isOpen ?? false;
@@ -126,6 +250,7 @@ export function InboxChatThread({
     try {
       await onSendText(textBody.trim());
       setTextBody("");
+      scrollToBottom("smooth");
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : "Failed to send message.");
     }
@@ -269,7 +394,7 @@ export function InboxChatThread({
       </div>
 
       {/* Message Stream */}
-      <div ref={scrollRef} className="flex-1 space-y-3 overflow-y-auto p-4">
+      <div ref={scrollRef} data-app-scroll className="flex-1 space-y-3 overflow-y-auto p-4">
         {loading && messages.length === 0 ? (
           <div className="flex h-full items-center justify-center">
             <div className="space-y-2 text-center text-xs text-ds-text-muted">
@@ -419,7 +544,7 @@ export function InboxChatThread({
                     {/* Text Body */}
                     {msg.messageBody && (
                       <p className="whitespace-pre-wrap break-words leading-relaxed">
-                        {msg.messageBody}
+                        <RichText tokens={parseWhatsAppText(msg.messageBody)} />
                       </p>
                     )}
 
@@ -440,6 +565,26 @@ export function InboxChatThread({
           })
         )}
       </div>
+
+      {/*
+        What arrived while you were reading something else.
+
+        WhatsApp shows the same thing, and for the same reason: the only
+        honest alternatives are to move the page under the reader or to say
+        nothing and let them miss it.
+      */}
+      {pendingBelow > 0 && (
+        <div className="pointer-events-none relative z-10 flex justify-center">
+          <button
+            type="button"
+            onClick={() => scrollToBottom("smooth")}
+            className="ds-pressable ds-focusable pointer-events-auto absolute -top-12 inline-flex items-center gap-1.5 rounded-full bg-ds-success px-3 py-1.5 text-[11px] font-bold text-white shadow-ds-lg"
+          >
+            <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+            {pendingBelow} new message{pendingBelow === 1 ? "" : "s"}
+          </button>
+        </div>
+      )}
 
       {/*
         Composer, also floating.
