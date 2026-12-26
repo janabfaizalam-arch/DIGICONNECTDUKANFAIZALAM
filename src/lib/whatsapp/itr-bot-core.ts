@@ -625,3 +625,175 @@ export function decideItrReply(input: ItrInput): ItrDecision {
 
   return stepAnswer(input, st);
 }
+
+/* ── AI conversation ───────────────────────────────────────────────────────
+   Free text the rules don't read cleanly (questions, feelings, a name inside
+   a sentence, any language) goes to the AI, which talks like the owner and
+   reads out the name, income and PAN answers. The steps, buttons and the
+   apply link stay here, decided by code. */
+
+const ITR_INCOMES: ItrIncome[] = ["salary", "business", "pension", "other", "none"];
+
+export type ItrAiTurn = {
+  reply: string;
+  name: string | null;
+  income: ItrIncome | null;
+  hasPan: boolean | null;
+  wantsCall: boolean;
+  needsTeam: boolean;
+  teamNote: string | null;
+  otherService: boolean;
+  notInterested: boolean;
+  hindiScript: boolean;
+};
+
+export const ITR_AI_SCHEMA = {
+  type: "object",
+  properties: {
+    reply: { type: "string", description: "The WhatsApp reply to send, in the customer's language." },
+    name: { type: "string", nullable: true, description: "Customer's full name if they gave it in this message, else null." },
+    income: { type: "string", nullable: true, enum: ITR_INCOMES },
+    hasPan: { type: "boolean", nullable: true },
+    wantsCall: { type: "boolean" },
+    needsTeam: { type: "boolean" },
+    teamNote: { type: "string", nullable: true },
+    otherService: { type: "boolean" },
+    notInterested: { type: "boolean" },
+    hindiScript: { type: "boolean" },
+  },
+  required: ["reply", "name", "income", "hasPan", "wantsCall", "needsTeam", "teamNote", "otherService", "notInterested", "hindiScript"],
+} as const;
+
+/** Read the AI's JSON, trusting nothing in it. Null when it is unusable. */
+export function readItrAiTurn(raw: unknown): ItrAiTurn | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const reply = typeof r.reply === "string" ? r.reply.trim().slice(0, 900) : "";
+  if (!reply) return null;
+  // A reply must never carry a link or ask for secrets: the link comes from us.
+  if (/https?:\/\/|www\.|\bo\.?t\.?p\b.{0,30}(bhej|send|share|batao|bataiye|likh)/i.test(reply)) return null;
+  const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+  const income = ITR_INCOMES.includes(r.income as ItrIncome) ? (r.income as ItrIncome) : null;
+  return {
+    reply,
+    name: str(r.name),
+    income,
+    hasPan: typeof r.hasPan === "boolean" ? r.hasPan : null,
+    wantsCall: r.wantsCall === true,
+    needsTeam: r.needsTeam === true,
+    teamNote: str(r.teamNote)?.slice(0, 160) ?? null,
+    otherService: r.otherService === true,
+    notInterested: r.notInterested === true,
+    hindiScript: r.hindiScript === true,
+  };
+}
+
+/** What the AI must know and how it must sound. */
+export function itrAiSystemPrompt(state: ItrState | null, now: Date): string {
+  const live = offerLive(now);
+  const step = state?.step ?? "name";
+  const waiting =
+    step === "name" ? "the customer's full name" : step === "income" ? "where their income comes from" : step === "pan" ? "whether they have a PAN card" : "nothing (the apply link was already sent or the team has the chat)";
+  const known = state?.data ?? {};
+  return [
+    "You are the owner of *DigiConnect Dukan* (rnos.in), a private online seva kendra in India (not a government office) that does ITR, PAN, GST and other online work from home. You are chatting on WhatsApp with a customer who came from our ITR ad.",
+    "",
+    "HOW YOU TALK",
+    "- Like a real, warm small-business owner, first person (\"main\", \"hum\"). Natural, human, never robotic or scripted. Show feeling: happy when they're happy, light friendly humour when they joke, calm and sorry when they're upset or angry, serious and careful for tax, money and legal worries.",
+    "- Always reply in the customer's own language and script (Hindi, Hinglish, English, Marathi, Bengali, Gujarati, Punjabi, Tamil, Telugu, Urdu... whatever they write). If they mix, mix the same way.",
+    "- WhatsApp style: short. 1 to 4 short lines, at most about 350 characters. *bold* for key words. 1 or 2 emojis at most. No long lists unless they ask for documents or steps.",
+    "- Answer exactly what they asked first. Respectful: \"ji\", \"aap\". Never argue, never rude, never pushy.",
+    "- If asked whether they are talking to a bot/AI, be honest: you are DigiConnect Dukan's digital assistant, and the team is right here if they want a person.",
+    "",
+    "FACTS (never invent anything beyond these)",
+    live
+      ? `- Offer: simple ITR (salary, pension, interest, small business, NIL return) for *₹${ITR_OFFER.price}* only, till 31 December 2026. No hidden charge. Government tax or late fee, if any, is separate and told in advance.`
+      : "- The ₹75 offer has ended. Fees depend on the case; the team tells them clearly first.",
+    "- Late/belated ITR for this year can be filed till 31 December. Late fee is a government rule: up to ₹1,000 if income is under ₹5 lakh.",
+    "- Old years: updated return (ITR-U); fees differ, the team checks and tells. Notices, scrutiny, capital gains, big business with books: the team handles, price after checking.",
+    "- Documents: PAN, Aadhaar with linked mobile (OTP comes), bank account no. + IFSC, Form 16 or salary slip if salaried. PAN and Aadhaar must be linked.",
+    "- Process, all from home: we send a personal link, they fill details and pay; we prepare the ITR; an OTP on their mobile verifies it; acknowledgement comes on WhatsApp. Usually 24 to 48 hours after details.",
+    "- Payment on the link: UPI (PhonePe, GPay, Paytm), card or net banking, with receipt.",
+    "- Refund comes from the Income Tax department straight to their bank, usually a few weeks after verification. Never promise an amount or a date.",
+    "- No PAN card? We make PAN too, from home; the team will call.",
+    "- We also do PAN, GST, Aadhaar-related, driving licence, passport and other online services.",
+    "",
+    "RULES",
+    "- Never ask for OTP, passwords, full Aadhaar or bank details in the chat; those go only in our secure link. Never write any link or URL yourself.",
+    "- Never promise refunds, approvals or anything you're not sure of. If you don't know, say the team will confirm, and set needsTeam.",
+    "- Do NOT ask for the name, income or PAN yourself: right after your reply the system sends that question with buttons. Your reply should flow into it naturally (you may end with something like \"bas ek chhoti si baat\").",
+    "",
+    "THE CHAT",
+    `- We are waiting for: ${waiting}.`,
+    `- Already known: name=${known.name ?? "?"}, income=${known.income ?? "?"}, hasPan=${known.hasPan ?? "?"}.`,
+    "",
+    "FILL THE JSON",
+    "- reply: your message.",
+    "- name: only if this message clearly gives the customer's own full name (not a shop or centre name), cleaned and capitalised; else null.",
+    "- income: salary / business (shop, trade, freelance) / pension / other (farming, labour, rent, other) / none (no income, student, housewife); only if this message says it; else null.",
+    "- hasPan: true/false only if this message says whether they have a PAN card; else null.",
+    "- wantsCall: they ask for a call or to talk to a person.",
+    "- needsTeam: the team must look at it (old year, notice, complaint, complex case, something you can't answer). teamNote: a few words on why, in Hinglish.",
+    "- otherService: they want a different service, not ITR (then just reply warmly that we do it and the menu follows).",
+    "- notInterested: they clearly say they don't want it / stop.",
+    "- hindiScript: true if the customer writes in Devanagari Hindi.",
+  ].join("\n");
+}
+
+/**
+ * Should this message go to the AI? Free text in an ITR chat, unless the
+ * rules already read it as a clean short answer that moves the chat on.
+ */
+export function shouldAskItrAi(input: ItrInput, decision: ItrDecision): boolean {
+  const state = input.state;
+  const t = String(input.text ?? "").trim();
+  if (!state || input.optedOut || input.staffRepliedRecently) return false;
+  if (input.type !== "text" || input.replyId || !t) return false;
+  if (RE_EXIT.test(t) || RE_AD_GREETING.test(t) || RE_GREETING.test(t) || RE_THANKS.test(t) || RE_YES.test(t)) return false;
+  const active = ACTIVE.includes(state.step);
+  if (!active) {
+    const recent = input.now.getTime() - Date.parse(state.updatedAt || "") < 7 * 24 * 60 * 60 * 1000;
+    return recent && state.step !== "stopped" ? true : recent && decision.action === "none";
+  }
+  if (decision.action === "send") {
+    const moved = decision.nextState.step !== state.step || Boolean(decision.sendApplyLink);
+    if (moved && t.split(/\s+/).length <= 5 && !/\?/.test(t)) return false;
+  }
+  return true;
+}
+
+/** Turn the AI's reading into the next step, the messages and the state. */
+export function applyItrAiTurn(input: ItrInput, ai: ItrAiTurn): ItrDecision {
+  const state = input.state as ItrState;
+  const lang: ItrLang = ai.hindiScript ? "hi" : /[\u0900-\u097F]/.test(String(input.text ?? "")) ? "hi" : state.lang;
+  const st: ItrState = { ...state, lang };
+  const reply = text(ai.reply);
+  const active = ACTIVE.includes(state.step);
+
+  if (ai.otherService && !ai.wantsCall) return { action: "none", reason: "other_service" };
+
+  const teamNote = ai.needsTeam ? `ITR: ${ai.teamNote ?? "team dekhe"}` : null;
+  if (ai.wantsCall) {
+    return send([reply], next(input, st, active ? { step: "stopped" } : {}), { notify: "ITR: call chahiye", force: true });
+  }
+  if (ai.notInterested) {
+    return send([reply], next(input, st, active ? { step: "stopped" } : {}));
+  }
+  if (!active) return send([reply], next(input, st, {}), teamNote ? { notify: teamNote } : {});
+
+  const data = { ...st.data };
+  const name = ai.name && !RE_NOT_A_NAME.test(ai.name) ? parseCustomerName(ai.name) : null;
+  if (name && (!data.name || st.step === "name")) data.name = name;
+  if (ai.income) data.income = ai.income;
+  if (ai.hasPan !== null) data.hasPan = ai.hasPan;
+
+  const seed = `${st.startedAt}${input.text ?? ""}`;
+  const extra = teamNote ? { notify: teamNote } : {};
+  if (!data.name) return send([reply, askName(lang)], next(input, st, { step: "name", data }), extra);
+  if (!data.income) return send([reply, askIncome(lang, data, seed)], next(input, st, { step: "income", retries: 0, data }), extra);
+  if (data.hasPan === undefined) return send([reply, askPan(lang, data.income)], next(input, st, { step: "pan", retries: 0, data }), extra);
+  if (data.hasPan) {
+    return send([reply, linkIntro(lang, data, input.now)], next(input, st, { step: "done", retries: 0, data }), { ...extra, sendApplyLink: true });
+  }
+  return send([reply], next(input, st, { step: "stopped", retries: 0, data }), { notify: teamNote ?? "ITR: PAN card nahi hai, PAN + ITR dono" });
+}
