@@ -637,3 +637,45 @@
     animation: none;
   }
 }
+
+/* ─────────────────────────────────────────────────────────────────────────
+   An app, not a page
+
+   "uiux zoom in zoom out hora … bilkul official whatsapp ki tarah chale."
+
+   A chat is a screen you tap several hundred times an hour, and on a phone
+   every one of those taps is a candidate for a double-tap, which the browser
+   reads as "zoom in". That is what was happening: the layout was never wider
+   than the viewport — measured at 390px, scrollWidth 390, nothing
+   overflowing — the page was simply being zoomed by the taps themselves, and
+   then read as broken because half the text was off-screen.
+
+   `touch-action: manipulation` turns off double-tap-to-zoom and the 300ms
+   wait that comes with it, which is also most of what makes a web chat feel
+   slower than the app.
+
+   PINCH ZOOM IS LEFT ALONE, deliberately. A `maximum-scale=1` viewport would
+   have been one line and would also stop somebody with low vision enlarging
+   the text, which WCAG 2.2 SC 1.4.4 exists to prevent. The root layout's
+   comment already says the viewport is not locked for that reason; this
+   keeps that promise and still fixes the accidental zoom.
+
+   `overscroll-behavior: contain` stops a scroll that reaches the end of the
+   thread from turning into a pull-to-refresh on the page behind it — the
+   other way a chat screen loses what you were reading.
+   ───────────────────────────────────────────────────────────────────────── */
+
+.ds-app-surface {
+  touch-action: manipulation;
+  overscroll-behavior: contain;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/*
+  A scrollable region inside the app surface keeps its own momentum and does
+  not hand the scroll to its parent at the ends.
+*/
+.ds-app-surface [data-app-scroll] {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
