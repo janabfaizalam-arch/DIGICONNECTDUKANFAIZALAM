@@ -878,6 +878,10 @@ export function decideKamalReply(input: KamalInput): KamalDecision {
 
   // A fresh "kamal" always starts (again), unless the form is mid-way and
   // the person simply mentions the scheme name in an answer.
+  // "Kamal yojna status check": the form is already filled, she wants its status.
+  if (trigger && !input.replyId && !isKamalActive(state) && RE_STATUS.test(String(t ?? ""))) {
+    return send(input, [statusMessage()], "stopped", state?.data ?? {}, { handoff: true });
+  }
   if (trigger && (!isKamalActive(state) || state?.step === "done" || input.replyId === KAMAL_IDS.start)) {
     return start(input);
   }
