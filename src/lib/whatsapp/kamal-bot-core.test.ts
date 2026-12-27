@@ -479,3 +479,17 @@ describe("what real chats from the ad needed", () => {
     expect(row[KAMAL_SHEET_HEADERS.indexOf("EPIC")]).toBe("Nahi hai (naya banwana)");
   });
 });
+
+describe("a status request is not a new form", () => {
+  it("answers 'Kamal yojna status check' with the status help, not the form", () => {
+    const d = sent(decideKamalReply(input({ text: "Kamal yojna status check" })));
+    const body = d.messages.map((m) => (m.kind === "text" ? m.body : "")).join("\n");
+    expect(body).toMatch(/Track ID/);
+    expect(body).not.toMatch(/पूरा नाम/);
+  });
+
+  it("still starts the form for 'kamal yojana form bharna hai'", () => {
+    const d = sent(decideKamalReply(input({ text: "kamal yojana form bharna hai" })));
+    expect(d.nextState.step).not.toBe("stopped");
+  });
+});

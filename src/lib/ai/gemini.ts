@@ -365,7 +365,9 @@ export async function readDocumentsAsJson(input: {
 
 export type ChatTurn = { role: "user" | "model"; text: string };
 
-const CHAT_MODELS = ["gemini-flash-lite-latest", "gemini-flash-latest"];
+const CHAT_MODELS = ["gemini-flash-lite-latest", "gemini-flash-latest", "gemini-2.5-flash-lite"];
+/** Total time a chat reply may take across all models, so a webhook is never held long. */
+const CHAT_BUDGET_MS = 24_000;
 
 /**
  * One chat reply as JSON in the given shape, fast: no thinking, a short
@@ -387,12 +389,13 @@ export async function chatAsJson(input: {
   const queue = [process.env.GEMINI_CHAT_MODEL?.trim(), ...CHAT_MODELS].filter((m): m is string => Boolean(m));
   const tried = new Set<string>();
   let lastError: unknown = null;
-  while (queue.length) {
+  const deadline = Date.now() + CHAT_BUDGET_MS;
+  while (queue.length && Date.now() < deadline - 2_000) {
     const model = queue.shift() as string;
     if (tried.has(model)) continue;
     tried.add(model);
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), input.timeoutMs ?? 12_000);
+    const timer = setTimeout(() => controller.abort(), Math.min(input.timeoutMs ?? 10_000, deadline - Date.now()));
     try {
       const response = await ai.models.generateContent({
         model,
@@ -418,8 +421,12 @@ export async function chatAsJson(input: {
     } catch (caught) {
       lastError = caught;
       const message = caught instanceof Error ? caught.message : String(caught);
-      if (!/NOT_FOUND|no longer available|not found|not supported|404/i.test(message)) throw caught;
-      const next = replacementModel(message);
+      // Retired model: take the replacement it names. Busy, rate-limited,
+      // slow or broken JSON: the next model may do better.
+      const retired = /NOT_FOUND|no longer available|not found|not supported|404/i.test(message);
+      const busy = /503|429|500|UNAVAILABLE|RESOURCE_EXHAUSTED|overloaded|high demand|abort|timed? ?out|not JSON|no text/i.test(message);
+      if (!retired && !busy) throw caught;
+      const next = retired ? replacementModel(message) : null;
       if (next) queue.unshift(next);
     } finally {
       clearTimeout(timer);

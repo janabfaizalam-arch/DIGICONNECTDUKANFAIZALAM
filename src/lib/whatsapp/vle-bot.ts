@@ -12,7 +12,9 @@ import { createJourneyLink, loadApplyCatalog, lookupApplicationsForMobile } from
 import { journeyLinkMessage, linkFailedMessage, statusMessage } from "@/lib/whatsapp/journey-core";
 import { runItrBot } from "@/lib/whatsapp/itr-bot";
 import { runKamalBot } from "@/lib/whatsapp/kamal-bot";
-import { decideBotReply, isBareLink, readBotState, type BotDecision, type BotMessage } from "@/lib/whatsapp/vle-bot-core";
+import { askAssistant } from "@/lib/whatsapp/assistant";
+import { shouldAskAssistant } from "@/lib/whatsapp/assistant-core";
+import { decideBotReply, isBareLink, readBotState, type BotDecision, type BotInput, type BotMessage } from "@/lib/whatsapp/vle-bot-core";
 
 const STAFF_QUIET_MS = 2 * 60 * 60 * 1000;
 
@@ -128,7 +130,8 @@ export async function runVleBot(
       if (fresh?.metadata && typeof fresh.metadata === "object") metadata = fresh.metadata as Record<string, unknown>;
     }
 
-    const decision = decideBotReply({
+    const catalog = await loadApplyCatalog();
+    const botInput: BotInput = {
       type: input.message.type,
       text: input.message.text,
       replyId: input.message.replyId ?? null,
@@ -140,8 +143,14 @@ export async function runVleBot(
       isFlowSubmission: Boolean(input.message.flowResponse?.responseJson),
       state: readBotState(metadata),
       now: new Date(),
-      catalog: await loadApplyCatalog(),
-    });
+      catalog,
+    };
+    let decision = decideBotReply(botInput);
+    // Anything the rules can't place, in any language, gets a real answer.
+    if (shouldAskAssistant(botInput, decision)) {
+      const ai = await askAssistant({ supabase, conversationId: conv.id, bot: botInput, decision, catalog });
+      if (ai) decision = ai;
+    }
     if (decision.action === "none") return { ran: false, reason: decision.reason };
 
     const messages = [...decision.messages, ...(await effectMessages(decision, conv, destination))];
