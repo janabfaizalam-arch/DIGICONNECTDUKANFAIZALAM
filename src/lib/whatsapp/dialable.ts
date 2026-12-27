@@ -5,11 +5,15 @@
  * number, and `whatsapp_conversations.phone_number` holds a bare ten-digit
  * mobile on most rows. So it produced `tel:+9000000042` — a plus sign, then
  * a number with no country code — and the dialer opened with exactly that
- * and would not connect. (Numbers in this file and its tests are invented;
- * a customer's real number belongs in the database, not in the repository.) The owner's words: "call pe click karte to phone
+ * and would not connect. The owner's words: "call pe click karte to phone
  * mein khuljata aur plus lagke aata to call bhi nai lagrahi."
  *
  * The plus was right; the country code was missing.
+ *
+ * Every number in this file and its tests is invented. A customer's real
+ * number belongs in the database, not in a comment that lives for ever in
+ * git history — including written with spaces, which is how one slipped
+ * past a first pass here.
  */
 
 /** India, because this shop's customers are in India. */
@@ -43,7 +47,7 @@ export function toDialable(value: unknown, countryCode = DEFAULT_COUNTRY_CODE): 
 /**
  * The same number, spaced for reading.
  *
- * `+91 72755 38738` rather than `+919000000042`, which nobody can check
+ * `+91 90000 00042` rather than `+919000000042`, which nobody can check
  * against the one written on a form.
  */
 export function formatDialable(value: unknown, countryCode = DEFAULT_COUNTRY_CODE): string {
