@@ -13,8 +13,9 @@ import { SiteHeader } from "@/components/site-header";
 import { BottomNav } from "@/components/bottom-nav";
 import { business } from "@/lib/compliance/config";
 import "./globals.css";
+import { CANONICAL_SITE_URL } from "@/lib/site-url";
 
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.rnos.in";
+const siteUrl = CANONICAL_SITE_URL;
 const metaPixelId = process.env.NEXT_PUBLIC_META_PIXEL_ID?.trim();
 const gaMeasurementId = process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID?.trim();
 
@@ -116,6 +117,7 @@ export const metadata: Metadata = {
       "Apply online for Tax & Business, All Vehicle Insurance, Finance & Banking, and Gov ID form submission services across India.",
     type: "website",
     url: siteUrl,
+    siteName: "DigiConnect Dukan",
   },
   twitter: {
     card: "summary_large_image",

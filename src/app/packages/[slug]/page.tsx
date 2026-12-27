@@ -26,10 +26,11 @@ import { formatPaise, quoteTotals } from "@/lib/digital-plans/money";
 import { FEATURE_GROUPS } from "@/lib/digital-plans/types";
 import { getCachedDigitalCatalogue } from "@/lib/homepage/cached";
 import { buildWhatsAppUrl } from "@/lib/whatsapp";
+import { CANONICAL_SITE_URL } from "@/lib/site-url";
 
 export const revalidate = 300;
 
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.rnos.in";
+const siteUrl = CANONICAL_SITE_URL;
 
 /** Pre-render the shipped plans; a plan an admin adds later renders on first visit. */
 export function generateStaticParams() {

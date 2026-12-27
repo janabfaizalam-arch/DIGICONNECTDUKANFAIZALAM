@@ -32,8 +32,9 @@ import type { HomepageSectionId } from "@/lib/homepage/sections";
 import { buildFaqJsonLd, getHomepageFaqs } from "@/lib/homepage/faqs";
 import { buildReelsJsonLd, getHomepageReels } from "@/lib/homepage/reels";
 import { getCachedFooterSocialLinks, getCachedHomepageFaqs, getCachedHomepageReels, getCachedHomepageSlides, getCachedHomepageTestimonials, getCachedPublicServices } from "@/lib/homepage/cached";
+import { CANONICAL_SITE_URL } from "@/lib/site-url";
 
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.rnos.in";
+const siteUrl = CANONICAL_SITE_URL;
 
 export const metadata: Metadata = {
   title: "DigiConnect Dukan | Digital Assistance by RNOS India Pvt Ltd",

@@ -1,6 +1,7 @@
 import type { MetadataRoute } from "next";
+import { CANONICAL_SITE_URL } from "@/lib/site-url";
 
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.rnos.in";
+const siteUrl = CANONICAL_SITE_URL;
 
 /**
  * What a crawler may read.
