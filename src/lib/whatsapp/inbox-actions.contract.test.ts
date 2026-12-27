@@ -135,6 +135,27 @@ describe("forwarding waits for the operator to look", () => {
 
 describe("calling the customer", () => {
   it("dials from the operator's own phone", () => {
-    expect(thread).toContain('href={`tel:+${conversation.phoneNumber.replace(/\\D/g, "")}`}');
+    expect(thread).toContain("href={`tel:${dialable}`}");
+  });
+
+  it("dials a number the network can route, not a bare ten digits", () => {
+    /*
+      This test used to assert the bug. The button was built straight off the
+      stored number — `tel:+${phoneNumber.replace(/\D/g, "")}` — and
+      `phone_number` holds ten digits on most rows, so the dialer opened on
+      "+9000000042": a plus, then a number with no country code, which never
+      connected. Checked against production data, not guessed.
+
+      The country code now comes from `toDialable`, which is unit-tested in
+      `dialable.test.ts`. Asserting the raw expression is gone keeps the
+      shortcut from creeping back the next time this header is touched.
+    */
+    expect(thread).not.toContain('tel:+${conversation.phoneNumber');
+    expect(thread).toContain("const dialable = toDialable(conversation.phoneNumber)");
+  });
+
+  it("hides the button when there is nothing to ring", () => {
+    // Rather than opening the dialer on rubbish.
+    expect(thread).toContain("{dialable && (");
   });
 });

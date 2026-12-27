@@ -539,6 +539,18 @@ export type MetaInboundMessage = {
   } | null;
   /** Click-to-WhatsApp ad that started the chat, when Meta includes `referral`. */
   referral?: MetaAdReferral | null;
+  /**
+   * A reaction the customer put on one of our messages.
+   *
+   * Meta sends this as its own message of type `reaction`, carrying the id of
+   * the message it is attached to. That id was being parsed away, so a
+   * thumbs-up arrived as a stray "[Reaction: 👍]" bubble with nothing saying
+   * what it was about — which is why the panel showed no likes at all.
+   *
+   * `emoji` is empty when the customer removes a reaction; WhatsApp sends a
+   * reaction with no emoji rather than a delete.
+   */
+  reaction?: { emoji: string | null; targetMessageId: string | null } | null;
   /** Meta's error on an `unsupported` message (e.g. 131051), when present. */
   errorCode?: string | null;
   errorTitle?: string | null;
@@ -656,7 +668,7 @@ export function parseMetaInboundMessages(payload: unknown): MetaInboundMessage[]
         | { name?: unknown; address?: unknown; latitude?: unknown; longitude?: unknown }
         | undefined;
       const contactCards = Array.isArray(m.contacts) ? (m.contacts as Array<Record<string, unknown>>) : [];
-      const reaction = m.reaction as { emoji?: unknown } | undefined;
+      const reaction = m.reaction as { emoji?: unknown; message_id?: unknown } | undefined;
       const order = m.order as { product_items?: unknown } | undefined;
       const system = m.system as { body?: unknown } | undefined;
       const errors = Array.isArray(m.errors) ? (m.errors as Array<{ code?: unknown; title?: unknown }>) : [];
@@ -766,6 +778,10 @@ export function parseMetaInboundMessages(payload: unknown): MetaInboundMessage[]
         filename,
         flowResponse,
         referral,
+        reaction:
+          type === "reaction"
+            ? { emoji: str(reaction?.emoji), targetMessageId: str(reaction?.message_id) }
+            : null,
         errorCode,
         errorTitle,
         rawPayloadSafe,

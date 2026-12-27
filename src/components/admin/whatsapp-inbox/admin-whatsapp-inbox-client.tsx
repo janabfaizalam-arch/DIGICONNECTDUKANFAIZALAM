@@ -12,6 +12,7 @@ import {
 import { createClient } from "@/lib/supabase/browser";
 import { useToast } from "@/components/providers/toast-provider";
 import { plainWhatsAppText } from "@/lib/whatsapp/rich-text";
+import { foldReactions } from "@/lib/whatsapp/reactions";
 import type {
   InboxConversationDetail,
   InboxConversationSummary,
@@ -509,8 +510,15 @@ export function AdminWhatsAppInboxClient({
                   senderId: newMsg.sender_id ? String(newMsg.sender_id) : null,
                   timestamp: String(newMsg.timestamp ?? newMsg.created_at),
                   rawMetadata: (newMsg.raw_metadata || null) as Record<string, unknown> | null,
+                  reactions: [],
                 };
-                return [...prev, formatted];
+                /*
+                  Fold the whole list again rather than just appending. A
+                  reaction arrives as its own insert, and appending it would put
+                  a loose emoji at the bottom of the thread instead of a mark on
+                  the message it belongs to.
+                */
+                return foldReactions([...prev, formatted]);
               });
             }
 
