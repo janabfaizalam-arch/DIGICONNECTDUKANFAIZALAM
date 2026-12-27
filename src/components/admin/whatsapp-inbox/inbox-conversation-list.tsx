@@ -9,7 +9,6 @@ import {
   Mic,
   RefreshCw,
   Search,
-  User,
   Video,
   X,
 } from "lucide-react";
@@ -18,6 +17,7 @@ import type { InboxConversationSummary, InboxFilter } from "@/lib/whatsapp/inbox
 import { CONVERSATION_STATUS_TONE } from "@/lib/admin/whatsapp-workspace";
 import { STATUS_TONE_CLASS, toneFrom } from "@/lib/admin/status-tone";
 import { cn } from "@/lib/utils";
+import { InboxAvatar } from "./inbox-avatar";
 
 const FILTER_TABS: { id: InboxFilter; label: string }[] = [
   { id: "all", label: "All" },
@@ -304,18 +304,11 @@ export function InboxConversationList({
                   />
                 )}
 
-                <div
-                  className={cn(
-                    "flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full text-xs font-bold",
-                    hasUnread
-                      ? "bg-ds-success text-white"
-                      : "bg-ds-surface-sunken text-ds-text-secondary ring-1 ring-ds-border",
-                  )}
-                >
-                  {conv.customerName
-                    ? conv.customerName.slice(0, 2).toUpperCase()
-                    : <User className="h-5 w-5" />}
-                </div>
+                <InboxAvatar
+                  name={conv.customerName}
+                  phoneNumber={conv.phoneNumber}
+                  muted={!hasUnread}
+                />
 
                 {/*
                   Two lines, the way the phone app has two: who it is and

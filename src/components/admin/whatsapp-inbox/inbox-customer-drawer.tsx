@@ -17,6 +17,22 @@ import {
 import type { InboxConversationSummary } from "@/lib/whatsapp/inbox-ops";
 import { STATUS_TONE_CLASS } from "@/lib/admin/status-tone";
 import { cn } from "@/lib/utils";
+import { formatDialable, toDialable } from "@/lib/whatsapp/dialable";
+import { InboxAvatar } from "./inbox-avatar";
+
+/**
+ * A date a person reads, not an ISO string.
+ *
+ * "Time date hia nahin." The drawer had neither, so a chat gave no sense of
+ * how old the relationship was — which is the first thing you want when a
+ * stranger's name comes up.
+ */
+function formatDayMonthYear(value?: string | null): string {
+  if (!value) return "unknown";
+  const at = new Date(value);
+  if (Number.isNaN(at.getTime())) return "unknown";
+  return at.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+}
 
 type CustomerData = {
   id: string;
@@ -207,9 +223,41 @@ export function InboxCustomerDrawer({
       <div className="flex-1 space-y-5 overflow-y-auto p-4 text-xs">
         {/* Profile Summary Card */}
         <div className="space-y-2 rounded-xl bg-ds-surface-sunken p-3.5 ring-1 ring-ds-border">
-          <div className="flex items-center justify-between gap-2">
-            <span className="truncate text-sm font-bold text-ds-text-primary">
-              {customerData?.fullName || conversation.customerName || "Customer"}
+          {/*
+            The face of the card.
+
+            There is no photo to put here, and it is better to say so than to
+            leave a grey circle that reads as a fault: the WhatsApp Cloud API
+            gives a business the customer's name and number and nothing else —
+            no profile photo exists on it at any tier, only in WhatsApp's own
+            apps. The colour is theirs, the same one as in the list and the
+            chat header, so the person is recognisable across all three.
+          */}
+          <div className="flex items-center gap-3 pb-1">
+            <InboxAvatar
+              name={customerData?.fullName || conversation.customerName}
+              phoneNumber={conversation.phoneNumber}
+              size="lg"
+            />
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-bold text-ds-text-primary">
+                {customerData?.fullName || conversation.customerName || "Customer"}
+              </p>
+              <a
+                href={`tel:${toDialable(conversation.phoneNumber) ?? ""}`}
+                className="ds-focusable mt-0.5 block truncate font-mono text-[11px] text-ds-primary hover:underline"
+              >
+                {formatDialable(conversation.phoneNumber)}
+              </a>
+              <p className="mt-0.5 text-[10px] text-ds-text-muted">
+                WhatsApp does not share a customer&apos;s profile photo with a business.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 border-t border-ds-border pt-2">
+            <span className="truncate text-[11px] font-semibold text-ds-text-secondary">
+              First seen {formatDayMonthYear(conversation.createdAt)}
             </span>
             {customerData?.id ? (
               <span className={cn("inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-bold", STATUS_TONE_CLASS.success)}>
@@ -223,7 +271,7 @@ export function InboxCustomerDrawer({
           </div>
 
           <div className="space-y-1 text-ds-text-secondary">
-            <p className="font-mono text-ds-text-primary">+91 {conversation.phoneNumber.slice(-10)}</p>
+            <p>Last message {formatDayMonthYear(conversation.lastMessageAt)}</p>
             {customerData?.email && <p className="truncate">{customerData.email}</p>}
             {customerData?.city && <p className="capitalize">{customerData.city}</p>}
           </div>

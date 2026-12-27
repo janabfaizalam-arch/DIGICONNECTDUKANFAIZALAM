@@ -9,25 +9,25 @@ import {
   Check,
   CheckCheck,
   Clock,
-  Download,
   ExternalLink,
-  FileText,
   Info,
   Megaphone,
   Phone,
   Send,
   Sparkles,
-  User,
   X as XIcon,
 } from "lucide-react";
 
 import type { InboxConversationDetail, InboxMessageItem } from "@/lib/whatsapp/inbox-ops";
 import { readAdSource } from "@/lib/whatsapp/ad-source";
 import { parseWhatsAppText, plainWhatsAppText, type RichToken } from "@/lib/whatsapp/rich-text";
+import { formatDialable, toDialable } from "@/lib/whatsapp/dialable";
 import { CONVERSATION_STATUS_TONE } from "@/lib/admin/whatsapp-workspace";
 import { STATUS_TONE_CLASS, toneFrom } from "@/lib/admin/status-tone";
 import { cn } from "@/lib/utils";
 import { InboxComposerAttach } from "./inbox-composer-attach";
+import { InboxDocumentBubble, InboxImageBubble } from "./inbox-media-bubble";
+import { InboxAvatar } from "./inbox-avatar";
 import { InboxMessageActions, type MessageAction } from "./inbox-message-actions";
 import { InboxTemplatePicker } from "./inbox-template-picker";
 
@@ -272,6 +272,12 @@ export function InboxChatThread({
     if (added > 0) setPendingBelow((count) => count + added);
   }, [messages, scrollToBottom]);
 
+  /*
+    Null when there is nothing to ring, so the button is hidden rather than
+    opening the dialer on a number that cannot connect.
+  */
+  const dialable = toDialable(conversation.phoneNumber);
+
   const serviceWindow = conversation.serviceWindow;
   const isWindowOpen = serviceWindow?.isOpen ?? false;
 
@@ -348,11 +354,11 @@ export function InboxChatThread({
             screen; the status is on the row in the list either way.
           */}
           <div className="flex min-w-0 flex-1 items-center gap-2.5">
-            <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-ds-success text-xs font-bold text-white">
-              {conversation.customerName
-                ? conversation.customerName.slice(0, 2).toUpperCase()
-                : <User className="h-4 w-4" />}
-            </div>
+            <InboxAvatar
+              name={conversation.customerName}
+              phoneNumber={conversation.phoneNumber}
+              size="sm"
+            />
             <div className="min-w-0 flex-1">
               <div className="flex min-w-0 items-center gap-1.5">
                 <h3 className="truncate text-sm font-bold leading-tight text-ds-text-primary">
@@ -377,7 +383,7 @@ export function InboxChatThread({
                 </span>
               </div>
               <p className="mt-0.5 truncate font-mono text-[11px] text-ds-text-muted">
-                +91 {conversation.phoneNumber.slice(-10)}
+                {formatDialable(conversation.phoneNumber)}
               </p>
             </div>
           </div>
@@ -393,14 +399,16 @@ export function InboxChatThread({
             dials from the device they are already holding, which is what
             "customer ko call karna" means in the shop.
           */}
-          <a
-            href={`tel:+${conversation.phoneNumber.replace(/\D/g, "")}`}
-            title={`Call +${conversation.phoneNumber.replace(/\D/g, "")}`}
-            aria-label="Call this customer"
-            className="ds-pressable ds-focusable inline-flex h-9 w-9 items-center justify-center rounded-full border border-ds-border bg-ds-surface text-ds-success hover:bg-ds-success-soft"
-          >
-            <Phone className="h-4 w-4" />
-          </a>
+          {dialable && (
+            <a
+              href={`tel:${dialable}`}
+              title={`Call ${formatDialable(conversation.phoneNumber)}`}
+              aria-label="Call this customer"
+              className="ds-pressable ds-focusable inline-flex h-9 w-9 items-center justify-center rounded-full border border-ds-border bg-ds-surface text-ds-success hover:bg-ds-success-soft"
+            >
+              <Phone className="h-4 w-4" />
+            </a>
+          )}
 
           <button
             type="button"
@@ -504,7 +512,17 @@ export function InboxChatThread({
                   </div>
                 )}
 
-                <div className={cn("flex w-full", isOutbound ? "justify-end" : "justify-start")}>
+                {/*
+                  A column, so a reaction stacks under its bubble instead of
+                  standing beside it — as a flex row it became a tall pill in
+                  the margin, which is not what a reaction is.
+                */}
+                <div
+                  className={cn(
+                    "flex w-full flex-col",
+                    isOutbound ? "items-end" : "items-start",
+                  )}
+                >
                   <div
                     role="button"
                     tabIndex={0}
@@ -547,29 +565,18 @@ export function InboxChatThread({
 
                     {/* Media Previews */}
                     {msg.mediaId && msg.messageType === "image" && (
-                      <div className="overflow-hidden rounded-lg bg-black/5 ring-1 ring-black/5">
-                        <img
-                          src={`/api/admin/whatsapp-inbox/media/${msg.mediaId}`}
-                          alt="Customer attachment"
-                          className="max-h-64 w-full object-cover"
-                          loading="lazy"
-                        />
-                      </div>
+                      <InboxImageBubble
+                        mediaId={msg.mediaId}
+                        caption={msg.messageBody}
+                        outbound={isOutbound}
+                      />
                     )}
 
                     {msg.mediaId && msg.messageType === "document" && (
-                      <a
-                        href={`/api/admin/whatsapp-inbox/media/${msg.mediaId}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="ds-pressable ds-focusable flex items-center gap-2 rounded-lg bg-black/5 p-2 text-xs font-medium hover:bg-black/10"
-                      >
-                        <FileText className="h-5 w-5 flex-shrink-0 text-ds-primary" />
-                        <span className="flex-1 truncate">
-                          {msg.rawMetadata?.filename ? String(msg.rawMetadata.filename) : "Attached Document"}
-                        </span>
-                        <Download className="h-4 w-4 flex-shrink-0 opacity-60" />
-                      </a>
+                      <InboxDocumentBubble
+                        mediaId={msg.mediaId}
+                        filename={msg.rawMetadata?.filename ? String(msg.rawMetadata.filename) : null}
+                      />
                     )}
 
                     {Boolean(msg.mediaId && msg.messageType === "audio") && (
@@ -669,6 +676,33 @@ export function InboxChatThread({
                       {isOutbound && <StatusIndicator status={msg.messageStatus} />}
                     </div>
                   </div>
+
+                  {/*
+                    The emoji on the message, the way WhatsApp draws it: a
+                    small chip overlapping the bottom edge of the bubble, on
+                    the side the bubble sits.
+
+                    Outside the bubble's padding rather than inside it, so a
+                    reaction never reflows the text it is about.
+                  */}
+                  {msg.reactions.length > 0 && (
+                    <div
+                      className={cn(
+                        "-mt-2 flex gap-0.5",
+                        isOutbound ? "justify-end pr-2" : "justify-start pl-2",
+                      )}
+                    >
+                      {msg.reactions.map((reaction) => (
+                        <span
+                          key={`${reaction.emoji}-${reaction.mine ? "mine" : "theirs"}`}
+                          title={reaction.mine ? "You reacted" : "The customer reacted"}
+                          className="ds-glass-strong inline-flex items-center rounded-full px-1.5 py-0.5 text-[11px] leading-none shadow-ds-sm ring-1 ring-ds-glass-hairline"
+                        >
+                          {reaction.emoji}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             );

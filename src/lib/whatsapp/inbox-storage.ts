@@ -30,7 +30,7 @@ export function normalizeWhatsAppMobile(from: string): string {
 
 export function normalizeMessageType(
   type: string,
-): "text" | "image" | "document" | "audio" | "video" | "interactive" | "template" | "unknown" {
+): "text" | "image" | "document" | "audio" | "video" | "interactive" | "template" | "reaction" | "unknown" {
   switch (type) {
     case "text":
     case "image":
@@ -39,6 +39,10 @@ export function normalizeMessageType(
     case "video":
     case "interactive":
     case "template":
+    // A reaction is its own message type at Meta, not a property of the message
+    // it is attached to. Kept distinct so the thread can fold it onto its
+    // target instead of drawing it as a bubble of its own.
+    case "reaction":
       return type;
     case "button":
       return "interactive";
@@ -282,6 +286,14 @@ export async function recordInboundInboxMessage(
   if (message.mimeType) safeMeta.mime_type = message.mimeType;
   if (message.filename) safeMeta.filename = message.filename;
   if (message.referral) safeMeta.ad_referral = message.referral;
+  /*
+    Keep what the reaction was attached to. Without the target id the emoji is
+    just a loose bubble, which is exactly how it used to arrive.
+  */
+  if (message.reaction) {
+    safeMeta.reaction_emoji = message.reaction.emoji ?? "";
+    safeMeta.reaction_to = message.reaction.targetMessageId;
+  }
   if (message.errorCode) safeMeta.meta_error_code = message.errorCode;
   if (message.errorTitle) safeMeta.meta_error_title = message.errorTitle;
   if (flowSubmitted) {

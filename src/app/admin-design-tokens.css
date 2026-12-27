@@ -679,3 +679,65 @@
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
 }
+
+/* ─────────────────────────────────────────────────────────────────────────
+   The keyboard must not zoom the screen
+
+   "Keybord khomne se zoom hojata hai."
+
+   This is not the double-tap zoom the app surface already handles. iOS
+   Safari zooms into ANY form field whose computed font-size is under 16px,
+   the moment it takes focus — and then leaves the page zoomed when the
+   keyboard closes, which is why the chat came back looking broken after
+   every reply. The composer was `text-xs`, 12px.
+
+   There is no way to opt out of that behaviour except `maximum-scale=1`,
+   which also stops somebody with low vision enlarging the text (WCAG 2.2
+   SC 1.4.4). So the fix is the font size itself: 16px on every field, on
+   touch devices only.
+
+   `pointer: coarse` rather than a width breakpoint, because the rule is
+   about touch, not about screen size — an iPad in landscape is wider than
+   most laptops and still does this.
+
+   16px is also simply the right size to type into on a phone. WhatsApp's
+   own composer is 17px.
+   ───────────────────────────────────────────────────────────────────────── */
+
+@media (pointer: coarse) {
+  .ds-app-surface input,
+  .ds-app-surface textarea,
+  .ds-app-surface select {
+    font-size: 16px;
+  }
+}
+
+/* ─────────────────────────────────────────────────────────────────────────
+   Identity colours — the circle that stands for a person
+
+   WhatsApp gives a business no access to a customer's profile photo, so the
+   avatar is initials on a colour of their own, picked from the phone number.
+   Same person, same colour, in the list, the chat header and the profile.
+
+   Here rather than in the component for the same reason status tone lives in
+   one file: colour decisions belong in one place. These are NOT status
+   colours and must never be used as such — a person is not a state. Status
+   comes from src/lib/admin/status-tone.ts, as it always has.
+
+   Chosen to carry white text at every size, and spread across the wheel
+   rather than clustered in the red-green range, so two chats next to each
+   other stay distinguishable for the common forms of colour blindness.
+   ───────────────────────────────────────────────────────────────────────── */
+
+:root {
+  --ds-avatar-0: #0f766e; /* teal */
+  --ds-avatar-1: #b45309; /* amber */
+  --ds-avatar-2: #6d28d9; /* violet */
+  --ds-avatar-3: #be123c; /* rose */
+  --ds-avatar-4: #1d4ed8; /* blue */
+  --ds-avatar-5: #4d7c0f; /* lime */
+  --ds-avatar-6: #a21caf; /* fuchsia */
+  --ds-avatar-7: #0e7490; /* cyan */
+  --ds-avatar-8: #c2410c; /* orange */
+  --ds-avatar-9: #4338ca; /* indigo */
+}

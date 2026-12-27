@@ -1,6 +1,7 @@
 import "server-only";
 
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
+import { foldReactions } from "@/lib/whatsapp/reactions";
 import { readAdSource, type AdSource } from "@/lib/whatsapp/ad-source";
 import { checkServiceWindow, type ServiceWindowStatus } from "@/lib/whatsapp/inbox-send";
 
@@ -29,7 +30,16 @@ export type InboxMessageItem = {
   conversationId: string;
   metaMessageId: string | null;
   direction: "inbound" | "outbound";
-  messageType: "text" | "image" | "document" | "audio" | "video" | "interactive" | "template" | "unknown";
+  messageType: "text" | "image" | "document" | "audio" | "video" | "interactive" | "template" | "reaction" | "unknown";
+  /**
+   * The emoji sitting on this message, ours and the customer's.
+   *
+   * Folded on here rather than left as rows of their own, because that is what
+   * a reaction is: a mark on a message, not a message. They were arriving as
+   * stray "[Reaction: 👍]" bubbles and ours was stored and never drawn, so the
+   * panel showed none at all.
+   */
+  reactions: { emoji: string; mine: boolean }[];
   messageBody: string;
   mediaId: string | null;
   mediaMimeType: string | null;
@@ -293,9 +303,10 @@ export async function getInboxMessages(
     senderId: r.sender_id ? String(r.sender_id) : null,
     timestamp: String(r.timestamp ?? r.created_at),
     rawMetadata: (r.raw_metadata || r.safe_metadata || null) as Record<string, unknown> | null,
+    reactions: [],
   }));
 
-  return { ok: true, messages };
+  return { ok: true, messages: foldReactions(messages) };
 }
 
 export async function updateInboxConversation(
@@ -406,4 +417,3 @@ export async function getInboxUnreadCount(): Promise<
     return { ok: false, error: "Internal server error", status: 500 };
   }
 }
-

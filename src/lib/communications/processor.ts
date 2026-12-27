@@ -11,6 +11,7 @@ import { getDefaultCommunicationProvider } from "@/lib/communications/provider-a
 import { resolveCrmNotificationDeliveryMode } from "@/lib/automation/delivery-mode";
 import { emitAutomationEvent } from "@/lib/automation/events";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
+import { linkOutboundToConversation } from "@/lib/whatsapp/conversation-link";
 
 export type ProcessOutboxSummary = {
   claimed: number;
@@ -175,15 +176,37 @@ export async function processCommunicationOutbox(input?: {
         summary.errors.push("invalid_transition");
         continue;
       }
+      const sentAt = new Date().toISOString();
       await finalize(supabase, id, workerId, {
         status: "sent",
         provider_message_id: send.providerMessageId,
         provider_status: "submitted",
-        sent_at: new Date().toISOString(),
+        sent_at: sentAt,
         failure_code: null,
         failure_summary: null,
         error_message: null,
       });
+
+      /*
+        File it in the customer's chat.
+
+        Done on the way out rather than at enqueue, because only here is it
+        certain the customer actually received it — and because this is the
+        WhatsApp branch, while the outbox row is shared with email and SMS,
+        which have no conversations. It never fails the send: a message that
+        reached the customer must not be reported as failed because the panel
+        could not file it.
+      */
+      if (String(fresh.channel ?? "whatsapp") === "whatsapp") {
+        await linkOutboundToConversation(supabase, {
+          messageId: String(id),
+          recipient: fresh.recipient,
+          templateName,
+          templateParams,
+          sentAt,
+        });
+      }
+
       summary.sent += 1;
       continue;
     }
