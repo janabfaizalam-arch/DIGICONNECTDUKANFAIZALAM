@@ -54,11 +54,8 @@ type LinkResult = { linked: boolean; conversationId: string | null };
 /**
  * Find the conversation this number is already talking in, if any.
  *
- * Deliberately does NOT create one. A conversation row means "there is a
- * thread with this person"; a status update to somebody who has never
- * messaged the business is not a thread, and inventing one would fill the
- * inbox with chats nobody can reply to — the 24-hour window would be shut
- * on every one of them.
+ * Does not create one; `findOrCreateConversationForPhone` does that where it
+ * is wanted.
  */
 export async function findConversationForPhone(
   supabase: SupabaseClient,
@@ -95,10 +92,18 @@ export async function linkOutboundToConversation(
     templateName?: string | null;
     templateParams?: unknown;
     sentAt?: string | null;
+    /**
+     * Open a thread when the person has none. True where the message actually
+     * reached them; false for a send that failed, which is filed against an
+     * existing chat but never opens one.
+     */
+    createIfMissing?: boolean;
   },
 ): Promise<LinkResult> {
   try {
-    const conversationId = await findConversationForPhone(supabase, input.recipient);
+    const conversationId = input.createIfMissing
+      ? await findOrCreateConversationForPhone(supabase, input.recipient)
+      : await findConversationForPhone(supabase, input.recipient);
     if (!conversationId) return { linked: false, conversationId: null };
 
     const body = describeTemplateSend(String(input.templateName ?? ""), input.templateParams);
@@ -136,4 +141,89 @@ export async function linkOutboundToConversation(
   } catch {
     return { linked: false, conversationId: null };
   }
+}
+
+/**
+ * The conversation for this number, creating one if the business has just
+ * messaged somebody who had no thread yet.
+ *
+ * THIS REVERSES AN EARLIER DECISION, and the earlier one was wrong.
+ *
+ * The first version of this file refused to create a conversation, reasoning
+ * that a notification is not a thread and that a chat nobody can reply to
+ * would be noise. Production then said otherwise: 158 messages to 94 people
+ * had reached their phones with no chat in the inbox to show it. The operator
+ * saw nothing — the exact complaint, twice over.
+ *
+ * The reasoning was wrong in the way it framed the question. A WhatsApp
+ * message that arrives on somebody's phone IS a conversation; it is one from
+ * the customer's side the moment they read it, and if they reply, the reply
+ * lands in a thread whose history starts blank. Whether the 24-hour window is
+ * open decides whether a free-form reply can be sent — not whether the
+ * operator is allowed to see what the business said.
+ *
+ * Only called where a message actually reached the customer. A send that
+ * failed is linked to a chat that already exists, but does not open a new
+ * one: there is no thread when nothing arrived.
+ */
+export async function findOrCreateConversationForPhone(
+  supabase: SupabaseClient,
+  phone: unknown,
+): Promise<string | null> {
+  const existing = await findConversationForPhone(supabase, phone);
+  if (existing) return existing;
+
+  const tail = phoneTail(phone);
+  if (tail.length !== 10) return null;
+
+  const digits = String(phone ?? "").replace(/\D/g, "");
+  // `wa_id` is how Meta addresses the person, which is always the full
+  // international number; `phone_number` follows the ten-digit form the rest
+  // of these rows use, so the list and the lookups keep matching.
+  const waId = digits.length >= 11 ? digits : `91${tail}`;
+  const now = new Date().toISOString();
+
+  const { data, error } = await supabase
+    .from("whatsapp_conversations")
+    .insert({
+      wa_id: waId,
+      phone_number: tail,
+      /*
+        No name, deliberately.
+
+        The obvious candidate is the name in the status update, and it is the
+        wrong one. These numbers belong to CSC partners who file applications
+        for walk-in customers: production has numbers that received updates
+        for two and three different applicants days apart. The name in the
+        template is the APPLICANT's, not the phone owner's, so writing it here
+        would label a chat with a third party's name — and an operator would
+        open it and greet the wrong person.
+
+        Left null, the list shows the number, which is true. The name fills in
+        by itself the moment they message in: the webhook writes Meta's
+        `profile_name`, which is the phone owner's own WhatsApp name.
+      */
+      customer_name: null,
+      status: "open",
+      last_message_at: now,
+      // Nothing is unread: the business sent this, nobody is waiting on the
+      // operator to read their own message.
+      unread_count: 0,
+      metadata: { opened_by: "outbound_notification" },
+      created_at: now,
+      updated_at: now,
+    })
+    .select("id")
+    .maybeSingle();
+
+  if (error || !data?.id) {
+    /*
+      Two sends to the same new customer can race here, and the loser sees a
+      unique-constraint error rather than a row. Looking again is the answer:
+      by now the winner's conversation exists.
+    */
+    return await findConversationForPhone(supabase, phone);
+  }
+
+  return String(data.id);
 }

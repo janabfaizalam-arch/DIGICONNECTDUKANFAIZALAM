@@ -204,6 +204,16 @@ export async function processCommunicationOutbox(input?: {
           templateName,
           templateParams,
           sentAt,
+          /*
+            Open a thread when this person had none.
+
+            The first version of this refused to, and production showed what
+            that cost: 158 messages to 94 people landed on their phones with
+            no chat in the inbox to show for it. A message that arrived is a
+            conversation, whether or not the 24-hour window lets us follow it
+            with free-form text.
+          */
+          createIfMissing: true,
         });
       }
 
@@ -248,6 +258,25 @@ export async function processCommunicationOutbox(input?: {
         failed_at: new Date().toISOString(),
       });
       summary.failed += 1;
+
+      /*
+        A failure belongs in the chat too — "it never went" is something the
+        operator has to be able to see, and silence reads as "sent".
+
+        No thread is opened for it, though: nothing reached the customer, so
+        there is no conversation to start. It is filed only where one already
+        exists.
+      */
+      if (String(fresh.channel ?? "whatsapp") === "whatsapp") {
+        await linkOutboundToConversation(supabase, {
+          messageId: String(id),
+          recipient: fresh.recipient,
+          templateName,
+          templateParams,
+          createIfMissing: false,
+        });
+      }
+
       // Emit at most one communication.failed per outbox id (idempotent)
       await emitAutomationEvent({
         eventType: "communication.failed",
