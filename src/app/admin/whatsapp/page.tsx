@@ -4,6 +4,7 @@ import { WhatsAppWorkspace } from "@/components/admin/whatsapp/workspace/whatsap
 import { WhatsAppHealthReport } from "@/components/admin/whatsapp/whatsapp-health-report";
 import { getCurrentUser, getCurrentUserRole, isAdminRole } from "@/lib/auth";
 import { sectionFromParam } from "@/lib/admin/whatsapp-workspace";
+import { readChatParam } from "@/lib/whatsapp/notification-target";
 import { loadMetaConfig } from "@/lib/whatsapp/meta-cloud";
 import { listAllTemplates } from "@/lib/whatsapp/template-admin";
 import { loadTemplateStatusReport } from "@/lib/whatsapp/template-status";
@@ -24,7 +25,7 @@ export const dynamic = "force-dynamic";
 export default async function AdminWhatsAppPage({
   searchParams,
 }: {
-  searchParams: Promise<{ section?: string }>;
+  searchParams: Promise<{ section?: string; chat?: string | string[] }>;
 }) {
   const user = await getCurrentUser();
   const role = await getCurrentUserRole(user);
@@ -32,7 +33,7 @@ export default async function AdminWhatsAppPage({
   if (!user) redirect("/login");
   if (!isAdminRole(role)) redirect("/dashboard");
 
-  const { section } = await searchParams;
+  const { section, chat } = await searchParams;
 
   const loaded = loadMetaConfig();
   const [listed, registry] = await Promise.all([
@@ -50,6 +51,7 @@ export default async function AdminWhatsAppPage({
     <WhatsAppWorkspace
       currentUserId={user.id}
       initialSection={sectionFromParam(section)}
+      initialConversationId={readChatParam(chat)}
       approvedTemplates={approved}
       allTemplates={listed.ok ? listed.templates : []}
       templatesError={listed.ok ? null : listed.error}

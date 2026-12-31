@@ -56,6 +56,7 @@ export function WhatsAppWorkspace({
   registry,
   health,
   initialSection = DEFAULT_WHATSAPP_SECTION,
+  initialConversationId = null,
 }: {
   currentUserId: string;
   approvedTemplates: ApprovedTemplate[];
@@ -64,6 +65,14 @@ export function WhatsAppWorkspace({
   registry: Parameters<typeof WhatsAppTemplateManager>[0]["registry"];
   health: React.ReactNode;
   initialSection?: WhatsAppSectionId;
+  /**
+   * The chat a notification was about, opened on arrival.
+   *
+   * Without it a tapped notification landed on the list and the operator had
+   * to find the customer again — which, with the old url, they often never
+   * reached at all.
+   */
+  initialConversationId?: string | null;
 }) {
   const [section, setSection] = useState<WhatsAppSectionId>(initialSection);
   const [chatOpen, setChatOpen] = useState(false);
@@ -156,6 +165,7 @@ export function WhatsAppWorkspace({
           <AdminWhatsAppInboxClient
             currentUserId={currentUserId}
             variant="workspace"
+            initialConversationId={initialConversationId}
             onConversationOpenChange={handleChatOpenChange}
           />
         </div>
