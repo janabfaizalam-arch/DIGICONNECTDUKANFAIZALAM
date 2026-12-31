@@ -297,7 +297,7 @@ export function useApplyFlow({
         if (d?.cart?.length) {
           setCart(d.cart);
           if (d.customer)    setCustomer(d.customer);
-          if (d.currentStep) setCurrentStep(d.currentStep);
+          if (d.currentStep) setCurrentStep(d.currentStep === 3 ? 4 : d.currentStep);
         }
       } catch { /* ignore */ }
     } else {
@@ -519,6 +519,22 @@ export function useApplyFlow({
   }, []);
 
   /*
+    A pincode carried over from the profile is looked up once too. Saved
+    profiles often hold a post office as the city ("Atra Kalan BO") and no
+    district, so the form would otherwise open with both wrong.
+  */
+  const prefilledLookupDone = useRef(false);
+  useEffect(() => {
+    if (prefilledLookupDone.current) return;
+    const pin = customer.pincode;
+    if (!/^\d{6}$/.test(pin)) return;
+    prefilledLookupDone.current = true;
+    const looksLikePostOffice = /\b(B\.?O|S\.?O|H\.?O)\.?$/i.test(customer.city.trim());
+    if (customer.district.trim() && customer.city.trim() && !looksLikePostOffice) return;
+    void handlePincodeChange(pin);
+  }, [customer.pincode, customer.city, customer.district, handlePincodeChange]);
+
+  /*
     One validation pass over the base fields and the service's own.
 
     Extra-field errors are keyed by field id into the same map the base fields
@@ -545,14 +561,13 @@ export function useApplyFlow({
     if (!customer.city.trim())                  e.city     = "City is required.";
     if (!customer.district.trim())              e.district = "District is required.";
     if (!customer.state.trim())                 e.state    = "State is required.";
-    // The short form leaves the village / mohalla to the customer.
-    if (!simpleForm && !customer.address.trim()) e.address = "Address is required.";
+    // The address line is optional: pincode, city, district and state are enough to start.
 
     Object.assign(e, validateApplyFields(extraFields, extraValues));
 
     setValidationErrors(e);
     return Object.keys(e).length === 0;
-  }, [customer, extraFields, extraValues, simpleForm]);
+  }, [customer, extraFields, extraValues]);
 
   const handleFileChange = useCallback((slotId: DocSlotId, file: File) => {
     // Check if file is too large (> 5MB)
@@ -900,7 +915,8 @@ export function useApplyFlow({
         });
         return;
       }
-      setCurrentStep(3);
+      // No documents step: the team asks on WhatsApp for anything it needs.
+      setCurrentStep(4);
     } else if (currentStep === 3) {
       setCurrentStep(4);
     } else if (currentStep === 4) {
@@ -911,7 +927,7 @@ export function useApplyFlow({
   }, [currentStep, cart, validateCustomer, triggerRazorpayCheckout, toastError, isSubmitting]);
 
   const handlePrev = useCallback(() => {
-    if (currentStep > 1 && currentStep < 6) setCurrentStep(p => p - 1);
+    if (currentStep > 1 && currentStep < 6) setCurrentStep(p => (p === 4 ? 2 : p - 1));
   }, [currentStep]);
 
   return {

@@ -264,17 +264,17 @@ export function journeyLinkMessage(input: {
   const body = pick(lang, {
     hinglish:
       `Shukriya ${first} ji! 🎉\n\n*${serviceTitle}* ka aapka personal application link taiyaar hai.\n\n` +
-      "1️⃣ Details check karein\n2️⃣ Documents upload karein (photo bhi chalegi)\n3️⃣ Assistance fee online pay karein\n\n" +
+      "1️⃣ Details check karein\n2️⃣ Fee online pay karein (wallet mein balance ho to apne aap katega)\n\nKoi document chahiye hoga to team yahin WhatsApp par maang legi.\n\n" +
       "Payment ke baad aapki application turant hamari team ko mil jaayegi, aur har update aapko yahin WhatsApp par milega.\n\n" +
       "🔒 Ye link sirf aapke liye hai — kisi ke saath share na karein.",
     hi:
       `धन्यवाद ${first} जी! 🎉\n\n*${serviceTitle}* के लिए आपका व्यक्तिगत आवेदन लिंक तैयार है।\n\n` +
-      "1️⃣ विवरण जाँचें\n2️⃣ दस्तावेज़ अपलोड करें (फ़ोटो भी चलेगी)\n3️⃣ सहायता शुल्क ऑनलाइन भरें\n\n" +
+      "1️⃣ विवरण जाँचें\n2️⃣ शुल्क ऑनलाइन भरें (वॉलेट में बैलेंस हो तो अपने आप कटेगा)\n\nकोई दस्तावेज़ चाहिए होगा तो टीम यहीं WhatsApp पर माँग लेगी।\n\n" +
       "भुगतान के बाद आपका आवेदन तुरंत हमारी टीम को मिल जाएगा, और हर अपडेट आपको यहीं WhatsApp पर मिलेगा।\n\n" +
       "🔒 यह लिंक सिर्फ़ आपके लिए है — किसी के साथ साझा न करें।",
     en:
       `Thank you, ${first}! 🎉\n\nYour personal application link for *${serviceTitle}* is ready.\n\n` +
-      "1️⃣ Check your details\n2️⃣ Upload documents (a phone photo is fine)\n3️⃣ Pay the assistance fee online\n\n" +
+      "1️⃣ Check your details\n2️⃣ Pay the fee online (any wallet balance is applied automatically)\n\nIf a document is needed, the team will ask for it here on WhatsApp.\n\n" +
       "Once paid, your application reaches our team instantly and you'll get every update here on WhatsApp.\n\n" +
       "🔒 This link is only for you — please don't share it.",
   });
