@@ -69,7 +69,11 @@ export function matchesSearch(template: ProjectTemplate, query: string) {
   const typed = words(query).split(" ").filter(Boolean);
   if (!typed.length) return true;
   const haystack = ` ${words([template.label, template.activity, ...template.aliases].join(" "))} `;
-  return typed.every((w) => haystack.includes(w.length <= 2 ? ` ${w} ` : w));
+  // Spaces and hyphens come and go in what people type ("erickshaw",
+  // "e rickshaw", "e-rickshaw"), so a word also matches the names run together.
+  const joined = haystack.replace(/ /g, "");
+  const together = typed.join("");
+  return typed.every((w) => haystack.includes(w.length <= 2 ? ` ${w} ` : w)) || (together.length > 3 && joined.includes(together));
 }
 
 export function templatesFor(scheme: SchemeId, sector: SchemeSector | "all" = "all", query = "") {

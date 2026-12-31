@@ -82,6 +82,7 @@ describe("finding a business by any of its names", () => {
     expect(found("RO plant")).toContain("packaged-water");
     expect(found("barber")).toContain("mens-salon");
     expect(found("dhan kutai")).toContain("rice-mill");
+    for (const typed of ["erikshaw", "e rikshaw", "E-Rickshaw", "erickshaw", "e rick shaw", "toto"]) expect(found(typed), typed).toContain("e-rickshaw");
   });
 
   it("still applies the scheme: PMEGP offers no shop", () => {

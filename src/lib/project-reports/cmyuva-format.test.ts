@@ -128,3 +128,52 @@ describe("CM-YUVA DPR, as the CA files it", () => {
     expect(text).not.toContain("Unit Name");
   });
 });
+
+/**
+ * A second CM-YUVA file: one e-rickshaw, 2.00 lakh = vehicle 1.85 + working
+ * capital 0.15, 10% own contribution, term loan 1.67 and working capital loan
+ * 0.14 at 10%, repaid over five years. Promoter and unit made up.
+ */
+describe("CM-YUVA e-rickshaw DPR", () => {
+  const base: DprInput = {
+    ...emptyDpr(new Date("2026-12-31")),
+    businessName: "Example E-Rickshaw Service",
+    district: "Jhansi",
+    scheme: "cmyuva",
+    promoters: [{ ...emptyDpr().promoters[0], name: "Mohan Lal", fatherName: "Shyam Lal" }],
+    ownContributionPct: 10,
+    workingCapitalOverride: 15000,
+    termLoanInterestPct: 10,
+    ccInterestPct: 10,
+    tenureYears: 5,
+    years: 5,
+    bankFormat: true,
+    moratoriumMonths: 0,
+    repaymentFrequency: "yearly",
+    repaymentMethod: "equal_principal",
+  };
+  const report = buildDpr(asBankFormat(applyTemplate(base, "e-rickshaw", 200000, (i) => buildDpr(i).cost.total)));
+
+  it("costs 2.00 = vehicle 1.85 + working capital 0.15, financed 0.20 / 1.67 / 0.14", () => {
+    expect(report.cost.total).toBe(200000);
+    expect(report.cost.lines.map((l) => l.amount)).toEqual([185000]);
+    expect(report.cost.workingCapital).toBe(15000);
+    expect(lakh(report.means.ownContribution)).toBe(0.2);
+    expect(lakh(report.means.termLoan)).toBe(1.67);
+    expect(lakh(report.means.ccLimit)).toBe(0.14);
+    expect(lakh(report.means.subsidy)).toBe(0.2);
+  });
+
+  it("repays 1.67 in five yearly instalments with interest at 10% and 15% WDV on the vehicle", () => {
+    expect(report.years).toHaveLength(5);
+    expect(report.repayment.slice(0, 5).map((y) => lakh(y.principal))).toEqual([0.33, 0.33, 0.33, 0.33, 0.35]);
+    expect(lakh(report.repayment[0].interest)).toBe(0.17);
+    expect(report.years.map((y) => lakh(y.depreciation))).toEqual([0.28, 0.24, 0.2, 0.17, 0.14]);
+  });
+
+  it("pays its way and reconciles", () => {
+    expect(report.errors).toEqual([]);
+    expect(Object.values(report.checks).every(Boolean)).toBe(true);
+    expect(report.minimumDscr!).toBeGreaterThanOrEqual(1.2);
+  });
+});
