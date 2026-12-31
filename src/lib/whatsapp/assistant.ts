@@ -43,7 +43,7 @@ export async function loadChatTurns(supabase: SupabaseClient, conversationId: st
   return turns;
 }
 
-async function loadServiceFacts(): Promise<string> {
+export async function loadServiceFacts(): Promise<string> {
   if (factsCache && Date.now() - factsCache.at < FACTS_TTL_MS) return factsCache.text;
   try {
     const services = await getPublicServices();

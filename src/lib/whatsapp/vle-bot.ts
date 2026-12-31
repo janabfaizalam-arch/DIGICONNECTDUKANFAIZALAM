@@ -13,6 +13,8 @@ import { journeyLinkMessage, linkFailedMessage, statusMessage } from "@/lib/what
 import { runItrBot } from "@/lib/whatsapp/itr-bot";
 import { runKamalBot } from "@/lib/whatsapp/kamal-bot";
 import { askAssistant } from "@/lib/whatsapp/assistant";
+import { askBrain } from "@/lib/whatsapp/brain";
+import { isBrainEnabledFor } from "@/lib/whatsapp/brain-core";
 import { shouldAskAssistant } from "@/lib/whatsapp/assistant-core";
 import { decideBotReply, isBareLink, readBotState, type BotDecision, type BotInput, type BotMessage } from "@/lib/whatsapp/vle-bot-core";
 
@@ -111,6 +113,65 @@ export async function runVleBot(
       if (fresh?.metadata && typeof fresh.metadata === "object") metadata = fresh.metadata as Record<string, unknown>;
     }
 
+    // One AI for every typed message (WHATSAPP_BRAIN: "all" or listed numbers).
+    // Taps, media and opt-outs stay with the rules below, and any AI failure
+    // falls through to them too.
+    const typed = String(input.message.text ?? "").trim();
+    if (
+      isBrainEnabledFor(destination) &&
+      input.message.type === "text" &&
+      !input.message.replyId &&
+      typed &&
+      !optedOut &&
+      !staffMsg &&
+      !input.message.flowResponse?.responseJson
+    ) {
+      const brainCatalog = await loadApplyCatalog();
+      const brain = await askBrain({
+        supabase,
+        conversationId: conv.id,
+        metadata,
+        text: typed,
+        profileName: input.message.profileName ?? null,
+        catalog: brainCatalog,
+      });
+      if (brain) {
+        const out: BotMessage[] = [{ kind: "text", body: brain.reply }, ...(await effectMessages(brain.effects, conv, destination))];
+        let sent = 0;
+        let failed = 0;
+        for (const botMessage of out) {
+          if (await sendAndRecord(supabase, { conv, destination, botMessage, intent: brain.intent })) sent += 1;
+          else failed += 1;
+        }
+        metadata = { ...metadata, brain: brain.state };
+        await supabase.from("whatsapp_conversations").update({ metadata }).eq("id", conv.id);
+        if (brain.notifyTeam) {
+          const who = conv.customer_name || input.message.profileName || "WhatsApp contact";
+          await createAdminNotification(supabase, {
+            type: "new_lead",
+            title: "WhatsApp: team se baat karni hai",
+            message: `${who} (${conv.phone_number}): ${brain.notifyTeam}`.slice(0, 300),
+            relatedType: "lead",
+            relatedId: conv.id,
+          });
+        }
+        if (brain.startKamal) {
+          // The CM KAMAL form is fixed questions: its own bot asks them.
+          await runKamalBot({
+            supabase,
+            message: { ...input.message, text: "kamal" },
+            conv,
+            metadata,
+            destination,
+            staffRepliedRecently: false,
+            optedOut: false,
+            send: (botMessage, intent) => sendAndRecord(supabase, { conv, destination, botMessage, intent }),
+          });
+        }
+        return { ran: true, intent: brain.intent, sent, failed, handoff: Boolean(brain.notifyTeam) };
+      }
+    }
+
     // ITR ₹75 ad: a short warm chat, then the apply-and-pay link.
     const itr = await runItrBot({
       supabase,
@@ -155,7 +216,7 @@ export async function runVleBot(
     }
     if (decision.action === "none") return { ran: false, reason: decision.reason };
 
-    const messages = [...decision.messages, ...(await effectMessages(decision, conv, destination))];
+    const messages = [...decision.messages, ...(await effectMessages(decision.effects, conv, destination))];
     let sent = 0;
     let failed = 0;
     for (const botMessage of messages) {
@@ -194,12 +255,12 @@ export async function runVleBot(
  * or this number's application status.
  */
 async function effectMessages(
-  decision: Extract<BotDecision, { action: "send" }>,
+  effects: Extract<BotDecision, { action: "send" }>["effects"],
   conv: { id: string; phone_number: string | null },
   destination: string,
 ): Promise<BotMessage[]> {
   const mobile = String(conv.phone_number || destination);
-  const journey = decision.effects?.createJourney;
+  const journey = effects?.createJourney;
   if (journey) {
     const link = await createJourneyLink({
       conversationId: conv.id,
@@ -215,7 +276,7 @@ async function effectMessages(
     }
     return [journeyLinkMessage({ lang: journey.lang, name: journey.name, serviceTitle: journey.title, url: link.url })];
   }
-  const status = decision.effects?.lookupStatus;
+  const status = effects?.lookupStatus;
   if (status) {
     const applications = await lookupApplicationsForMobile(mobile);
     return [statusMessage({ lang: status.lang, applications, trackUrl: `${getSiteUrl()}/track-application` })];
