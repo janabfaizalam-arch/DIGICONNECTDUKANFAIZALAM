@@ -128,14 +128,39 @@ self.addEventListener("notificationclick", (event) => {
   const target = new URL((event.notification.data && event.notification.data.url) || "/admin", self.location.origin);
   if (target.origin !== self.location.origin) return;
 
+  /*
+    Focusing an open window is not the same as getting there.
+
+    `navigate()` is missing on iOS and rejects in a standalone window, so the
+    old code focused whatever page the panel was already on — the dashboard —
+    and silently went no further. Production showed it plainly: a steady
+    stream of WhatsApp notifications, "/admin" opened again and again, and
+    not one request for the chats in six hours. The operator was told there
+    was a message and then shown a screen without it.
+
+    So a focus that cannot carry the window to the target falls through to
+    opening the target itself.
+  */
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
-      for (const client of windows) {
-        if (new URL(client.url).origin === self.location.origin && "focus" in client) {
-          return client.focus().then((focused) => (focused && "navigate" in focused ? focused.navigate(target.href) : focused));
-        }
-      }
-      return self.clients.openWindow(target.href);
+      const open = windows.find(
+        (client) => new URL(client.url).origin === self.location.origin && "focus" in client,
+      );
+
+      const openFresh = () => self.clients.openWindow(target.href);
+
+      if (!open) return openFresh();
+
+      // Already on the exact page: focusing is the whole job.
+      if (new URL(open.url).href === target.href) return open.focus();
+
+      if (!("navigate" in open)) return openFresh();
+
+      return open
+        .focus()
+        .then((focused) => (focused || open).navigate(target.href))
+        .then((client) => client || openFresh())
+        .catch(openFresh);
     }),
   );
 });

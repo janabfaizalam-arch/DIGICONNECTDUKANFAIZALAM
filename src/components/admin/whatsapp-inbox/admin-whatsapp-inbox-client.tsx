@@ -70,10 +70,17 @@ function mergeConversations(
 export function AdminWhatsAppInboxClient({
   currentUserId,
   variant = "page",
+  initialConversationId = null,
   onConversationOpenChange,
 }: {
   currentUserId: string;
   variant?: InboxVariant;
+  /**
+   * A chat to open straight away, named in the url by the notification that
+   * brought the operator here. Opened once, on arrival — reopening it on every
+   * render would fight anybody who then tapped a different chat.
+   */
+  initialConversationId?: string | null;
   /**
    * Told when a conversation is open, so the workspace can take its bottom
    * bar away on a phone — a conversation is the whole screen in the real app,
@@ -612,6 +619,26 @@ export function AdminWhatsAppInboxClient({
   useEffect(() => {
     onConversationOpenChange?.(Boolean(activeConversation));
   }, [activeConversation, onConversationOpenChange]);
+
+  /*
+    The chat the notification was about.
+
+    Opened from the id alone rather than by waiting for it to turn up in the
+    list: the list is one page deep, and the whole point of arriving here is a
+    message from somebody who may be further down it. `loadMessages` fetches
+    the conversation's own details, so the header fills in by itself.
+
+    The ref makes this once-only. A second run would drag the operator back to
+    this chat after they had moved to another one.
+  */
+  const openedFromUrlRef = useRef(false);
+  useEffect(() => {
+    if (openedFromUrlRef.current) return;
+    const id = String(initialConversationId ?? "").trim();
+    if (!id) return;
+    openedFromUrlRef.current = true;
+    void loadMessages(id, true);
+  }, [initialConversationId, loadMessages]);
 
   return (
     <div className={cn(embedded ? "flex h-full min-h-0 flex-col" : "space-y-2.5")}>
