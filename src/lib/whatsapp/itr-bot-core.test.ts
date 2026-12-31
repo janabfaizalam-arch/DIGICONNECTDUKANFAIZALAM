@@ -6,6 +6,7 @@ import {
   isItrTrigger,
   itrFaq,
   readItrState,
+  shouldAskItrAi,
   type ItrDecision,
   type ItrInput,
   type ItrState,
@@ -256,3 +257,15 @@ describe("after the link", () => {
   });
 });
 
+describe("itr bot: a finished chat yields to another flow", () => {
+  it("stays quiet, rules and AI, once the customer has moved on (e.g. MSME)", () => {
+    const stopped = walk([{ text: "Sunita Devi" }, { text: "salary" }, { replyId: ITR_IDS.panNo, text: "Nahi hai" }]);
+    expect(stopped.nextState.step).toBe("stopped");
+    const moved = input({ text: "Faiz", state: stopped.nextState, otherFlowActive: true });
+    const d = decideItrReply(moved);
+    expect(d).toEqual({ action: "none", reason: "other_flow" });
+    expect(shouldAskItrAi(moved, d)).toBe(false);
+    // Asking for ITR again still starts the ITR chat.
+    expect(decideItrReply(input({ text: "ITR file karna hai", state: stopped.nextState, otherFlowActive: true })).action).toBe("send");
+  });
+});

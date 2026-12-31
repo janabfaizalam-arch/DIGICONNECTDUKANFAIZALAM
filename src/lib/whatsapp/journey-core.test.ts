@@ -93,6 +93,11 @@ describe("language, services and names", () => {
     expect(parseCustomerName("12345")).toBeNull();
     expect(parseCustomerName("menu")).toBeNull();
     expect(parseCustomerName("https://x.y")).toBeNull();
+    expect(parseCustomerName("Faiz")).toBe("Faiz");
+    expect(parseCustomerName("Mohd Faiz Alam")).toBe("Mohd Faiz Alam");
+    expect(parseCustomerName("Msme banwana hai yaar")).toBeNull();
+    expect(parseCustomerName("Kia")).toBeNull();
+    expect(parseCustomerName("udyam certificate chahiye")).toBeNull();
   });
 });
 

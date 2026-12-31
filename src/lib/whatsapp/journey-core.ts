@@ -136,6 +136,9 @@ export function orderCatalog(catalog: CatalogService[]): CatalogService[] {
 /* ── Names ─────────────────────────────────────────────────────────────── */
 
 /** A plausible person's name typed in reply, cleaned; null otherwise. */
+const NOT_A_NAME_WORD =
+  /(^|\s)(msme|udyam|udyog|itr|gst|pan|aadhaar|aadhar|certificate|registration|banwana|banwani|banana|banani|karna|karwana|karana|chahiye|chahie|hai|hain|tha|yaar|yar|bhai|kya|kia|kaise|kitna|kitne|price|fees?|please|plz|batao|bataiye|mujhe|mera|meri|apna|aap|hum|ko|se|mein)(?=\s|$)/i;
+
 export function parseCustomerName(text: string | null): string | null {
   const t = String(text ?? "")
     .replace(/^(mera naam|my name is|name|naam|मेरा नाम)\s*[:\-]?\s*/i, "")
@@ -145,7 +148,9 @@ export function parseCustomerName(text: string | null): string | null {
   if (!/^[\p{L}][\p{L}\p{M} .'-]{1,59}$/u.test(t)) return null;
   const letters = t.match(/\p{L}/gu)?.length ?? 0;
   if (letters < 2) return null;
-  if (/^(menu|hi|hello|ok|okay|haan|han|yes|no|nahi|status|team|stop)$/i.test(t)) return null;
+  if (/^(menu|hi|hello|ok|okay|haan|han|yes|no|nahi|status|team|stop|kia|kya|kyu|kyun|kaise|kab|kaun|what|why|how)$/i.test(t)) return null;
+  // A sentence, not a name: "Msme banwana hai yaar", "kya karna hai".
+  if (NOT_A_NAME_WORD.test(t)) return null;
   return t
     .split(" ")
     .map((w) => (/^[a-z]/.test(w) ? w[0].toUpperCase() + w.slice(1) : w))

@@ -57,6 +57,11 @@ export type ItrInput = {
   adText?: string | null;
   /** Meta ad ID the chat came from, if any. */
   adId?: string | null;
+  /**
+   * Another flow owns the chat now (the customer started MSME or another
+   * service after this ITR chat ended): a finished ITR chat stays quiet.
+   */
+  otherFlowActive?: boolean;
 };
 
 export type ItrDecision =
@@ -532,6 +537,7 @@ export function decideItrReply(input: ItrInput): ItrDecision {
   const trigger = isItrTrigger(input.text, input.replyId) || (!active && fromItrAd);
 
   if (!active) {
+    if (input.otherFlowActive && !isItrTrigger(input.text, input.replyId)) return { action: "none", reason: "other_flow" };
     // A finished chat still gets its questions answered, in the same voice.
     const finished = Boolean(state && (state.step === "done" || state.step === "stopped"));
     // The "Call karwa do" button under the link arrives as a button reply, not text,
@@ -722,6 +728,7 @@ export function itrAiSystemPrompt(state: ItrState | null, now: Date): string {
     "- Never ask for OTP, passwords, full Aadhaar or bank details in the chat; those go only in our secure link. Never write any link or URL yourself.",
     "- Never promise refunds, approvals or anything you're not sure of. If you don't know, say the team will confirm, and set needsTeam.",
     "- Do NOT ask for the name, income or PAN yourself: right after your reply the system sends that question with buttons. Your reply should flow into it naturally (you may end with something like \"bas ek chhoti si baat\").",
+    "- When we are waiting for nothing, no question follows your reply: make it complete on its own and never end it with \"bas ek chhoti si baat\" or any line that promises a next question.",
     "",
     "THE CHAT",
     `- We are waiting for: ${waiting}.`,
@@ -752,6 +759,7 @@ export function shouldAskItrAi(input: ItrInput, decision: ItrDecision): boolean 
   if (RE_EXIT.test(t) || RE_AD_GREETING.test(t) || RE_GREETING.test(t) || RE_THANKS.test(t) || RE_YES.test(t)) return false;
   const active = ACTIVE.includes(state.step);
   if (!active) {
+    if (input.otherFlowActive) return false;
     const recent = input.now.getTime() - Date.parse(state.updatedAt || "") < 7 * 24 * 60 * 60 * 1000;
     // After the link, or once the team has the chat, the rules only know ITR
     // answers; the AI also sees a PAN or voter ID question for what it is.
