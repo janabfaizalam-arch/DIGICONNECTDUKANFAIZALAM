@@ -1,7 +1,5 @@
 "use client";
 
-import { Check, X } from "lucide-react";
-
 import { PortalCard } from "@/components/customer/ui";
 import { formatINR } from "@/components/apply/shared";
 import { SummaryRow } from "@/components/apply/ui";
@@ -16,7 +14,7 @@ type Flow = ReturnType<typeof useApplyFlow>;
  * mistake but not the way to fix it is worse than no review screen.
  */
 export function StepReview({ flow }: { flow: Flow }) {
-  const { customer, cartItems, cartTotal, docFiles, docSlots, setCurrentStep, extraFields, extraValues } = flow;
+  const { customer, cartItems, cartTotal, setCurrentStep, extraFields, extraValues, walletBalance, walletUse, payableTotal } = flow;
 
   return (
     <div className="space-y-5">
@@ -51,6 +49,20 @@ export function StepReview({ flow }: { flow: Flow }) {
           <span className="text-[13.5px] font-extrabold text-[var(--dc-ink)]">Total</span>
           <span className="text-[20px] font-extrabold text-[var(--dc-blue-mid)]">{formatINR(cartTotal)}</span>
         </div>
+        {/* The wallet (₹500 signup bonus) shown before the payment step, so
+            the customer sees what they will actually pay. */}
+        {walletUse > 0 ? (
+          <div className="mt-2.5 space-y-1 rounded-xl bg-emerald-50 px-3 py-2.5 text-[13px]">
+            <div className="flex items-baseline justify-between gap-3">
+              <span className="font-bold text-emerald-800">DigiWallet se (balance {formatINR(walletBalance)})</span>
+              <span className="shrink-0 font-extrabold text-emerald-800">-{formatINR(walletUse)}</span>
+            </div>
+            <div className="flex items-baseline justify-between gap-3">
+              <span className="font-extrabold text-[var(--dc-ink)]">Aapko bharna hai</span>
+              <span className="shrink-0 text-[18px] font-extrabold text-[var(--dc-ink)]">{formatINR(payableTotal)}</span>
+            </div>
+          </div>
+        ) : null}
       </PortalCard>
 
       <PortalCard>
@@ -71,7 +83,7 @@ export function StepReview({ flow }: { flow: Flow }) {
           <SummaryRow label="Mobile" value={customer.mobile} />
           <SummaryRow
             label="Address"
-            value={`${customer.address}, ${customer.city}, ${customer.district}, ${customer.state} — ${customer.pincode}`}
+            value={`${[customer.address, customer.city, customer.district, customer.state].map((part) => part.trim()).filter(Boolean).join(", ")} — ${customer.pincode}`}
           />
           {/* Whatever this service asked beyond the six, echoed back under the
               question the customer was actually asked. */}
@@ -82,41 +94,6 @@ export function StepReview({ flow }: { flow: Flow }) {
         </div>
       </PortalCard>
 
-      <PortalCard>
-        <div className="flex items-baseline justify-between gap-3">
-          <p className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-[var(--dc-blue-mid)]">
-            Documents
-          </p>
-          <button
-            type="button"
-            onClick={() => setCurrentStep(3)}
-            className="text-[12px] font-extrabold text-[var(--dc-orange-600)] underline-offset-2 hover:underline"
-          >
-            Change
-          </button>
-        </div>
-        <ul className="mt-2.5 space-y-1.5">
-          {docSlots.map((slot) => {
-            const file = docFiles[slot.id];
-            return (
-              <li key={slot.id} className="flex items-center gap-2 text-[13px]">
-                {file ? (
-                  <Check className="h-4 w-4 shrink-0 text-emerald-500" aria-hidden="true" />
-                ) : (
-                  <X className="h-4 w-4 shrink-0 text-[var(--dc-ink)]/25" aria-hidden="true" />
-                )}
-                <span className={file ? "font-bold text-[var(--dc-ink)]/75" : "font-semibold text-[var(--dc-ink)]/45"}>
-                  {slot.label}
-                  {file ? ` — ${file.name}` : " — not added"}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-        <p className="mt-2.5 text-[11.5px] font-semibold text-[var(--dc-ink)]/50">
-          Missing documents do not block this application. We will ask for anything we still need.
-        </p>
-      </PortalCard>
     </div>
   );
 }

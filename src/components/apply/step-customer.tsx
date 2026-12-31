@@ -119,13 +119,13 @@ export function StepCustomer({ flow }: { flow: Flow }) {
             </Field>
           </div>
 
-          <Field label={simpleForm ? "Gaon / mohalla" : "Address"} required={!simpleForm} error={validationErrors.address} hint={simpleForm ? "Optional — gaon ya mohalla ka naam, agar batana chahein." : "House or building, street, area."}>
+          <Field label={simpleForm ? "Gaon / mohalla" : "Address"} error={validationErrors.address} hint={simpleForm ? "Optional — gaon ya mohalla ka naam, agar batana chahein." : "Optional — house, street, area."}>
             <TextArea
               value={customer.address}
               onChange={(event) => set("address")(event.target.value)}
               invalid={!!validationErrors.address}
               autoComplete="street-address"
-              placeholder={simpleForm ? "Gaon / mohalla (optional)" : "Where you live"}
+              placeholder={simpleForm ? "Gaon / mohalla (optional)" : "Where you live (optional)"}
             />
           </Field>
         </div>

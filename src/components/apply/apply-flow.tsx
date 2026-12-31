@@ -101,6 +101,9 @@ export function ApplyFlow(options: ApplyFlowOptions) {
 
   const done = currentStep === 6;
   const activeStep = STEPS[Math.min(currentStep, STEPS.length) - 1];
+  // The documents step (3) is skipped: four steps on the bar.
+  const shownSteps = STEPS.slice(0, 5).filter((step) => step.id !== 3);
+  const shownIndex = Math.max(1, shownSteps.findIndex((step) => step.id === currentStep) + 1);
 
   return (
     <LazyMotion features={domAnimation} strict>
@@ -127,7 +130,7 @@ export function ApplyFlow(options: ApplyFlowOptions) {
 
           <div className="relative mx-auto w-full max-w-[var(--dc-max)] px-[var(--mobile-page-gutter)] pb-5 pt-6 sm:px-6 md:px-8">
             <p className="text-[11px] font-extrabold uppercase tracking-[0.16em] text-white/55">
-              {done ? "All done" : `Step ${currentStep} of 5`}
+              {done ? "All done" : `Step ${shownIndex} of ${shownSteps.length}`}
             </p>
             <h1 className="mt-1 text-[1.5rem] font-extrabold leading-tight tracking-[-0.025em] sm:text-[1.9rem]">
               {activeStep.title}
@@ -144,7 +147,7 @@ export function ApplyFlow(options: ApplyFlowOptions) {
               in the heading above it.
             */}
             <ol className="wizard-stepper mt-4 flex items-center gap-1.5" aria-label="Progress">
-              {STEPS.slice(0, 5).map((step) => {
+              {shownSteps.map((step) => {
                 const complete = currentStep > step.id || done;
                 const active = currentStep === step.id;
                 return (
