@@ -196,3 +196,35 @@ describe("isBareLink", () => {
     expect(isBareLink("")).toBe(false);
   });
 });
+
+describe("the MSME offer", () => {
+  const catalog = [{ slug: "msme-certificate", title: "MSME Certificate" }, { slug: "pan-card", title: "PAN Card" }];
+  const send = (d: ReturnType<typeof decideBotReply>) => {
+    if (d.action !== "send") throw new Error(`expected send, got ${d.reason}`);
+    return d;
+  };
+
+  it("an MSME ad chat gets the offer maths, then the name question", () => {
+    const d = send(decideBotReply(input({ text: "Hi", fromAd: true, adText: "MSME FREE 100% cashback", catalog })));
+    const body = d.messages.map((m) => (m.kind === "text" ? m.body : "")).join("\n");
+    expect(body).toMatch(/₹250/);
+    expect(body).toMatch(/wallet/i);
+    expect(d.nextState.step).toBe("apply_name");
+    expect(d.nextState.journey?.slug).toBe("msme-certificate");
+  });
+
+  it("'udyam registration karwana hai' starts it in an old chat, even a handed-off one", () => {
+    const d = send(decideBotReply(input({ text: "udyam registration karwana hai", catalog, state: { step: "handoff", unknownCount: 0, startedAt: "", updatedAt: "" } })));
+    expect(d.nextState.journey?.slug).toBe("msme-certificate");
+  });
+
+  it("after the name, the personal link is created", () => {
+    const first = send(decideBotReply(input({ text: "msme", isNewConversation: true, catalog })));
+    const d = send(decideBotReply(input({ text: "Ramesh Kumar", catalog, state: first.nextState })));
+    expect(d.effects?.createJourney?.slug).toBe("msme-certificate");
+  });
+
+  it("stays quiet while staff talk", () => {
+    expect(decideBotReply(input({ text: "msme", catalog, staffRepliedRecently: true })).action).toBe("none");
+  });
+});

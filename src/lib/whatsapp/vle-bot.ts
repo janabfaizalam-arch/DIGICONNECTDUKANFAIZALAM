@@ -138,6 +138,8 @@ export async function runVleBot(
       profileName: input.message.profileName,
       isNewConversation: input.isNewConversation,
       fromAd: Boolean(input.message.referral),
+      adId: input.message.referral?.sourceId ?? null,
+      adText: input.message.referral ? `${input.message.referral.headline ?? ""} ${input.message.referral.body ?? ""}` : null,
       staffRepliedRecently: Boolean(staffMsg),
       optedOut,
       isFlowSubmission: Boolean(input.message.flowResponse?.responseJson),
