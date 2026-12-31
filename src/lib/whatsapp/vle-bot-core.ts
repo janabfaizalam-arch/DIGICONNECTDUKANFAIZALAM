@@ -328,7 +328,12 @@ function handoffMessage(reason: "asked" | "unclear" | "media"): BotMessage {
 /* ── MSME / Udyam offer ───────────────────────────────────────────────── */
 
 /** Meta ads for the MSME offer. Add each new MSME ad's id here. */
-export const MSME_AD_IDS: ReadonlySet<string> = new Set<string>([]);
+export const MSME_AD_IDS: ReadonlySet<string> = new Set<string>([
+  "120253948781480116", // MSME FREE* | cashback maths
+  "120253948782400116", // MSME FREE* | loan angle
+  "120253948782740116", // MSME FREE* | new year
+  "120253948816110116", // MSME FREE* | owner poster
+]);
 export const MSME_SLUG = "msme-certificate";
 const RE_MSME = /\b(msme|udyam|udhyam|udyog\s*aadh?aa?r|udyog\s*adhar)\b|उद्यम|उद्योग\s*आधार|एमएसएमई/i;
 
