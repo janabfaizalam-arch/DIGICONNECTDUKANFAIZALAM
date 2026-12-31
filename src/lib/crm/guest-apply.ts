@@ -7,6 +7,7 @@ import { findAuthUserByEmailOrMobile } from "@/lib/customer-identity";
 import { ensureCustomerCode } from "@/lib/customerMaster";
 import { isValidLeadMobile, normalizeLeadMobile } from "@/lib/crm/leads-core";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
+import { creditSignupBonus } from "@/lib/wallet-ledger";
 import { findCustomerAccount } from "@/lib/whatsapp/journey";
 
 /*
@@ -90,6 +91,11 @@ export async function startGuestApplication(input: { name: string; mobile: strin
     return { kind: "failed" };
   }
   await ensureCustomerCode({ customerId: userId, mobile, name }).catch(() => undefined);
+  // The ₹500 signup bonus is credited now, so the wallet covers part of the
+  // very first checkout. Idempotent per user, so a retry never pays twice.
+  await creditSignupBonus(userId, null).catch((error) => {
+    console.error("[guest-apply] signup_bonus_failed", { error: error instanceof Error ? error.message : "unknown" });
+  });
 
   return { kind: "created", email, userId };
 }
