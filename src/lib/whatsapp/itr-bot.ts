@@ -7,6 +7,7 @@ import { createJourneyLink } from "@/lib/whatsapp/journey";
 import type { MetaInboundMessage } from "@/lib/whatsapp/meta-cloud";
 import { askItrAi } from "@/lib/whatsapp/itr-ai";
 import { decideItrReply, readItrState, shouldAskItrAi, type ItrInput, type ItrMessage, type ItrState } from "@/lib/whatsapp/itr-bot-core";
+import { isMsmeChat, readBotState } from "@/lib/whatsapp/vle-bot-core";
 
 export type ItrOutcome =
   | { handled: false; exitToMenu: boolean }
@@ -18,6 +19,19 @@ type Conv = { id: string; customer_name: string | null; phone_number: string | n
  * Answer one inbound message for the ITR chat, if it is part of it. Called by
  * the WhatsApp bot after the Kamal form and before its menu. Never throws.
  */
+/**
+ * Has the customer moved on to another flow since this ITR chat? The main
+ * bot's state is newer (an MSME or other application under way), or this
+ * message is about MSME. Only matters once the ITR chat itself has ended.
+ */
+function otherFlowActive(metadata: Record<string, unknown>, state: ItrState | null, message: MetaInboundMessage): boolean {
+  const adText = message.referral ? `${message.referral.headline ?? ""} ${message.referral.body ?? ""}` : null;
+  if (isMsmeChat({ text: message.text ?? null, adId: message.referral?.sourceId ?? null, adText })) return true;
+  const main = readBotState(metadata);
+  if (!main || !state) return false;
+  return Date.parse(main.updatedAt || "") > Date.parse(state.updatedAt || "");
+}
+
 export async function runItrBot(input: {
   supabase: SupabaseClient;
   message: MetaInboundMessage;
@@ -41,6 +55,7 @@ export async function runItrBot(input: {
     now: new Date(),
     adText: message.referral ? `${message.referral.headline ?? ""} ${message.referral.body ?? ""}` : null,
     adId: message.referral?.sourceId ?? null,
+    otherFlowActive: otherFlowActive(metadata, state, message),
   };
   let decision = decideItrReply(itrInput);
   // Free text gets a real, human answer from the AI; the rules stay as the fallback.
