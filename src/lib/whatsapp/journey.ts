@@ -12,6 +12,7 @@ import { isValidLeadMobile, normalizeLeadMobile } from "@/lib/crm/leads-core";
 import { isRemovedServiceSlug } from "@/lib/removed-services";
 import { getPublicServices } from "@/lib/services";
 import { getSiteUrl } from "@/lib/site-url";
+import { creditSignupBonus } from "@/lib/wallet-ledger";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import {
   JOURNEY_LINK_TTL_MS,
@@ -440,6 +441,12 @@ async function createWhatsAppCustomer(
   }
   // Customer ID now, so the team sees it in CRM; login details after payment.
   await ensureCustomerCode({ customerId: userId, mobile: row.mobile, name: row.customer_name }).catch(() => undefined);
+  // The ₹500 signup bonus, as a website signup gets it, before checkout: the
+  // apply page goes straight to payment and would otherwise find an empty
+  // wallet. Idempotent per user.
+  await creditSignupBonus(userId, null).catch((error) => {
+    console.error("[wa-journey] signup_bonus_failed", { error: error instanceof Error ? error.message : "unknown" });
+  });
   return { id: userId, role: "customer" };
 }
 

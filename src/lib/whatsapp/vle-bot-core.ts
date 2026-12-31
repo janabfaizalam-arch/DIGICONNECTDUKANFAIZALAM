@@ -103,6 +103,9 @@ export type BotInput = {
   now: Date;
   /** Services a customer can apply for online (live catalog). */
   catalog?: CatalogService[];
+  /** Click-to-WhatsApp ad: its id and words, when the chat came from one. */
+  adId?: string | null;
+  adText?: string | null;
 };
 
 const MEDIA_TYPES = new Set(["image", "audio", "video", "document", "sticker", "location", "contacts"]);
@@ -322,6 +325,53 @@ function handoffMessage(reason: "asked" | "unclear" | "media"): BotMessage {
   };
 }
 
+/* ── MSME / Udyam offer ───────────────────────────────────────────────── */
+
+/** Meta ads for the MSME offer. Add each new MSME ad's id here. */
+export const MSME_AD_IDS: ReadonlySet<string> = new Set<string>([]);
+export const MSME_SLUG = "msme-certificate";
+const RE_MSME = /\b(msme|udyam|udhyam|udyog\s*aadh?aa?r|udyog\s*adhar)\b|उद्यम|उद्योग\s*आधार|एमएसएमई/i;
+
+/** The chat is about the MSME offer: its ad, or the customer names it. */
+export function isMsmeChat(input: Pick<BotInput, "text" | "adId" | "adText">): boolean {
+  if (input.adId && MSME_AD_IDS.has(input.adId)) return true;
+  return RE_MSME.test(String(input.text ?? "")) || RE_MSME.test(String(input.adText ?? ""));
+}
+
+/** How the offer works, with the real wallet maths (₹500 bonus, 50% cap, 100% first cashback). */
+export function msmeOfferMessage(lang: JourneyLang): BotMessage {
+  const body =
+    lang === "hi"
+      ? "🎉 *नए साल का ऑफ़र: MSME / Udyam रजिस्ट्रेशन असल में FREE*\n\n" +
+        "• फ़ीस ₹499\n" +
+        "• साइन-अप पर वॉलेट में ₹500 बोनस\n" +
+        "• ₹249 वॉलेट से कटेंगे, आप सिर्फ़ ₹250 भरेंगे\n" +
+        "• पहली सर्विस पर 100% कैशबैक: ₹250 वापस वॉलेट में ✅\n\n" +
+        "_कैशबैक वॉलेट में मिलता है, अगली सर्विस में काम आता है। DigiConnect Dukan निजी सेवा केंद्र है, सरकारी विभाग नहीं।_"
+      : lang === "en"
+        ? "🎉 *New Year offer: MSME / Udyam registration effectively FREE*\n\n" +
+          "• Fee ₹499\n" +
+          "• ₹500 signup bonus in your wallet\n" +
+          "• ₹249 is paid from the wallet, you pay only ₹250\n" +
+          "• 100% cashback on your first service: ₹250 back in your wallet ✅\n\n" +
+          "_Cashback comes to your wallet for your next service. DigiConnect Dukan is a private service centre, not a government office._"
+        : "🎉 *New Year offer: MSME / Udyam registration asal mein FREE*\n\n" +
+          "• Fees ₹499\n" +
+          "• Signup pe wallet mein ₹500 bonus\n" +
+          "• ₹249 wallet se katenge, aap sirf ₹250 bharenge\n" +
+          "• Pehli service pe 100% cashback: ₹250 wapas wallet mein ✅\n\n" +
+          "_Cashback wallet mein milta hai, agli service mein kaam aata hai. DigiConnect Dukan private seva kendra hai, sarkari vibhag nahi._";
+  return { kind: "text", body };
+}
+
+function startMsme(input: BotInput): BotDecision | null {
+  const service = (input.catalog ?? []).find((c) => c.slug === MSME_SLUG);
+  if (!service) return null;
+  const asked = askName(input, { slug: service.slug, title: service.title });
+  if (asked.action !== "send") return asked;
+  return { ...asked, messages: [msmeOfferMessage(langFor(input)), ...asked.messages] };
+}
+
 /* ── Decision ──────────────────────────────────────────────────────────── */
 
 function state(prev: BotState | null, step: BotStep, now: Date, unknownCount = 0): BotState {
@@ -491,6 +541,14 @@ export function decideBotReply(input: BotInput): BotDecision {
 
   const prev = input.state;
   const intent = input.type === "request_welcome" ? "menu" : detectIntent(input.text, input.replyId);
+
+  // The MSME offer: its ad, or "MSME/Udyam" in a chat not already applying.
+  const midJourney = prev?.step === "apply_service" || prev?.step === "apply_name";
+  if (!MEDIA_TYPES.has(input.type) && !input.replyId && !midJourney && isMsmeChat(input)) {
+    const alreadyMsme = prev?.journey?.slug === MSME_SLUG && prev.step === "apply_link";
+    const msme = alreadyMsme ? null : startMsme(input);
+    if (msme) return msme;
+  }
 
   // Handed to the team: stay quiet unless the person asks for the menu or their status.
   if (prev?.step === "handoff") {
