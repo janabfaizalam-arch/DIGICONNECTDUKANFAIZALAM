@@ -10,10 +10,11 @@ import { formatAddonPrice } from "@/lib/digital-plans/money";
 import { DIGITAL_SERVICES, SERVICE_CATEGORIES, serviceAvailability } from "@/lib/digital-plans/services";
 import { getCachedDigitalCatalogue } from "@/lib/homepage/cached";
 import { buildWhatsAppUrl } from "@/lib/whatsapp";
+import { CANONICAL_SITE_URL } from "@/lib/site-url";
 
 export const revalidate = 300;
 
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.rnos.in";
+const siteUrl = CANONICAL_SITE_URL;
 const TITLE = "Digital Services | RNOS Digital — Websites, Software, SEO & Marketing";
 const DESCRIPTION =
   "RNOS Digital's complete service catalogue: website and e-commerce development, custom software, CRM dashboards, API integrations, WhatsApp automation, SEO, Meta and social media, branding and maintenance.";

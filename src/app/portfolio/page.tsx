@@ -25,8 +25,9 @@ import {
   projectBySlug,
 } from "@/lib/portfolio/content";
 import { buildWhatsAppUrl } from "@/lib/whatsapp";
+import { CANONICAL_SITE_URL } from "@/lib/site-url";
 
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.rnos.in";
+const siteUrl = CANONICAL_SITE_URL;
 
 const TITLE = "Portfolio | RNOS Digital — Website & Digital Solutions";
 const DESCRIPTION =

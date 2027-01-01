@@ -3,8 +3,9 @@ import type { MetadataRoute } from "next";
 import { DEFAULT_PLANS } from "@/lib/digital-plans/defaults";
 import { PROJECTS } from "@/lib/portfolio/content";
 import { serviceCategories, servicesData } from "@/lib/services-data";
+import { CANONICAL_SITE_URL } from "@/lib/site-url";
 
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.rnos.in";
+const siteUrl = CANONICAL_SITE_URL;
 
 /**
  * The pages worth indexing, built from the catalogue rather than a hand list.

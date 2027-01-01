@@ -11,8 +11,9 @@ import { KindBadge, ProjectCard } from "@/components/portfolio/project-card";
 import { SiteMock } from "@/components/portfolio/site-mock";
 import { PROJECT_CATEGORIES, PROJECT_KIND_LABEL, PROJECTS, projectBySlug } from "@/lib/portfolio/content";
 import { buildWhatsAppUrl } from "@/lib/whatsapp";
+import { CANONICAL_SITE_URL } from "@/lib/site-url";
 
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.rnos.in";
+const siteUrl = CANONICAL_SITE_URL;
 
 export const dynamicParams = false;
 

@@ -25,10 +25,11 @@ import { GENERAL_FAQS } from "@/lib/digital-plans/commercial";
 import { buildComparison } from "@/lib/digital-plans/comparison";
 import { getCachedDigitalCatalogue } from "@/lib/homepage/cached";
 import { buildWhatsAppUrl } from "@/lib/whatsapp";
+import { CANONICAL_SITE_URL } from "@/lib/site-url";
 
 export const revalidate = 300;
 
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.rnos.in";
+const siteUrl = CANONICAL_SITE_URL;
 const TITLE = "Packages & Pricing | RNOS Digital — Website, SEO & Software Plans";
 const DESCRIPTION =
   "Compare RNOS Digital's monthly plans for websites, e-commerce, custom software, SEO and digital marketing. Clear monthly prices, one-time setup fees and terms. GST extra.";
