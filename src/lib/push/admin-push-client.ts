@@ -24,12 +24,24 @@ export function isWebPushSupported(): boolean {
 
 export type PushSetupResult = { ok: boolean; reason?: string; test?: string };
 
+/** admin: office alerts (all admins/staff). customer: updates on the signed-in user's own applications. */
+export type PushAudience = "admin" | "customer";
+
+const SUBSCRIBE_ENDPOINT: Record<PushAudience, string> = {
+  admin: "/api/admin/push-subscriptions",
+  customer: "/api/customer/push-subscriptions",
+};
+
 export async function ensureAdminPushSubscription(options: { sendTest?: boolean } = {}): Promise<boolean> {
   return (await setupAdminPush(options)).ok;
 }
 
 /** Same as ensureAdminPushSubscription, but says why it failed (for the test button). */
 export async function setupAdminPush(options: { sendTest?: boolean } = {}): Promise<PushSetupResult> {
+  return setupPush("admin", options);
+}
+
+export async function setupPush(audience: PushAudience, options: { sendTest?: boolean } = {}): Promise<PushSetupResult> {
   if (typeof window === "undefined" || !("serviceWorker" in navigator) || !("PushManager" in window)) {
     return { ok: false, reason: "unsupported" };
   }
@@ -49,7 +61,7 @@ export async function setupAdminPush(options: { sendTest?: boolean } = {}): Prom
         applicationServerKey: urlBase64ToUint8Array(process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY as string),
       }));
 
-    const response = await fetch(`/api/admin/push-subscriptions${options.sendTest ? "?test=1" : ""}`, {
+    const response = await fetch(`${SUBSCRIBE_ENDPOINT[audience]}${options.sendTest ? "?test=1" : ""}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(subscription.toJSON()),
@@ -60,4 +72,49 @@ export async function setupAdminPush(options: { sendTest?: boolean } = {}): Prom
   } catch (err) {
     return { ok: false, reason: err instanceof Error ? err.message : "subscribe_failed" };
   }
+}
+
+const ASKED_KEY = "dc_push_permission_asked";
+
+/**
+ * Turn notifications on without a separate button: if permission is already
+ * granted, register right away; if the browser has not asked yet, ask on the
+ * person's first tap/click (browsers only allow the prompt from a user gesture).
+ * Returns a cleanup function.
+ */
+export function autoEnrollPush(audience: PushAudience, onGranted?: () => void): () => void {
+  if (!isWebPushSupported() || !("Notification" in window)) return () => undefined;
+
+  if (Notification.permission === "granted") {
+    void setupPush(audience);
+    return () => undefined;
+  }
+  if (Notification.permission !== "default") return () => undefined;
+
+  try {
+    // Ask once per device; if they dismiss it, do not keep prompting on every tap.
+    if (window.localStorage.getItem(ASKED_KEY) === "1") return () => undefined;
+  } catch {
+    /* storage blocked: still ask once in this tab */
+  }
+
+  const handler = () => {
+    window.removeEventListener("click", handler, true);
+    try {
+      window.localStorage.setItem(ASKED_KEY, "1");
+    } catch {
+      /* ignore */
+    }
+    void Notification.requestPermission()
+      .then(async (permission) => {
+        if (permission !== "granted") return;
+        const result = await setupPush(audience, { sendTest: true });
+        onGranted?.();
+        return result;
+      })
+      .catch(() => undefined);
+  };
+
+  window.addEventListener("click", handler, true);
+  return () => window.removeEventListener("click", handler, true);
 }
